@@ -1,0 +1,23 @@
+{
+  "name": "MinPDF — Liquid Glass Obsidian",
+  "short_name": "MinPDF",
+  "description": "Trình đọc và chỉnh sửa PDF toàn diện mang phong cách Liquid Glass Obsidian",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#05070D",
+  "theme_color": "#05070D",
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

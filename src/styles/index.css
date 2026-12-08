@@ -1,0 +1,30 @@
+@import "tailwindcss";
+@import "./liquid-glass.css";
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    background-color: #05070D;
+    color: #E2E8F0;
+    font-family: "Be Vietnam Pro", "Segoe UI", system-ui, -apple-system, sans-serif;
+    overflow: hidden;
+    user-select: none;
+  }
+
+  button,
+  [role="button"] {
+    cursor: pointer;
+  }
+
+  input,
+  textarea,
+  select,
+  .selectable-text {
+    user-select: text;
+  }
+}

@@ -1,0 +1,408 @@
+/* ============================================================================
+ * MinPDF — Liquid Glass Obsidian Design System
+ * Cyber Cyan (#22D3EE) + Electric Sapphire (#3B82F6) + Platinum Chrome (#E2E8F0)
+ * Deep Obsidian Void (#05070D) + 1px Directional Specular Mirror Rim
+ * ============================================================================ */
+
+:root {
+  --bg-obsidian-void: #05070D;
+  --bg-obsidian-elevated: #090E1A;
+  --bg-obsidian-well: rgba(5, 7, 13, 0.62);
+
+  --accent-cyan: #22D3EE;
+  --accent-cyan-rgb: 34, 211, 238;
+  --accent-sapphire: #3B82F6;
+  --accent-sapphire-rgb: 59, 130, 246;
+  --chrome-platinum: #E2E8F0;
+  --chrome-secondary: #94A3B8;
+  --chrome-muted: #64748B;
+
+  --glass-surface-primary: linear-gradient(
+    148deg,
+    rgba(17, 26, 46, 0.72) 0%,
+    rgba(8, 12, 23, 0.60) 52%,
+    rgba(12, 21, 40, 0.70) 100%
+  );
+  --glass-surface-elevated: linear-gradient(
+    148deg,
+    rgba(20, 31, 56, 0.84) 0%,
+    rgba(9, 14, 27, 0.78) 54%,
+    rgba(14, 25, 48, 0.84) 100%
+  );
+  --glass-surface-subtle: linear-gradient(
+    160deg,
+    rgba(13, 20, 38, 0.56) 0%,
+    rgba(6, 10, 19, 0.48) 100%
+  );
+
+  --specular-rim-1px: linear-gradient(
+    135deg,
+    rgba(226, 232, 240, 0.48) 0%,
+    rgba(34, 211, 238, 0.40) 24%,
+    rgba(59, 130, 246, 0.16) 54%,
+    rgba(226, 232, 240, 0.06) 80%,
+    rgba(34, 211, 238, 0.30) 100%
+  );
+  --specular-rim-active: linear-gradient(
+    135deg,
+    rgba(226, 232, 240, 0.72) 0%,
+    rgba(34, 211, 238, 0.82) 32%,
+    rgba(59, 130, 246, 0.56) 72%,
+    rgba(34, 211, 238, 0.65) 100%
+  );
+  --specular-rim-subtle: linear-gradient(
+    135deg,
+    rgba(226, 232, 240, 0.24) 0%,
+    rgba(34, 211, 238, 0.18) 32%,
+    rgba(59, 130, 246, 0.08) 70%,
+    rgba(226, 232, 240, 0.12) 100%
+  );
+
+  --spring-ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Deep Obsidian Void Workspace with Ambient Caustic Refraction */
+.obsidian-stage {
+  position: relative;
+  background-color: var(--bg-obsidian-void);
+  background-image:
+    radial-gradient(ellipse 68% 52% at 18% 8%, rgba(34, 211, 238, 0.085), transparent 62%),
+    radial-gradient(ellipse 60% 54% at 84% 14%, rgba(59, 130, 246, 0.095), transparent 64%),
+    radial-gradient(ellipse 55% 45% at 50% 96%, rgba(34, 211, 238, 0.055), transparent 65%),
+    radial-gradient(circle at 50% 50%, #070B14 0%, #05070D 72%, #030408 100%);
+}
+
+/* Subtle architectural grid refraction in background */
+.obsidian-stage::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(rgba(226, 232, 240, 0.018) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(226, 232, 240, 0.018) 1px, transparent 1px);
+  background-size: 48px 48px;
+  mask-image: radial-gradient(ellipse 75% 75% at 50% 45%, black 20%, transparent 100%);
+  z-index: 0;
+}
+
+@layer components {
+/* Floating Liquid Glass Island with True 1px Specular Mirror Border */
+.glass-island {
+  position: relative;
+  background: var(--glass-surface-primary);
+  backdrop-filter: blur(24px) saturate(175%) brightness(1.06);
+  -webkit-backdrop-filter: blur(24px) saturate(175%) brightness(1.06);
+  box-shadow:
+    0 20px 50px -14px rgba(0, 0, 0, 0.9),
+    0 0 28px -8px rgba(34, 211, 238, 0.14),
+    inset 0 1px 0 0 rgba(226, 232, 240, 0.16),
+    inset 0 -1px 0 0 rgba(59, 130, 246, 0.08);
+  transition: box-shadow 220ms var(--spring-ease), transform 220ms var(--spring-ease);
+}
+
+.glass-island::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  background: var(--specular-rim-1px);
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+}
+
+.glass-modal {
+  position: relative;
+  background: var(--glass-surface-elevated);
+  backdrop-filter: blur(32px) saturate(190%) brightness(1.08);
+  -webkit-backdrop-filter: blur(32px) saturate(190%) brightness(1.08);
+  box-shadow:
+    0 32px 80px -16px rgba(0, 0, 0, 0.95),
+    0 0 42px -10px rgba(34, 211, 238, 0.22),
+    0 0 70px -24px rgba(59, 130, 246, 0.24),
+    inset 0 1px 0 0 rgba(226, 232, 240, 0.24);
+}
+
+.glass-modal::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  background: var(--specular-rim-active);
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+}
+
+.glass-well {
+  position: relative;
+  background: var(--bg-obsidian-well);
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.55);
+}
+
+.glass-well::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  background: var(--specular-rim-subtle);
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+}
+
+/* Interactive Specular Pill Buttons */
+.glass-pill-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.42rem;
+  color: #CBD5E1;
+  background: rgba(15, 23, 42, 0.34);
+  border: 1px solid rgba(226, 232, 240, 0.08);
+  transition: all 180ms var(--spring-ease);
+}
+
+.glass-pill-btn:hover:not(:disabled) {
+  color: #E2E8F0;
+  background: rgba(34, 211, 238, 0.10);
+  border-color: rgba(34, 211, 238, 0.32);
+  box-shadow: 0 0 18px -4px rgba(34, 211, 238, 0.28);
+}
+
+.glass-pill-btn:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+
+.glass-pill-btn[data-active="true"] {
+  color: #E2E8F0;
+  background: linear-gradient(
+    135deg,
+    rgba(34, 211, 238, 0.24) 0%,
+    rgba(59, 130, 246, 0.22) 100%
+  );
+  border-color: rgba(34, 211, 238, 0.62);
+  box-shadow:
+    0 0 22px -4px rgba(34, 211, 238, 0.42),
+    inset 0 1px 0 rgba(226, 232, 240, 0.36);
+}
+
+.glass-cta-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  font-weight: 600;
+  color: #05070D;
+  background: linear-gradient(135deg, #22D3EE 0%, #3B82F6 100%);
+  box-shadow:
+    0 8px 24px -6px rgba(34, 211, 238, 0.55),
+    inset 0 1px 0 rgba(255, 255, 255, 0.45);
+  transition: all 180ms var(--spring-ease);
+}
+
+.glass-cta-btn:hover:not(:disabled) {
+  filter: brightness(1.1);
+  transform: translateY(-1px);
+  box-shadow:
+    0 12px 30px -6px rgba(34, 211, 238, 0.7),
+    inset 0 1px 0 rgba(255, 255, 255, 0.6);
+}
+
+.glass-cta-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  transform: none;
+}
+}
+
+/* Refractive Text Gradient */
+.text-cyber-gradient {
+  background: linear-gradient(125deg, #E2E8F0 0%, #22D3EE 52%, #3B82F6 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* Smart Dark Page Paper Themes */
+.pdf-paper-original canvas.pdf-render-canvas {
+  filter: none;
+}
+
+/* Smart Obsidian Invert: inverts paper/text cleanly while rotating hue 180deg to keep images/charts chromatic */
+.pdf-paper-obsidian canvas.pdf-render-canvas,
+.pdf-paper-obsidian .minpdf-text-edit-box {
+  filter: invert(0.93) hue-rotate(180deg) contrast(1.06) brightness(0.94) saturate(1.12);
+}
+
+.pdf-paper-sepia canvas.pdf-render-canvas,
+.pdf-paper-sepia .minpdf-text-edit-box {
+  filter: invert(0.89) sepia(0.32) hue-rotate(180deg) brightness(0.92) contrast(0.98);
+}
+
+.pdf-paper-slate canvas.pdf-render-canvas,
+.pdf-paper-slate .minpdf-text-edit-box {
+  filter: invert(0.86) hue-rotate(185deg) contrast(0.94) brightness(0.97) saturate(0.85);
+}
+
+/* PDF Page Elevation Shadow on Obsidian Stage */
+.pdf-page-frame {
+  box-shadow:
+    0 24px 64px -14px rgba(0, 0, 0, 0.92),
+    0 0 0 1px rgba(226, 232, 240, 0.10),
+    0 0 36px -12px rgba(34, 211, 238, 0.12);
+  transition: box-shadow 200ms ease;
+}
+
+.pdf-page-frame:hover {
+  box-shadow:
+    0 28px 72px -14px rgba(0, 0, 0, 0.95),
+    0 0 0 1px rgba(34, 211, 238, 0.24),
+    0 0 42px -10px rgba(34, 211, 238, 0.18);
+}
+
+/* PDF.js v4 Official TextLayer Overlay */
+.minpdf-text-layer {
+  position: absolute;
+  text-align: initial;
+  inset: 0;
+  overflow: clip;
+  opacity: 1;
+  line-height: 1;
+  text-size-adjust: none;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.minpdf-text-layer[data-main-rotation="90"] {
+  transform: rotate(90deg) translateY(-100%);
+}
+
+.minpdf-text-layer[data-main-rotation="180"] {
+  transform: rotate(180deg) translate(-100%, -100%);
+}
+
+.minpdf-text-layer[data-main-rotation="270"] {
+  transform: rotate(270deg) translateX(-100%);
+}
+
+.minpdf-text-layer :is(span, br) {
+  position: absolute;
+  white-space: pre;
+  color: transparent;
+  cursor: text;
+  transform-origin: 0% 0%;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.minpdf-text-layer > :not(.markedContent),
+.minpdf-text-layer .markedContent span:not(.markedContent) {
+  z-index: 1;
+}
+
+.minpdf-text-layer span.markedContent {
+  top: 0;
+  height: 0;
+}
+
+.minpdf-text-layer span[role="img"] {
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: default;
+}
+
+.minpdf-text-layer .endOfContent {
+  display: block;
+  position: absolute;
+  inset: 100% 0 0;
+  z-index: 0;
+  cursor: default;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.minpdf-text-layer.selecting .endOfContent {
+  top: 0;
+}
+
+.minpdf-text-layer ::selection {
+  background: rgba(34, 211, 238, 0.34);
+  color: transparent;
+}
+
+.minpdf-text-layer br::selection {
+  background: transparent;
+}
+
+/* Slim Obsidian Scrollbars */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: rgba(5, 7, 13, 0.45);
+}
+
+::-webkit-scrollbar-thumb {
+  background: linear-gradient(180deg, rgba(34, 211, 238, 0.32), rgba(59, 130, 246, 0.32));
+  border-radius: 9999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: linear-gradient(180deg, rgba(34, 211, 238, 0.62), rgba(59, 130, 246, 0.62));
+  background-clip: content-box;
+}
+
+/* OCR Scanning Beam Animation */
+@keyframes cyber-scan-beam {
+  0% {
+    transform: translateY(-100%);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.9;
+  }
+  80% {
+    opacity: 0.9;
+  }
+  100% {
+    transform: translateY(1000%);
+    opacity: 0;
+  }
+}
+
+.animate-cyber-scan {
+  animation: cyber-scan-beam 2.2s linear infinite;
+}
+
+/* Smooth Glass Entrance */
+@keyframes glass-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-glass-in {
+  animation: glass-fade-in 200ms var(--spring-ease) forwards;
+}

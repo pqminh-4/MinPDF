@@ -1,0 +1,37 @@
+[package]
+name = "minpdf"
+version = "1.1.1"
+description = "MinPDF — Liquid Glass Obsidian PDF Reader & Pro Editor"
+authors = ["MinPDF Studio"]
+edition = "2021"
+
+[lib]
+name = "minpdf_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tauri-plugin-fs = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+lopdf = "0.34"
+flate2 = "1.0"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+sha2 = "0.10"
+rayon = "1.10"
+thiserror = "2.0"
+tempfile = "3.13"
+
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+tauri-plugin-single-instance = "2"
+
+[profile.release]
+panic = "abort"
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true

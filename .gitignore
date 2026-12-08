@@ -1,0 +1,27 @@
+# Dependencies & Build outputs
+node_modules/
+dist/
+dist-ssr/
+src-tauri/target/
+*.local
+
+# Signing keys & secrets (NEVER commit)
+*.key
+*.key.pub
+*.pem
+*.p12
+*.pfx
+.env
+.env.*
+!.env.example
+
+# Temporary release staging
+release-artifacts/
+latest.json
+
+# OS & IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.log

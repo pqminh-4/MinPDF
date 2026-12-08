@@ -1,0 +1,94 @@
+import React, { useState } from 'react';
+import { KeyRound, Lock, X } from 'lucide-react';
+import { useTranslation } from '@/i18n/useTranslation';
+import { openPdfSourceAsTab } from '@/services/pdf/documentActions';
+
+export interface PendingEncryptedPdf {
+  name: string;
+  bytes: Uint8Array;
+  filePath?: string;
+  fileHandle?: FileSystemFileHandle;
+}
+
+interface PasswordUnlockModalProps {
+  pending: PendingEncryptedPdf | null;
+  onClose: () => void;
+}
+
+export const PasswordUnlockModal: React.FC<PasswordUnlockModalProps> = ({ pending, onClose }) => {
+  const { t } = useTranslation();
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  if (!pending) return null;
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError('');
+    const res = await openPdfSourceAsTab(
+      { ...pending, lastModified: Date.now() },
+      password
+    );
+    setBusy(false);
+    if (res.ok) {
+      setPassword('');
+      onClose();
+    } else {
+      setError(t.app.wrongPassword);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 bg-[#05070D]/80 backdrop-blur-md flex items-center justify-center p-4">
+      <form
+        onSubmit={handleSubmit}
+        className="glass-modal w-full max-w-md rounded-3xl p-6 space-y-4 animate-glass-in"
+      >
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2.5">
+            <Lock className="w-5 h-5 text-[#22D3EE]" />
+            <h2 className="text-sm font-bold text-[#E2E8F0]">{t.app.passwordRequired}</h2>
+          </div>
+          <button type="button" onClick={onClose} className="glass-pill-btn w-7 h-7 rounded-lg">
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+
+        <p className="text-xs text-[#94A3B8] truncate">{pending.name}</p>
+
+        <div className="glass-well rounded-2xl px-3 py-2 flex items-center gap-2">
+          <KeyRound className="w-4 h-4 text-[#22D3EE]" />
+          <input
+            type="password"
+            autoFocus
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder={t.app.enterPassword}
+            className="w-full bg-transparent text-xs text-[#E2E8F0] focus:outline-none"
+          />
+        </div>
+
+        {error && <p className="text-xs text-rose-400">{error}</p>}
+
+        <div className="flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="glass-pill-btn px-4 py-2 rounded-xl text-xs"
+          >
+            {t.app.cancel}
+          </button>
+          <button
+            type="submit"
+            disabled={busy || !password}
+            className="glass-cta-btn px-5 py-2 rounded-xl text-xs"
+          >
+            {busy ? '...' : t.app.unlock}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+};
