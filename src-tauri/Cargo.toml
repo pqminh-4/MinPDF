@@ -1,6 +1,6 @@
 [package]
 name = "minpdf"
-version = "1.1.1"
+version = "1.1.2"
 description = "MinPDF — Liquid Glass Obsidian PDF Reader & Pro Editor"
 authors = ["MinPDF Studio"]
 edition = "2021"
