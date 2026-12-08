@@ -127,60 +127,64 @@ export const ConvertCompressModal: React.FC = () => {
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-[#05070D]/80 backdrop-blur-md flex items-center justify-center p-6"
+      className="fixed inset-0 z-50 bg-[#03050A]/74 backdrop-blur-md flex items-center justify-center p-6"
       onClick={() => setActiveModal(null)}
     >
       <div
-        className="glass-modal w-full max-w-2xl rounded-3xl overflow-hidden animate-glass-in"
+        className="glass-modal w-full max-w-2xl rounded-[26px] overflow-hidden animate-glass-in"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="px-6 py-4 border-b border-white/10 flex items-center justify-between">
+        <div className="px-5 py-4 border-b border-white/[0.07] flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <Sparkles className="w-5 h-5 text-[#22D3EE]" />
-            <h2 className="text-base font-bold text-[#E2E8F0]">{t.convert.title}</h2>
+            <div className="w-9 h-9 rounded-xl bg-white/[0.045] border border-white/[0.09] flex items-center justify-center">
+              <Sparkles className="w-4 h-4 text-[#22D3EE]" />
+            </div>
+            <h2 className="text-sm font-semibold text-[#F8FAFC]">{t.convert.title}</h2>
           </div>
           <button
             onClick={() => setActiveModal(null)}
-            className="glass-pill-btn w-8 h-8 rounded-xl"
+            className="glass-ghost-btn w-8 h-8 rounded-xl"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        {/* Sub-tab Pills */}
-        <div className="px-6 pt-4 flex flex-wrap items-center gap-1.5">
-          <button
-            data-active={tab === 'compress'}
-            onClick={() => setTab('compress')}
-            className="glass-pill-btn px-3 py-1.5 rounded-xl text-xs"
-          >
-            <Minimize2 className="w-3.5 h-3.5 text-[#22D3EE]" />
-            <span>{t.convert.compressTab}</span>
-          </button>
-          <button
-            data-active={tab === 'pdf2img'}
-            onClick={() => setTab('pdf2img')}
-            className="glass-pill-btn px-3 py-1.5 rounded-xl text-xs"
-          >
-            <FileImage className="w-3.5 h-3.5 text-[#3B82F6]" />
-            <span>{t.convert.pdfToImagesTab}</span>
-          </button>
-          <button
-            data-active={tab === 'img2pdf'}
-            onClick={() => setTab('img2pdf')}
-            className="glass-pill-btn px-3 py-1.5 rounded-xl text-xs"
-          >
-            <ImagePlus className="w-3.5 h-3.5 text-emerald-400" />
-            <span>{t.convert.imagesToPdfTab}</span>
-          </button>
-          <button
-            data-active={tab === 'exportText'}
-            onClick={() => setTab('exportText')}
-            className="glass-pill-btn px-3 py-1.5 rounded-xl text-xs"
-          >
-            <FileCode2 className="w-3.5 h-3.5 text-amber-300" />
-            <span>{t.convert.exportTextTab}</span>
-          </button>
+        {/* Sub-tab Segmented Bar */}
+        <div className="px-5 pt-4">
+          <div className="glass-segmented rounded-xl w-full grid grid-cols-2 sm:grid-cols-4">
+            <button
+              data-active={tab === 'compress'}
+              onClick={() => setTab('compress')}
+              className="glass-ghost-btn h-8 px-2.5 rounded-lg text-xs font-medium"
+            >
+              <Minimize2 className={`w-3.5 h-3.5 ${tab === 'compress' ? 'text-[#22D3EE]' : ''}`} />
+              <span className="truncate">{t.convert.compressTab}</span>
+            </button>
+            <button
+              data-active={tab === 'pdf2img'}
+              onClick={() => setTab('pdf2img')}
+              className="glass-ghost-btn h-8 px-2.5 rounded-lg text-xs font-medium"
+            >
+              <FileImage className={`w-3.5 h-3.5 ${tab === 'pdf2img' ? 'text-[#22D3EE]' : ''}`} />
+              <span className="truncate">{t.convert.pdfToImagesTab}</span>
+            </button>
+            <button
+              data-active={tab === 'img2pdf'}
+              onClick={() => setTab('img2pdf')}
+              className="glass-ghost-btn h-8 px-2.5 rounded-lg text-xs font-medium"
+            >
+              <ImagePlus className={`w-3.5 h-3.5 ${tab === 'img2pdf' ? 'text-[#22D3EE]' : ''}`} />
+              <span className="truncate">{t.convert.imagesToPdfTab}</span>
+            </button>
+            <button
+              data-active={tab === 'exportText'}
+              onClick={() => setTab('exportText')}
+              className="glass-ghost-btn h-8 px-2.5 rounded-lg text-xs font-medium"
+            >
+              <FileCode2 className={`w-3.5 h-3.5 ${tab === 'exportText' ? 'text-[#22D3EE]' : ''}`} />
+              <span className="truncate">{t.convert.exportTextTab}</span>
+            </button>
+          </div>
         </div>
 
         <div className="p-6 space-y-4">

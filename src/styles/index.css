@@ -10,8 +10,10 @@
     margin: 0;
     padding: 0;
     background-color: #05070D;
-    color: #E2E8F0;
+    color: #F1F5F9;
     font-family: "Be Vietnam Pro", "Segoe UI", system-ui, -apple-system, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
     overflow: hidden;
     user-select: none;
   }

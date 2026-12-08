@@ -286,32 +286,32 @@ export const PageOrganizerModal: React.FC = () => {
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-[#05070D]/80 backdrop-blur-md flex items-center justify-center p-6"
+      className="fixed inset-0 z-50 bg-[#03050A]/74 backdrop-blur-md flex items-center justify-center p-6"
       onClick={() => setActiveModal(null)}
     >
       <div
-        className="glass-modal w-full max-w-5xl h-[82vh] rounded-3xl flex flex-col overflow-hidden animate-glass-in"
+        className="glass-modal w-full max-w-5xl h-[82vh] rounded-[26px] flex flex-col overflow-hidden animate-glass-in"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="px-6 py-4 border-b border-white/10 flex items-center justify-between gap-4">
+        <div className="px-5 py-4 border-b border-white/[0.07] flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-[#22D3EE]/15 border border-[#22D3EE]/40 flex items-center justify-center">
+            <div className="w-9 h-9 rounded-xl bg-white/[0.045] border border-white/[0.09] flex items-center justify-center">
               <Layers className="w-4 h-4 text-[#22D3EE]" />
             </div>
             <div>
-              <h2 className="text-base font-bold text-[#E2E8F0]">{t.organizer.title}</h2>
-              <p className="text-xs text-[#94A3B8]">{t.organizer.dragHint}</p>
+              <h2 className="text-sm font-semibold text-[#F8FAFC]">{t.organizer.title}</h2>
+              <p className="text-[11px] text-[#94A3B8] mt-0.5">{t.organizer.dragHint}</p>
             </div>
           </div>
           <button
             onClick={() => setActiveModal(null)}
-            className="glass-pill-btn w-8 h-8 rounded-xl"
+            className="glass-ghost-btn w-8 h-8 rounded-xl"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="px-6 py-3 border-b border-white/10 flex flex-wrap items-center justify-between gap-2 bg-[#05070D]/35">
+        <div className="px-5 py-2.5 border-b border-white/[0.06] flex flex-wrap items-center justify-between gap-2 bg-white/[0.015]">
           <div className="flex flex-wrap items-center gap-2">
             <button onClick={handleInsertBlank} className="glass-pill-btn px-3 py-1.5 rounded-xl text-xs">
               <FilePlus2 className="w-3.5 h-3.5 text-[#22D3EE]" />

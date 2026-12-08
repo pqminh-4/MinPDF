@@ -167,21 +167,23 @@ export const SecurityMetadataModal: React.FC = () => {
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-[#05070D]/80 backdrop-blur-md flex items-center justify-center p-6"
+      className="fixed inset-0 z-50 bg-[#03050A]/74 backdrop-blur-md flex items-center justify-center p-6"
       onClick={() => setActiveModal(null)}
     >
       <div
-        className="glass-modal w-full max-w-4xl max-h-[88vh] rounded-3xl flex flex-col overflow-hidden animate-glass-in"
+        className="glass-modal w-full max-w-4xl max-h-[88vh] rounded-[26px] flex flex-col overflow-hidden animate-glass-in"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="px-6 py-4 border-b border-white/10 flex items-center justify-between">
+        <div className="px-5 py-4 border-b border-white/[0.07] flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <Lock className="w-5 h-5 text-[#22D3EE]" />
-            <h2 className="text-base font-bold text-[#E2E8F0]">{t.security.title}</h2>
+            <div className="w-9 h-9 rounded-xl bg-white/[0.045] border border-white/[0.09] flex items-center justify-center">
+              <Lock className="w-4 h-4 text-[#22D3EE]" />
+            </div>
+            <h2 className="text-sm font-semibold text-[#F8FAFC]">{t.security.title}</h2>
           </div>
           <button
             onClick={() => setActiveModal(null)}
-            className="glass-pill-btn w-8 h-8 rounded-xl"
+            className="glass-ghost-btn w-8 h-8 rounded-xl"
           >
             <X className="w-4 h-4" />
           </button>

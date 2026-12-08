@@ -7,6 +7,7 @@ import {
   FolderOpen,
   GitMerge,
   Highlighter,
+  Keyboard,
   Layers,
   Lock,
   Maximize2,
@@ -74,11 +75,31 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   const [selectedIdx, setSelectedIdx] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
 
+  const pendingInitialQueryRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    const onOpenWithQuery = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ initialQuery?: string }>).detail;
+      pendingInitialQueryRef.current = detail?.initialQuery ?? '';
+      setOpen(true);
+    };
+    window.addEventListener('minpdf-open-command-palette', onOpenWithQuery);
+    return () => window.removeEventListener('minpdf-open-command-palette', onOpenWithQuery);
+  }, [setOpen]);
+
   useEffect(() => {
     if (isOpen) {
-      setQuery('');
+      const initial = pendingInitialQueryRef.current ?? '';
+      pendingInitialQueryRef.current = null;
+      setQuery(initial);
       setSelectedIdx(0);
-      setTimeout(() => inputRef.current?.focus(), 20);
+      setTimeout(() => {
+        inputRef.current?.focus();
+        if (initial) {
+          const len = initial.length;
+          inputRef.current?.setSelectionRange(len, len);
+        }
+      }, 20);
     }
   }, [isOpen]);
 
@@ -142,6 +163,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
               ? `${t.view.paperTheme}: ${t.view.paperOriginal}`
               : `${t.view.paperTheme}: ${t.view.paperObsidian}`,
           keywords: 'dark mode invert obsidian paper dem toi',
+          shortcut: 'Ctrl+Shift+D',
           icon:
             paperTheme === 'obsidian' ? (
               <Sun className="w-4 h-4 text-amber-300" />
@@ -162,6 +184,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           id: 'split',
           label: t.app.splitView,
           keywords: 'split compare chia doi so sanh',
+          shortcut: 'Ctrl+\\',
           icon: <Columns2 className="w-4 h-4 text-[#3B82F6]" />,
           run: () => toggleSplitView(),
         },
@@ -169,6 +192,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           id: 'annotate',
           label: t.modes.annotate,
           keywords: 'annotate highlight draw ink chu thich ve tay',
+          shortcut: 'Alt+2',
           icon: <Highlighter className="w-4 h-4 text-amber-300" />,
           run: () => setMode('annotate'),
         },
@@ -176,6 +200,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           id: 'organizer',
           label: t.organizer.title,
           keywords: 'organize reorder rotate delete trang sap xep',
+          shortcut: 'Alt+O',
           icon: <Layers className="w-4 h-4 text-[#22D3EE]" />,
           run: () => setActiveModal('organizer'),
         },
@@ -183,6 +208,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           id: 'merge',
           label: t.organizer.mergeSplit,
           keywords: 'merge split combine gop tach',
+          shortcut: 'Alt+M',
           icon: <GitMerge className="w-4 h-4 text-[#3B82F6]" />,
           run: () => setActiveModal('mergeSplit'),
         },
@@ -190,6 +216,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           id: 'signature',
           label: t.signature.title,
           keywords: 'sign signature chu ky dien tu',
+          shortcut: 'Alt+S',
           icon: <FileSignature className="w-4 h-4 text-emerald-400" />,
           run: () => setActiveModal('signature'),
         },
@@ -197,6 +224,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           id: 'security',
           label: t.security.title,
           keywords: 'password encrypt redact metadata bao mat khoa',
+          shortcut: 'Alt+P',
           icon: <Lock className="w-4 h-4 text-rose-400" />,
           run: () => setActiveModal('security'),
         },
@@ -204,6 +232,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           id: 'ocr',
           label: t.ocr.title,
           keywords: 'ocr scan vietnamese english nhan dien chu',
+          shortcut: 'Alt+R',
           icon: <ScanText className="w-4 h-4 text-[#22D3EE]" />,
           run: () => setActiveModal('ocr'),
         },
@@ -211,6 +240,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           id: 'convert',
           label: t.convert.title,
           keywords: 'compress convert export image markdown nen',
+          shortcut: 'Alt+C',
           icon: <Sparkles className="w-4 h-4 text-[#22D3EE]" />,
           run: () => setActiveModal('convert'),
         },
@@ -218,6 +248,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           id: 'fit-width',
           label: t.view.fitWidth,
           keywords: 'fit width zoom vua chieu ngang',
+          shortcut: 'Ctrl+Shift+1',
           icon: <MoveHorizontal className="w-4 h-4 text-[#22D3EE]" />,
           run: () =>
             window.dispatchEvent(
@@ -228,6 +259,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           id: 'fit-page',
           label: t.view.fitPage,
           keywords: 'fit page zoom vua trang',
+          shortcut: 'Ctrl+Shift+2',
           icon: <Maximize2 className="w-4 h-4 text-[#3B82F6]" />,
           run: () =>
             window.dispatchEvent(
@@ -238,6 +270,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           id: 'rotate-left',
           label: t.view.rotateLeft,
           keywords: 'rotate left xoay trai 90',
+          shortcut: 'Ctrl+Shift+L',
           icon: <RotateCcw className="w-4 h-4 text-[#94A3B8]" />,
           run: () => rotateView(activeTab.id, -90),
         },
@@ -245,6 +278,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           id: 'rotate-right',
           label: t.view.rotateRight,
           keywords: 'rotate right xoay phai 90',
+          shortcut: 'Ctrl+Shift+R',
           icon: <RotateCw className="w-4 h-4 text-[#94A3B8]" />,
           run: () => rotateView(activeTab.id, 90),
         },
@@ -258,6 +292,15 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         }
       );
     }
+
+    items.push({
+      id: 'shortcuts-help',
+      label: lang === 'vi' ? 'Bảng Phím Tắt MinPDF Studio' : 'Keyboard Shortcuts Cheat Sheet',
+      keywords: 'shortcuts hotkeys keyboard phim tat huong dan help',
+      shortcut: 'Ctrl+/',
+      icon: <Keyboard className="w-4 h-4 text-[#22D3EE]" />,
+      run: () => setActiveModal('shortcuts'),
+    });
 
     items.push({
       id: 'check-updates',
@@ -326,15 +369,15 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-[#05070D]/70 backdrop-blur-md flex items-start justify-center pt-24 px-4"
+      className="fixed inset-0 z-50 bg-[#03050A]/72 backdrop-blur-md flex items-start justify-center pt-24 px-4"
       onClick={() => setOpen(false)}
     >
       <div
-        className="glass-modal w-full max-w-xl rounded-3xl overflow-hidden animate-glass-in"
+        className="glass-modal w-full max-w-xl rounded-[24px] overflow-hidden animate-glass-in"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center gap-3 px-4 py-3.5 border-b border-white/10">
-          <Command className="w-4 h-4 text-[#22D3EE]" />
+        <div className="flex items-center gap-3 px-4 py-3.5 border-b border-white/[0.07]">
+          <Command className="w-4 h-4 text-[#22D3EE] shrink-0" />
           <input
             ref={inputRef}
             value={query}
@@ -362,18 +405,18 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                 ? 'Gõ tên lệnh, hoặc :12 để nhảy nhanh tới trang 12...'
                 : 'Type a command, or :12 to jump to page 12...'
             }
-            className="w-full bg-transparent text-sm text-[#E2E8F0] placeholder:text-[#64748B] focus:outline-none"
+            className="w-full bg-transparent text-sm text-[#F8FAFC] placeholder:text-[#64748B] focus:outline-none"
           />
-          <kbd className="text-[10px] font-mono px-1.5 py-0.5 rounded-md bg-white/5 border border-white/10 text-[#94A3B8]">
+          <kbd className="text-[10px] font-mono px-1.5 py-0.5 rounded-md bg-white/[0.05] border border-white/[0.08] text-[#94A3B8]">
             ESC
           </kbd>
         </div>
 
-        <div className="max-h-80 overflow-y-auto p-2 flex flex-col gap-1">
+        <div className="max-h-80 overflow-y-auto p-2 flex flex-col gap-0.5">
           {pageJumpTarget !== null ? (
             <button
               onClick={executeSelected}
-              className="flex items-center justify-between px-3.5 py-2.5 rounded-2xl bg-[#22D3EE]/16 border border-[#22D3EE]/45 text-sm text-[#E2E8F0]"
+              className="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-[#22D3EE]/[0.14] border border-[#22D3EE]/35 text-sm text-[#F8FAFC]"
             >
               <span>
                 {t.app.page} {pageJumpTarget}
@@ -389,10 +432,10 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                   setOpen(false);
                   cmd.run();
                 }}
-                className={`flex items-center justify-between px-3.5 py-2.5 rounded-2xl text-sm transition ${
+                className={`flex items-center justify-between px-3 py-2.5 rounded-xl text-[13px] transition ${
                   idx === selectedIdx
-                    ? 'bg-gradient-to-r from-[#22D3EE]/18 to-[#3B82F6]/16 text-[#E2E8F0] border border-[#22D3EE]/45'
-                    : 'text-[#CBD5E1] border border-transparent hover:bg-white/5'
+                    ? 'bg-white/[0.08] text-[#F8FAFC] border border-white/[0.10] shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
+                    : 'text-[#CBD5E1] border border-transparent hover:bg-white/[0.04]'
                 }`}
               >
                 <span className="flex items-center gap-3">
@@ -400,7 +443,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                   <span>{cmd.label}</span>
                 </span>
                 {cmd.shortcut && (
-                  <kbd className="text-[11px] font-mono text-[#94A3B8] bg-[#05070D]/60 px-2 py-0.5 rounded-lg border border-white/10">
+                  <kbd className="text-[10.5px] font-mono text-[#94A3B8] bg-white/[0.04] px-2 py-0.5 rounded-md border border-white/[0.08]">
                     {cmd.shortcut}
                   </kbd>
                 )}

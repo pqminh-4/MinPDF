@@ -30,6 +30,12 @@ import {
 import { OcrStudioModal } from '@/components/ocr/OcrStudioModal';
 import { ConvertCompressModal } from '@/components/export/ConvertCompressModal';
 import { UpdateCenterModal } from '@/components/shell/UpdateCenterModal';
+import { ShortcutsModal } from '@/components/shell/ShortcutsModal';
+import {
+  isEditableEventTarget,
+  SINGLE_KEY_TOOL_MAP,
+} from '@/services/shortcuts/shortcutRegistry';
+import type { WorkspaceMode } from '@/types/pdf';
 
 export const App: React.FC = () => {
   const activeTab = useActiveTab();
@@ -160,34 +166,116 @@ export const App: React.FC = () => {
     return () => window.clearTimeout(timer);
   }, []);
 
-  // Global keyboard shortcuts
+  // Global keyboard shortcuts (single-source registry + IME/modal/input-safe guards)
   useEffect(() => {
-    const onKeyDown = async (e: KeyboardEvent) => {
-      const mod = e.ctrlKey || e.metaKey;
-      const targetEl = e.target as HTMLElement | null;
-      const targetTag = targetEl?.tagName;
-      const isEditingInput =
-        targetTag === 'INPUT' ||
-        targetTag === 'TEXTAREA' ||
-        targetTag === 'SELECT' ||
-        Boolean(targetEl?.isContentEditable);
+    const MODE_BY_DIGIT: Record<string, WorkspaceMode> = {
+      Digit1: 'view',
+      Digit2: 'annotate',
+      Digit3: 'edit',
+      Digit4: 'organize',
+      Digit5: 'forms',
+      Digit6: 'security',
+    };
 
-      if (e.key === 'F5' && activeTab && !isEditingInput) {
+    const onKeyDown = async (e: KeyboardEvent) => {
+      if (e.isComposing) return;
+
+      const mod = e.ctrlKey || e.metaKey;
+      const keyLower = e.key.toLowerCase();
+      const isEditingInput = isEditableEventTarget(e.target);
+      const st = useWorkspaceStore.getState();
+      const updateState = useUpdateStore.getState();
+      const currentTab = st.tabs.find((tab) => tab.id === st.activeTabId) || null;
+
+      if (e.key === 'F5' && currentTab && !isEditingInput) {
         e.preventDefault();
         setPresentationMode(true);
         return;
       }
 
-      // Let PresentationStage manage its own Escape hierarchy (Grid -> Blank Screen -> Exit)
-      if (presentationMode) return;
+      // Let PresentationStage manage its own Escape & slide navigation hierarchy
+      if (st.presentationMode) return;
 
-      if (mod && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        setCommandPaletteOpen(true);
+      // Smart Escape hierarchy: Modal -> Update Center -> Command Palette -> Deselect -> Select tool
+      if (e.key === 'Escape') {
+        if (st.activeModal !== null) {
+          e.preventDefault();
+          st.setActiveModal(null);
+          return;
+        }
+        if (updateState.modalOpen) {
+          const isBusy =
+            updateState.status === 'checking' ||
+            updateState.status === 'downloading' ||
+            updateState.status === 'installing';
+          if (!isBusy) {
+            e.preventDefault();
+            updateState.closeUpdateModal();
+          }
+          return;
+        }
+        if (st.commandPaletteOpen) {
+          e.preventDefault();
+          st.setCommandPaletteOpen(false);
+          return;
+        }
+        // Leave text-edit box Escape handling to PageInteractiveLayer (commits & exits)
+        if (isEditingInput || st.selectedTextEditId) return;
+
+        if (
+          st.selectedAnnotationId ||
+          st.selectedImageId ||
+          st.selectedSignatureId ||
+          st.selectedFormFieldId
+        ) {
+          e.preventDefault();
+          st.clearSelection();
+          return;
+        }
+        if (currentTab && st.activeTool !== 'select') {
+          e.preventDefault();
+          st.setActiveTool('select');
+        }
         return;
       }
 
-      if (mod && e.key.toLowerCase() === 'o') {
+      // Keyboard Shortcuts Cheat Sheet: Ctrl+/ or ? (outside inputs/modals)
+      if (mod && (e.key === '/' || e.key === '?' || e.code === 'Slash')) {
+        e.preventDefault();
+        st.setActiveModal(st.activeModal === 'shortcuts' ? null : 'shortcuts');
+        return;
+      }
+      if (
+        !mod &&
+        !e.altKey &&
+        !isEditingInput &&
+        e.key === '?' &&
+        !st.commandPaletteOpen &&
+        !updateState.modalOpen
+      ) {
+        e.preventDefault();
+        st.setActiveModal(st.activeModal === 'shortcuts' ? null : 'shortcuts');
+        return;
+      }
+
+      // Command Palette: Ctrl+K
+      if (mod && keyLower === 'k') {
+        e.preventDefault();
+        setCommandPaletteOpen(!st.commandPaletteOpen);
+        return;
+      }
+
+      // Go to Page via Command Palette: Ctrl+G
+      if (mod && keyLower === 'g' && currentTab) {
+        e.preventDefault();
+        window.dispatchEvent(
+          new CustomEvent('minpdf-open-command-palette', { detail: { initialQuery: ':' } })
+        );
+        return;
+      }
+
+      // Open PDF: Ctrl+O
+      if (mod && keyLower === 'o') {
         e.preventDefault();
         const files = await getPlatformBridge().openPdfDialog(true);
         for (const f of files) {
@@ -197,40 +285,56 @@ export const App: React.FC = () => {
         return;
       }
 
-      if (mod && e.key.toLowerCase() === 's') {
+      // Save / Save As: Ctrl+S / Ctrl+Shift+S
+      if (mod && keyLower === 's') {
         e.preventDefault();
         await saveActiveTab(e.shiftKey);
         return;
       }
 
-      if (mod && e.key.toLowerCase() === 'f') {
+      // Search: Ctrl+F (opens search dock + focuses search input)
+      if (mod && keyLower === 'f') {
         e.preventDefault();
         setRightDock(true, 'search');
+        window.setTimeout(() => {
+          window.dispatchEvent(new CustomEvent('minpdf-focus-search'));
+        }, 40);
         return;
       }
 
-      if (mod && e.key.toLowerCase() === 'p' && activeTab) {
+      // Cycle Search Results: F3 / Shift+F3
+      if (e.key === 'F3' && currentTab && st.searchMatches.length > 0) {
         e.preventDefault();
-        await printActiveDocument(activeTab);
+        const len = st.searchMatches.length;
+        const nextIdx = (st.activeSearchMatchIndex + (e.shiftKey ? -1 : 1) + len) % len;
+        st.setActiveSearchMatchIndex(nextIdx);
+        handleJumpToPage(st.searchMatches[nextIdx].pageNumber);
         return;
       }
 
-      if (mod && e.key.toLowerCase() === 'w' && activeTab) {
+      // Print: Ctrl+P
+      if (mod && keyLower === 'p' && currentTab) {
         e.preventDefault();
-        const st = useWorkspaceStore.getState();
-        if (activeTab.isDirty) {
+        await printActiveDocument(currentTab);
+        return;
+      }
+
+      // Close Tab: Ctrl+W
+      if (mod && keyLower === 'w' && currentTab) {
+        e.preventDefault();
+        if (currentTab.isDirty) {
           const msg =
             st.language === 'vi'
-              ? `Tài liệu "${activeTab.name}" có thay đổi chưa lưu. Đóng tab và bỏ qua thay đổi?`
-              : `"${activeTab.name}" has unsaved changes. Close tab and discard changes?`;
+              ? `Tài liệu "${currentTab.name}" có thay đổi chưa lưu. Đóng tab và bỏ qua thay đổi?`
+              : `"${currentTab.name}" has unsaved changes. Close tab and discard changes?`;
           if (!(await getPlatformBridge().confirmDialog(msg, 'MinPDF'))) return;
         }
-        closeTab(activeTab.id);
+        closeTab(currentTab.id);
         return;
       }
 
+      // Cycle Tabs: Ctrl+Tab / Ctrl+Shift+Tab
       if (mod && e.key === 'Tab') {
-        const st = useWorkspaceStore.getState();
         if (st.tabs.length > 1 && st.activeTabId) {
           e.preventDefault();
           const idx = st.tabs.findIndex((t) => t.id === st.activeTabId);
@@ -240,40 +344,218 @@ export const App: React.FC = () => {
         return;
       }
 
-      if (!isEditingInput && mod && e.key.toLowerCase() === 'z') {
+      // Jump to Tab 1..9: Ctrl+1 .. Ctrl+9
+      if (mod && !e.shiftKey && !e.altKey && /^Digit[1-9]$/.test(e.code)) {
+        const tabIdx = Number(e.code.replace('Digit', '')) - 1;
+        if (st.tabs[tabIdx]) {
+          e.preventDefault();
+          setActiveTab(st.tabs[tabIdx].id);
+        }
+        return;
+      }
+
+      // Fit Width / Fit Page: Ctrl+Shift+1 / Ctrl+Shift+2
+      if (mod && e.shiftKey && currentTab && (e.code === 'Digit1' || e.code === 'Digit2')) {
+        e.preventDefault();
+        window.dispatchEvent(
+          new CustomEvent('minpdf-fit-zoom', {
+            detail: { tabId: currentTab.id, fit: e.code === 'Digit1' ? 'width' : 'page' },
+          })
+        );
+        return;
+      }
+
+      // Rotate View Left / Right: Ctrl+Shift+L / Ctrl+Shift+R
+      if (mod && e.shiftKey && currentTab && (keyLower === 'l' || keyLower === 'r')) {
+        e.preventDefault();
+        st.rotateView(currentTab.id, keyLower === 'l' ? -90 : 90);
+        return;
+      }
+
+      // Toggle Smart Obsidian Dark Paper: Ctrl+Shift+D
+      if (mod && e.shiftKey && currentTab && keyLower === 'd') {
+        e.preventDefault();
+        const nextTheme = st.paperTheme === 'obsidian' ? 'original' : 'obsidian';
+        st.setPaperTheme(nextTheme);
+        st.pushToast(
+          nextTheme === 'obsidian'
+            ? st.language === 'vi'
+              ? 'Chế độ giấy: Obsidian Tối'
+              : 'Paper Theme: Obsidian Dark'
+            : st.language === 'vi'
+            ? 'Chế độ giấy: Gốc (Sáng)'
+            : 'Paper Theme: Original Light',
+          'cyan'
+        );
+        return;
+      }
+
+      // Toggle Split View: Ctrl+\
+      if (mod && currentTab && (e.code === 'Backslash' || e.key === '\\')) {
+        e.preventDefault();
+        st.toggleSplitView();
+        return;
+      }
+
+      // Toggle Left / Right Drawers: Ctrl+B / Ctrl+I (outside inputs)
+      if (!isEditingInput && mod && !e.shiftKey && currentTab && keyLower === 'b') {
+        e.preventDefault();
+        st.setLeftDock(!st.leftDockOpen);
+        return;
+      }
+      if (!isEditingInput && mod && !e.shiftKey && currentTab && keyLower === 'i') {
+        e.preventDefault();
+        st.setRightDock(!st.rightDockOpen);
+        return;
+      }
+
+      // Duplicate selected text box: Ctrl+D
+      if (!isEditingInput && mod && !e.shiftKey && currentTab && keyLower === 'd') {
+        const selectedText = currentTab.edits.textEdits.find(
+          (item) => item.id === st.selectedTextEditId
+        );
+        if (selectedText) {
+          e.preventDefault();
+          st.addTextEdit({
+            ...selectedText,
+            id: crypto.randomUUID(),
+            isReplacement: false,
+            rect: {
+              ...selectedText.rect,
+              x: Math.min(0.72, selectedText.rect.x + 0.03),
+              y: Math.min(0.88, selectedText.rect.y + 0.03),
+            },
+          });
+          return;
+        }
+      }
+
+      // Undo / Redo: Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y
+      if (!isEditingInput && mod && keyLower === 'z') {
         e.preventDefault();
         if (e.shiftKey) redo();
         else undo();
         return;
       }
-
-      if (!isEditingInput && mod && e.key.toLowerCase() === 'y') {
+      if (!isEditingInput && mod && keyLower === 'y') {
         e.preventDefault();
         redo();
         return;
       }
 
-      if (mod && (e.key === '=' || e.key === '+') && activeTab) {
+      // Zoom In / Out / Reset: Ctrl++ / Ctrl+- / Ctrl+0
+      if (mod && (e.key === '=' || e.key === '+') && currentTab) {
         e.preventDefault();
-        setZoom(activeTab.id, activeTab.zoom + 0.15);
+        setZoom(currentTab.id, currentTab.zoom + 0.15);
+        return;
+      }
+      if (mod && e.key === '-' && currentTab) {
+        e.preventDefault();
+        setZoom(currentTab.id, currentTab.zoom - 0.15);
+        return;
+      }
+      if (mod && e.key === '0' && currentTab) {
+        e.preventDefault();
+        setZoom(currentTab.id, 1.0);
         return;
       }
 
-      if (mod && e.key === '-' && activeTab) {
+      // Alt+1..6: Switch Workspace Modes
+      if (!mod && e.altKey && !e.shiftKey && currentTab && MODE_BY_DIGIT[e.code]) {
         e.preventDefault();
-        setZoom(activeTab.id, activeTab.zoom - 0.15);
+        st.setMode(MODE_BY_DIGIT[e.code]);
         return;
       }
 
-      if (mod && e.key === '0' && activeTab) {
+      // Alt+<Letter>: Quick Studio Modals & Quick Bookmark
+      if (!mod && e.altKey && !e.shiftKey && !isEditingInput) {
+        if (keyLower === 'm') {
+          e.preventDefault();
+          st.setActiveModal('mergeSplit');
+          return;
+        }
+        if (currentTab) {
+          if (keyLower === 'o') {
+            e.preventDefault();
+            st.setActiveModal('organizer');
+            return;
+          }
+          if (keyLower === 'w') {
+            e.preventDefault();
+            st.setActiveModal('layout');
+            return;
+          }
+          if (keyLower === 's') {
+            e.preventDefault();
+            st.setActiveModal('signature');
+            return;
+          }
+          if (keyLower === 'r') {
+            e.preventDefault();
+            st.setActiveModal('ocr');
+            return;
+          }
+          if (keyLower === 'c') {
+            e.preventDefault();
+            st.setActiveModal('convert');
+            return;
+          }
+          if (keyLower === 'p') {
+            e.preventDefault();
+            st.setActiveModal('security');
+            return;
+          }
+          if (keyLower === 'd') {
+            e.preventDefault();
+            const label =
+              st.language === 'vi'
+                ? `Trang ${currentTab.currentPage}`
+                : `Page ${currentTab.currentPage}`;
+            st.addBookmark(label, currentTab.currentPage);
+            st.pushToast(
+              st.language === 'vi'
+                ? `Đã thêm dấu trang: ${label}`
+                : `Bookmarked ${label}`,
+              'emerald'
+            );
+            return;
+          }
+        }
+      }
+
+      // Guard single-key navigation, deletion, and tool shortcuts against inputs & open overlays
+      const hasOpenOverlay = Boolean(
+        st.activeModal || st.commandPaletteOpen || updateState.modalOpen
+      );
+      if (isEditingInput || hasOpenOverlay || !currentTab || mod || e.altKey) return;
+
+      const totalPages =
+        currentTab.edits.pages.filter((p) => !p.deleted).length || currentTab.pageCount;
+
+      // Page Navigation: [, ], PageUp, PageDown, Home, End
+      if (e.key === '[' || e.key === 'PageUp') {
         e.preventDefault();
-        setZoom(activeTab.id, 1.0);
+        handleJumpToPage(Math.max(1, currentTab.currentPage - 1));
+        return;
+      }
+      if (e.key === ']' || e.key === 'PageDown') {
+        e.preventDefault();
+        handleJumpToPage(Math.min(totalPages, currentTab.currentPage + 1));
+        return;
+      }
+      if (e.key === 'Home') {
+        e.preventDefault();
+        handleJumpToPage(1);
+        return;
+      }
+      if (e.key === 'End') {
+        e.preventDefault();
+        handleJumpToPage(totalPages);
         return;
       }
 
       // Delete / Backspace removes the currently selected object on the PDF page
-      if (!isEditingInput && (e.key === 'Delete' || e.key === 'Backspace') && activeTab) {
-        const st = useWorkspaceStore.getState();
+      if (e.key === 'Delete' || e.key === 'Backspace') {
         if (st.selectedAnnotationId) {
           e.preventDefault();
           st.deleteAnnotation(st.selectedAnnotationId);
@@ -290,15 +572,25 @@ export const App: React.FC = () => {
           e.preventDefault();
           st.deleteFormField(st.selectedFormFieldId);
         }
+        return;
+      }
+
+      // Single-key Studio Tools (V, H, Z, M, U, P, E, T, X, R, O, A, L, N, S, C, D)
+      if (!e.shiftKey && SINGLE_KEY_TOOL_MAP[keyLower]) {
+        e.preventDefault();
+        const binding = SINGLE_KEY_TOOL_MAP[keyLower];
+        if (binding.mode && st.mode !== binding.mode) {
+          st.setMode(binding.mode);
+        }
+        st.setActiveTool(binding.tool);
       }
     };
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
-    activeTab,
     closeTab,
-    presentationMode,
+    handleJumpToPage,
     redo,
     setActiveTab,
     setCommandPaletteOpen,
@@ -361,25 +653,25 @@ export const App: React.FC = () => {
     input.click();
   };
 
-  const toneStyle = {
-    cyan: 'border-[#22D3EE]/50 text-[#E2E8F0]',
-    emerald: 'border-emerald-400/50 text-emerald-200',
-    amber: 'border-amber-400/50 text-amber-200',
-    rose: 'border-rose-400/50 text-rose-200',
+  const toneDot = {
+    cyan: 'bg-[#22D3EE] shadow-[0_0_8px_#22D3EE]',
+    emerald: 'bg-emerald-400 shadow-[0_0_8px_#34D399]',
+    amber: 'bg-amber-400 shadow-[0_0_8px_#FBBF24]',
+    rose: 'bg-rose-400 shadow-[0_0_8px_#FB7185]',
   };
 
   return (
     <div
-      className="obsidian-stage h-screen w-screen flex flex-col overflow-hidden text-[#E2E8F0]"
+      className="obsidian-stage h-screen w-screen flex flex-col overflow-hidden text-[#F1F5F9]"
       onDragOver={(e) => e.preventDefault()}
       onDrop={handleWorkspaceDrop}
     >
-      {/* Top Floating Titlebar + Multi-Tab Island */}
+      {/* Tier 1: Seamless Edge-to-Edge Translucent Header + Integrated Tabs & Modes */}
       {!presentationMode && (
         <ObsidianTitlebar onPasswordPrompt={setPendingPasswordPdf} />
       )}
 
-      {/* Floating Mode & Context Tool Pill */}
+      {/* Tier 2: Featherlight Floating Contextual Tool Dock */}
       {!presentationMode && activeTab && (
         <FloatingModeToolbar onInsertImageRequest={handleInsertImageRequest} />
       )}
@@ -409,10 +701,13 @@ export const App: React.FC = () => {
 
       {/* Desktop Native Drag-Drop Overlay */}
       {desktopDragHover && (
-        <div className="fixed inset-0 z-60 bg-[#05070D]/75 backdrop-blur-md flex items-center justify-center pointer-events-none animate-glass-in">
-          <div className="glass-modal rounded-3xl px-10 py-8 border-2 border-dashed border-[#22D3EE] flex flex-col items-center gap-3">
-            <UploadCloud className="w-10 h-10 text-[#22D3EE]" />
-            <div className="text-base font-bold text-cyber-gradient">Drop PDF files to open</div>
+        <div className="fixed inset-0 z-60 bg-[#03050A]/76 backdrop-blur-md flex items-center justify-center pointer-events-none animate-glass-in">
+          <div className="obsidian-drop-portal glass-modal rounded-[28px] px-12 py-10 flex flex-col items-center gap-3.5" data-drag-over="true">
+            <div className="w-14 h-14 rounded-2xl bg-[#22D3EE]/12 border border-[#22D3EE]/35 flex items-center justify-center">
+              <UploadCloud className="w-7 h-7 text-[#22D3EE]" />
+            </div>
+            <div className="text-base font-semibold text-[#F8FAFC]">Drop PDF files to open</div>
+            <div className="text-xs text-[#94A3B8]">MinPDF Studio • Instant Local Load</div>
           </div>
         </div>
       )}
@@ -434,16 +729,18 @@ export const App: React.FC = () => {
       <OcrStudioModal />
       <ConvertCompressModal />
       <UpdateCenterModal />
+      <ShortcutsModal />
 
-      {/* Glass Toast Notifications */}
-      <div className="fixed top-20 right-5 z-50 flex flex-col gap-2 pointer-events-none">
+      {/* Studio Toast Notifications */}
+      <div className="fixed top-14 right-4 z-50 flex flex-col gap-2 pointer-events-none">
         {toasts.map((toast) => (
           <div
             key={toast.id}
             onClick={() => dismissToast(toast.id)}
-            className={`glass-modal pointer-events-auto cursor-pointer px-4 py-2.5 rounded-2xl text-xs font-medium border animate-glass-in ${toneStyle[toast.tone]}`}
+            className="glass-modal pointer-events-auto cursor-pointer px-3.5 py-2 rounded-xl text-xs font-medium text-[#F1F5F9] flex items-center gap-2.5 animate-glass-in"
           >
-            {toast.message}
+            <span className={`w-2 h-2 rounded-full shrink-0 ${toneDot[toast.tone]}`} />
+            <span>{toast.message}</span>
           </div>
         ))}
       </div>

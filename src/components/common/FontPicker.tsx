@@ -209,7 +209,7 @@ export const FontPicker: React.FC<FontPickerProps> = ({
     >
       {/* Quick Built-in Trio (Panel Mode) */}
       {variant === 'panel' && showBuiltinQuickButtons && (
-        <div className="grid grid-cols-3 gap-1.5 mb-2">
+        <div className="glass-segmented rounded-xl w-full grid grid-cols-3 mb-2">
           {BUILTIN_OPTIONS.map((b) => (
             <button
               key={b.value}
@@ -217,7 +217,7 @@ export const FontPicker: React.FC<FontPickerProps> = ({
               data-active={value === b.value}
               onClick={() => handleSelect(b.value)}
               style={{ fontFamily: resolveCssFontFamily(b.value) }}
-              className="glass-pill-btn py-1.5 rounded-xl text-xs"
+              className="glass-ghost-btn h-7 rounded-lg text-xs"
             >
               {b.short}
             </button>
@@ -234,7 +234,7 @@ export const FontPicker: React.FC<FontPickerProps> = ({
           className={
             variant === 'compact'
               ? 'flex items-center gap-1 bg-[#05070D]/85 border border-white/15 hover:border-[#22D3EE]/60 rounded-md px-1.5 py-0.5 text-[10px] text-[#E2E8F0] max-w-[125px] transition'
-              : 'glass-well flex-1 flex items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-xs text-[#E2E8F0] hover:border-[#22D3EE]/50 transition min-w-0'
+              : 'obsidian-input flex-1 flex items-center justify-between gap-2 rounded-xl px-2.5 h-8 text-xs hover:border-white/20 transition min-w-0'
           }
         >
           <span
@@ -264,7 +264,7 @@ export const FontPicker: React.FC<FontPickerProps> = ({
                 ? 'Nhập tệp font từ máy (.ttf / .otf)'
                 : 'Import local font files (.ttf / .otf)'
             }
-            className="glass-pill-btn px-2 py-1.5 rounded-xl text-[11px] shrink-0 text-[#22D3EE] border-[#22D3EE]/35"
+            className="glass-pill-btn h-8 px-2.5 rounded-xl text-[11px] shrink-0 text-[#22D3EE]"
           >
             <FolderPlus className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">{lang === 'vi' ? 'Thêm font' : 'Import'}</span>
@@ -275,14 +275,14 @@ export const FontPicker: React.FC<FontPickerProps> = ({
       {/* Searchable Obsidian Glass Dropdown Menu */}
       {open && (
         <div
-          className={`glass-modal rounded-2xl border border-[#22D3EE]/30 shadow-2xl z-[80] overflow-hidden animate-glass-in ${
+          className={`glass-modal rounded-2xl z-[80] overflow-hidden animate-glass-in ${
             variant === 'compact'
               ? 'absolute left-0 top-full mt-1.5 w-64'
               : 'absolute left-0 right-0 top-full mt-1.5 min-w-[230px]'
           }`}
         >
           {/* Search + Actions Header */}
-          <div className="p-2 border-b border-white/10 space-y-1.5 bg-[#05070D]/70">
+          <div className="p-2 border-b border-white/[0.07] space-y-1.5 bg-[#05070D]/60">
             <div className="relative">
               <Search className="w-3.5 h-3.5 text-[#64748B] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
@@ -292,7 +292,7 @@ export const FontPicker: React.FC<FontPickerProps> = ({
                 placeholder={
                   lang === 'vi' ? 'Tìm font chữ trên máy...' : 'Search fonts on device...'
                 }
-                className="w-full bg-[#090E1A] border border-white/10 focus:border-[#22D3EE]/60 rounded-lg pl-7 pr-6 py-1 text-[11px] text-[#E2E8F0] placeholder-[#64748B] focus:outline-none"
+                className="obsidian-input w-full rounded-lg pl-7 pr-6 py-1 text-[11px] placeholder:text-[#64748B]"
               />
               {query && (
                 <button

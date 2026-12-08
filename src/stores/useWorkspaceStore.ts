@@ -78,7 +78,8 @@ export type ActiveModalType =
   | 'signature'
   | 'security'
   | 'ocr'
-  | 'convert';
+  | 'convert'
+  | 'shortcuts';
 
 const STORAGE_SIGNATURES_KEY = 'minpdf_signature_vault_v1';
 const STORAGE_RECENT_KEY = 'minpdf_recent_files_v1';

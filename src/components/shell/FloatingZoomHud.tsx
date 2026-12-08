@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   BookOpen,
+  Check,
   ChevronLeft,
   ChevronRight,
   File,
@@ -73,17 +74,19 @@ export const FloatingZoomHud: React.FC<FloatingZoomHudProps> = ({ onJumpToPage }
 
   return (
     <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 pointer-events-none">
-      <div className="glass-island rounded-full px-3 py-1.5 flex items-center gap-1.5 pointer-events-auto">
+      <div className="glass-modal rounded-full h-9 px-2 flex items-center gap-0.5 pointer-events-auto [&_button.glass-ghost-btn:not([data-active='true'])]:text-[#CBD5E1]">
         {/* Page Navigation */}
         <button
           onClick={() => onJumpToPage(Math.max(1, activeTab.currentPage - 1))}
           disabled={activeTab.currentPage <= 1}
-          className="glass-pill-btn w-7 h-7 rounded-full"
+          title="Previous Page ([ / PageUp)"
+          aria-label="Previous Page"
+          className="glass-ghost-btn w-7 h-7 rounded-full"
         >
-          <ChevronLeft className="w-4 h-4" />
+          <ChevronLeft className="w-3.5 h-3.5" />
         </button>
 
-        <div className="flex items-center gap-1 text-xs font-mono px-1">
+        <div className="flex items-center gap-1 text-[11.5px] font-mono tabular-nums px-1">
           <input
             type="text"
             value={pageInput !== null ? pageInput : String(activeTab.currentPage)}
@@ -94,27 +97,27 @@ export const FloatingZoomHud: React.FC<FloatingZoomHudProps> = ({ onJumpToPage }
               if (e.key === 'Enter') handlePageCommit();
               if (e.key === 'Escape') setPageInput(null);
             }}
-            className="w-10 text-center rounded-lg bg-[#05070D]/80 border border-white/10 focus:border-[#22D3EE] focus:outline-none py-0.5 text-[#E2E8F0]"
+            className="obsidian-input w-9 h-6 text-center rounded-md text-[11.5px] font-mono tabular-nums"
           />
-          <span className="text-[#94A3B8]">
-            {t.app.of} {totalPages}
-          </span>
+          <span className="text-[#64748B]">/ {totalPages}</span>
         </div>
 
         <button
           onClick={() => onJumpToPage(Math.min(totalPages, activeTab.currentPage + 1))}
           disabled={activeTab.currentPage >= totalPages}
-          className="glass-pill-btn w-7 h-7 rounded-full"
+          title="Next Page (] / PageDown)"
+          aria-label="Next Page"
+          className="glass-ghost-btn w-7 h-7 rounded-full"
         >
-          <ChevronRight className="w-4 h-4" />
+          <ChevronRight className="w-3.5 h-3.5" />
         </button>
 
-        <div className="w-px h-5 bg-white/10 mx-1" />
+        <div className="w-px h-3.5 bg-white/[0.09] mx-1" />
 
-        {/* Zoom + Fit Width / Fit Page Controls */}
+        {/* Zoom + Fit Controls */}
         <button
           onClick={() => setZoom(activeTab.id, activeTab.zoom - 0.15)}
-          className="glass-pill-btn w-7 h-7 rounded-full"
+          className="glass-ghost-btn w-7 h-7 rounded-full"
           title="Zoom Out (Ctrl+-)"
         >
           <ZoomOut className="w-3.5 h-3.5" />
@@ -122,7 +125,7 @@ export const FloatingZoomHud: React.FC<FloatingZoomHudProps> = ({ onJumpToPage }
 
         <button
           onClick={() => setZoom(activeTab.id, 1.0)}
-          className="text-xs font-mono text-[#E2E8F0] hover:text-[#22D3EE] px-1.5 min-w-[46px] text-center transition"
+          className="text-[11.5px] font-mono tabular-nums text-[#E2E8F0] hover:text-[#22D3EE] px-1 min-w-[44px] text-center transition"
           title="100% (Ctrl+0)"
         >
           {Math.round(activeTab.zoom * 100)}%
@@ -130,7 +133,7 @@ export const FloatingZoomHud: React.FC<FloatingZoomHudProps> = ({ onJumpToPage }
 
         <button
           onClick={() => setZoom(activeTab.id, activeTab.zoom + 0.15)}
-          className="glass-pill-btn w-7 h-7 rounded-full"
+          className="glass-ghost-btn w-7 h-7 rounded-full"
           title="Zoom In (Ctrl++)"
         >
           <ZoomIn className="w-3.5 h-3.5" />
@@ -138,65 +141,69 @@ export const FloatingZoomHud: React.FC<FloatingZoomHudProps> = ({ onJumpToPage }
 
         <button
           onClick={() => triggerFit('width')}
-          className="glass-pill-btn w-7 h-7 rounded-full"
-          title={t.view.fitWidth}
+          className="glass-ghost-btn w-7 h-7 rounded-full"
+          title={`${t.view.fitWidth} (Ctrl+Shift+1)`}
         >
           <MoveHorizontal className="w-3.5 h-3.5" />
         </button>
 
         <button
           onClick={() => triggerFit('page')}
-          className="glass-pill-btn w-7 h-7 rounded-full"
-          title={t.view.fitPage}
+          className="glass-ghost-btn w-7 h-7 rounded-full"
+          title={`${t.view.fitPage} (Ctrl+Shift+2)`}
         >
           <Maximize2 className="w-3 h-3" />
         </button>
 
-        <div className="w-px h-5 bg-white/10 mx-1" />
+        <div className="w-px h-3.5 bg-white/[0.09] mx-1" />
 
         {/* View Layout Switcher */}
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-0.5">
           {layouts.map((l) => (
             <button
               key={l.id}
               data-active={viewLayout === l.id}
               onClick={() => setViewLayout(l.id)}
               title={l.label}
-              className="glass-pill-btn w-7 h-7 rounded-full"
+              className="glass-ghost-btn w-7 h-7 rounded-full"
             >
-              {l.icon}
+              <span className={viewLayout === l.id ? 'text-[#22D3EE]' : 'text-current'}>
+                {l.icon}
+              </span>
             </button>
           ))}
         </div>
 
-        <div className="w-px h-5 bg-white/10 mx-1" />
+        <div className="w-px h-3.5 bg-white/[0.09] mx-1" />
 
-        {/* Temporary Viewer Rotation (does NOT dirty PDF; permanent page rotation lives in Thumbnails / Page Organizer) */}
+        {/* Temporary Viewer Rotation */}
         <button
           onClick={() => rotateView(activeTab.id, -90)}
-          title={t.view.rotateLeft}
-          className="glass-pill-btn w-7 h-7 rounded-full"
+          title={`${t.view.rotateLeft} (Ctrl+Shift+L)`}
+          className="glass-ghost-btn w-7 h-7 rounded-full"
         >
           <RotateCcw className="w-3.5 h-3.5" />
         </button>
         <button
           onClick={() => rotateView(activeTab.id, 90)}
-          title={t.view.rotateRight}
-          className="glass-pill-btn w-7 h-7 rounded-full"
+          title={`${t.view.rotateRight} (Ctrl+Shift+R)`}
+          className="glass-ghost-btn w-7 h-7 rounded-full"
         >
           <RotateCw className="w-3.5 h-3.5" />
         </button>
+
+        <div className="w-px h-3.5 bg-white/[0.09] mx-1" />
 
         {/* Smart Obsidian Dark Page Filter Picker */}
         <div className="relative">
           <button
             data-active={paperTheme !== 'original'}
             onClick={() => setThemeMenuOpen((v) => !v)}
-            title={t.view.paperTheme}
-            className="glass-pill-btn h-7 px-2.5 rounded-full text-xs"
+            title={`${t.view.paperTheme} (Ctrl+Shift+D)`}
+            className="glass-ghost-btn h-7 px-2.5 rounded-full text-[11.5px] font-medium"
           >
             {paperTheme === 'original' ? (
-              <Sun className="w-3.5 h-3.5 text-amber-300" />
+              <Sun className="w-3.5 h-3.5" />
             ) : (
               <Moon className="w-3.5 h-3.5 text-[#22D3EE]" />
             )}
@@ -210,27 +217,33 @@ export const FloatingZoomHud: React.FC<FloatingZoomHudProps> = ({ onJumpToPage }
           </button>
 
           {themeMenuOpen && (
-            <div className="glass-modal absolute bottom-10 right-0 w-52 rounded-2xl p-1.5 flex flex-col gap-1 animate-glass-in">
-              {paperThemes.map((pt) => (
-                <button
-                  key={pt.id}
-                  onClick={() => {
-                    setPaperTheme(pt.id);
-                    setThemeMenuOpen(false);
-                  }}
-                  className={`flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-xs transition ${
-                    paperTheme === pt.id
-                      ? 'bg-[#22D3EE]/18 text-[#E2E8F0] border border-[#22D3EE]/40'
-                      : 'text-[#94A3B8] hover:bg-white/5 hover:text-[#E2E8F0]'
-                  }`}
-                >
-                  <span
-                    className="w-3.5 h-3.5 rounded-full border border-white/25 shrink-0"
-                    style={{ backgroundColor: pt.dot }}
-                  />
-                  <span>{pt.label}</span>
-                </button>
-              ))}
+            <div className="glass-modal absolute bottom-11 right-0 w-52 rounded-2xl p-1.5 flex flex-col gap-0.5 animate-glass-in">
+              {paperThemes.map((pt) => {
+                const selected = paperTheme === pt.id;
+                return (
+                  <button
+                    key={pt.id}
+                    onClick={() => {
+                      setPaperTheme(pt.id);
+                      setThemeMenuOpen(false);
+                    }}
+                    className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-xs transition ${
+                      selected
+                        ? 'bg-[#22D3EE]/[0.12] text-[#F8FAFC] border border-[#22D3EE]/30'
+                        : 'text-[#94A3B8] border border-transparent hover:bg-white/[0.05] hover:text-[#F1F5F9]'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2.5">
+                      <span
+                        className="w-3.5 h-3.5 rounded-full border border-white/25 shrink-0"
+                        style={{ backgroundColor: pt.dot }}
+                      />
+                      <span>{pt.label}</span>
+                    </span>
+                    {selected && <Check className="w-3.5 h-3.5 text-[#22D3EE] shrink-0" />}
+                  </button>
+                );
+              })}
             </div>
           )}
         </div>
@@ -240,7 +253,7 @@ export const FloatingZoomHud: React.FC<FloatingZoomHudProps> = ({ onJumpToPage }
           data-active={presentationMode}
           onClick={() => setPresentationMode(!presentationMode)}
           title={`${t.app.presentation} (F5)`}
-          className="glass-pill-btn w-7 h-7 rounded-full"
+          className="glass-ghost-btn w-7 h-7 rounded-full"
         >
           <Maximize className="w-3.5 h-3.5" />
         </button>

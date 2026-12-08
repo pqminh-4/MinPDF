@@ -128,15 +128,17 @@ export const OcrStudioModal: React.FC = () => {
       onClick={() => !running && setActiveModal(null)}
     >
       <div
-        className="glass-modal w-full max-w-3xl max-h-[85vh] rounded-3xl flex flex-col overflow-hidden animate-glass-in"
+        className="glass-modal w-full max-w-3xl max-h-[85vh] rounded-[26px] flex flex-col overflow-hidden animate-glass-in"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="px-6 py-4 border-b border-white/10 flex items-center justify-between">
+        <div className="px-5 py-4 border-b border-white/[0.07] flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <ScanText className="w-5 h-5 text-[#22D3EE]" />
+            <div className="w-9 h-9 rounded-xl bg-white/[0.045] border border-white/[0.09] flex items-center justify-center">
+              <ScanText className="w-4 h-4 text-[#22D3EE]" />
+            </div>
             <div>
-              <h2 className="text-base font-bold text-[#E2E8F0]">{t.ocr.title}</h2>
-              <div className="flex items-center gap-1.5 text-[10px] text-emerald-300 font-mono">
+              <h2 className="text-sm font-semibold text-[#F8FAFC]">{t.ocr.title}</h2>
+              <div className="flex items-center gap-1.5 text-[10.5px] text-emerald-300/90 font-mono mt-0.5">
                 <HardDrive className="w-3 h-3" />
                 <span>
                   {lang === 'vi'
@@ -149,7 +151,7 @@ export const OcrStudioModal: React.FC = () => {
           <button
             disabled={running}
             onClick={() => setActiveModal(null)}
-            className="glass-pill-btn w-8 h-8 rounded-xl"
+            className="glass-ghost-btn w-8 h-8 rounded-xl"
           >
             <X className="w-4 h-4" />
           </button>

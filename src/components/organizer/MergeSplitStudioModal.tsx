@@ -163,36 +163,36 @@ export const MergeSplitStudioModal: React.FC = () => {
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-[#05070D]/80 backdrop-blur-md flex items-center justify-center p-6"
+      className="fixed inset-0 z-50 bg-[#03050A]/74 backdrop-blur-md flex items-center justify-center p-6"
       onClick={() => setActiveModal(null)}
     >
       <div
-        className="glass-modal w-full max-w-2xl rounded-3xl overflow-hidden animate-glass-in"
+        className="glass-modal w-full max-w-2xl rounded-[26px] overflow-hidden animate-glass-in"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="px-6 py-4 border-b border-white/10 flex items-center justify-between">
-          <div className="flex items-center gap-2">
+        <div className="px-5 py-3.5 border-b border-white/[0.07] flex items-center justify-between">
+          <div className="glass-segmented rounded-xl">
             <button
               data-active={subTab === 'merge'}
               onClick={() => setSubTab('merge')}
-              className="glass-pill-btn px-3.5 py-1.5 rounded-xl text-xs font-semibold"
+              className="glass-ghost-btn h-7 px-3 rounded-lg text-xs font-medium"
             >
-              <GitMerge className="w-3.5 h-3.5 text-[#22D3EE]" />
+              <GitMerge className={`w-3.5 h-3.5 ${subTab === 'merge' ? 'text-[#22D3EE]' : ''}`} />
               <span>{t.organizer.mergeTab}</span>
             </button>
             <button
               data-active={subTab === 'split'}
               onClick={() => setSubTab('split')}
               disabled={!activeTab}
-              className="glass-pill-btn px-3.5 py-1.5 rounded-xl text-xs font-semibold"
+              className="glass-ghost-btn h-7 px-3 rounded-lg text-xs font-medium"
             >
-              <Scissors className="w-3.5 h-3.5 text-[#3B82F6]" />
+              <Scissors className={`w-3.5 h-3.5 ${subTab === 'split' ? 'text-[#22D3EE]' : ''}`} />
               <span>{t.organizer.splitTab}</span>
             </button>
           </div>
           <button
             onClick={() => setActiveModal(null)}
-            className="glass-pill-btn w-8 h-8 rounded-xl"
+            className="glass-ghost-btn w-8 h-8 rounded-xl"
           >
             <X className="w-4 h-4" />
           </button>

@@ -1,7 +1,8 @@
 import React from 'react';
-import { ImagePlus, Layers, SlidersHorizontal, Type, X } from 'lucide-react';
+import { ImagePlus, Layers, SlidersHorizontal, Type } from 'lucide-react';
 import { useActiveTab, useWorkspaceStore } from '@/stores/useWorkspaceStore';
 import { useTranslation } from '@/i18n/useTranslation';
+import { ModalHeader, ObsidianSlider, ObsidianSwitch } from '@/components/common/StudioControls';
 
 export const LayoutToolsModal: React.FC = () => {
   const { t, lang } = useTranslation();
@@ -32,40 +33,34 @@ export const LayoutToolsModal: React.FC = () => {
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-[#05070D]/80 backdrop-blur-md flex items-center justify-center p-6"
+      className="fixed inset-0 z-50 bg-[#03050A]/74 backdrop-blur-md flex items-center justify-center p-6"
       onClick={() => setActiveModal(null)}
     >
       <div
-        className="glass-modal w-full max-w-3xl max-h-[85vh] rounded-3xl flex flex-col overflow-hidden animate-glass-in"
+        className="glass-modal w-full max-w-3xl max-h-[85vh] rounded-[26px] flex flex-col overflow-hidden animate-glass-in"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="px-6 py-4 border-b border-white/10 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <SlidersHorizontal className="w-5 h-5 text-[#22D3EE]" />
-            <h2 className="text-base font-bold text-[#E2E8F0]">{t.organizer.watermarkHeader}</h2>
-          </div>
-          <button
-            onClick={() => setActiveModal(null)}
-            className="glass-pill-btn w-8 h-8 rounded-xl"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
+        <ModalHeader
+          icon={<SlidersHorizontal className="w-4 h-4 text-[#22D3EE]" />}
+          title={t.organizer.watermarkHeader}
+          subtitle={lang === 'vi' ? 'Hình mờ, Đầu trang, Chân trang & Đánh số Bates' : 'Watermark, Header, Footer & Bates Numbering'}
+          onClose={() => setActiveModal(null)}
+        />
 
-        <div className="flex-1 overflow-y-auto p-6 space-y-6">
+        <div className="flex-1 overflow-y-auto p-5 space-y-5">
           {/* Watermark Section (Text OR Image + Over/Under Layer) */}
-          <section className="glass-well rounded-2xl p-5 space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-[#22D3EE]">{t.organizer.watermarkTitle}</h3>
-              <label className="flex items-center gap-2 text-xs text-[#E2E8F0] cursor-pointer">
-                <input
-                  type="checkbox"
+          <section className="rounded-2xl bg-white/[0.025] border border-white/[0.06] p-5 space-y-4">
+            <div className="flex items-center justify-between gap-4">
+              <h3 className="text-xs font-semibold uppercase tracking-[0.12em] text-[#22D3EE]">
+                {t.organizer.watermarkTitle}
+              </h3>
+              <div className="w-auto">
+                <ObsidianSwitch
+                  label={t.organizer.enableWatermark}
                   checked={wm.enabled}
-                  onChange={(e) => setWatermark({ enabled: e.target.checked })}
-                  className="accent-[#22D3EE]"
+                  onChange={(checked) => setWatermark({ enabled: checked })}
                 />
-                <span>{t.organizer.enableWatermark}</span>
-              </label>
+              </div>
             </div>
 
             {/* Mode (Text vs Image) & Layer (Over vs Under) */}
@@ -161,10 +156,10 @@ export const LayoutToolsModal: React.FC = () => {
               </div>
             </div>
 
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-3 items-center">
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3.5 items-center">
               {wm.mode === 'text' ? (
                 <div>
-                  <label className="text-xs text-[#94A3B8] block mb-1">{t.props.strokeColor}</label>
+                  <label className="text-[11px] text-[#94A3B8] block mb-1.5">{t.props.strokeColor}</label>
                   <input
                     type="color"
                     value={wm.color}
@@ -173,92 +168,67 @@ export const LayoutToolsModal: React.FC = () => {
                   />
                 </div>
               ) : (
-                <div>
-                  <label className="text-xs text-[#94A3B8] block mb-1">
-                    {lang === 'vi' ? 'Kích thước ảnh' : 'Image Scale'} (
-                    {Math.round((wm.imageScale ?? 0.42) * 100)}%)
-                  </label>
-                  <input
-                    type="range"
-                    min={0.12}
-                    max={0.9}
-                    step={0.04}
-                    value={wm.imageScale ?? 0.42}
-                    onChange={(e) => setWatermark({ imageScale: Number(e.target.value) })}
-                    className="w-full accent-[#22D3EE]"
-                  />
-                </div>
-              )}
-              <div>
-                <label className="text-xs text-[#94A3B8] block mb-1">
-                  {t.props.opacity} ({Math.round(wm.opacity * 100)}%)
-                </label>
-                <input
-                  type="range"
-                  min={0.05}
-                  max={0.75}
-                  step={0.05}
-                  value={wm.opacity}
-                  onChange={(e) => setWatermark({ opacity: Number(e.target.value) })}
-                  className="w-full accent-[#22D3EE]"
+                <ObsidianSlider
+                  label={lang === 'vi' ? 'Kích thước ảnh' : 'Image Scale'}
+                  valueLabel={`${Math.round((wm.imageScale ?? 0.42) * 100)}%`}
+                  min={0.12}
+                  max={0.9}
+                  step={0.04}
+                  value={wm.imageScale ?? 0.42}
+                  onChange={(v) => setWatermark({ imageScale: v })}
                 />
-              </div>
+              )}
+              <ObsidianSlider
+                label={t.props.opacity}
+                valueLabel={`${Math.round(wm.opacity * 100)}%`}
+                min={0.05}
+                max={0.75}
+                step={0.05}
+                value={wm.opacity}
+                onChange={(v) => setWatermark({ opacity: v })}
+              />
               {wm.mode === 'text' && (
-                <div>
-                  <label className="text-xs text-[#94A3B8] block mb-1">
-                    {t.props.fontSize} ({wm.fontSize}pt)
-                  </label>
-                  <input
-                    type="range"
-                    min={16}
-                    max={96}
-                    value={wm.fontSize}
-                    onChange={(e) => setWatermark({ fontSize: Number(e.target.value) })}
-                    className="w-full accent-[#22D3EE]"
-                  />
-                </div>
-              )}
-              <div>
-                <label className="text-xs text-[#94A3B8] block mb-1">
-                  {t.organizer.rotationAngle} ({wm.rotation}°)
-                </label>
-                <input
-                  type="range"
-                  min={-90}
-                  max={90}
-                  value={wm.rotation}
-                  onChange={(e) => setWatermark({ rotation: Number(e.target.value) })}
-                  className="w-full accent-[#22D3EE]"
+                <ObsidianSlider
+                  label={t.props.fontSize}
+                  valueLabel={`${wm.fontSize}pt`}
+                  min={16}
+                  max={96}
+                  value={wm.fontSize}
+                  onChange={(v) => setWatermark({ fontSize: v })}
                 />
-              </div>
+              )}
+              <ObsidianSlider
+                label={t.organizer.rotationAngle}
+                valueLabel={`${wm.rotation}°`}
+                min={-90}
+                max={90}
+                value={wm.rotation}
+                onChange={(v) => setWatermark({ rotation: v })}
+              />
             </div>
 
-            <label className="flex items-center gap-2 text-xs text-[#CBD5E1] cursor-pointer">
-              <input
-                type="checkbox"
+            <div className="max-w-xs">
+              <ObsidianSwitch
+                label={t.organizer.tiledMode}
                 checked={wm.tiled}
-                onChange={(e) => setWatermark({ tiled: e.target.checked })}
-                className="accent-[#22D3EE]"
+                onChange={(checked) => setWatermark({ tiled: checked })}
               />
-              <span>{t.organizer.tiledMode}</span>
-            </label>
+            </div>
           </section>
 
           {/* Header / Footer / Bates Section */}
-          <section className="glass-well rounded-2xl p-5 space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-[#3B82F6]">
+          <section className="rounded-2xl bg-white/[0.025] border border-white/[0.06] p-5 space-y-4">
+            <div className="flex items-center justify-between gap-4">
+              <h3 className="text-xs font-semibold uppercase tracking-[0.12em] text-[#3B82F6]">
                 {t.organizer.headerFooterTitle}
               </h3>
-              <label className="flex items-center gap-2 text-xs text-[#E2E8F0] cursor-pointer">
-                <input
-                  type="checkbox"
+              <div className="w-auto">
+                <ObsidianSwitch
+                  label={t.organizer.enableHeaderFooter}
                   checked={hf.enabled}
-                  onChange={(e) => setHeaderFooter({ enabled: e.target.checked })}
-                  className="accent-[#22D3EE]"
+                  onChange={(checked) => setHeaderFooter({ enabled: checked })}
                 />
-                <span>{t.organizer.enableHeaderFooter}</span>
-              </label>
+              </div>
             </div>
 
             <p className="text-[11px] text-[#94A3B8]">

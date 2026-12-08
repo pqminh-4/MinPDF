@@ -54,20 +54,20 @@ export const UpdateCenterModal: React.FC = () => {
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-[#05070D]/80 backdrop-blur-md flex items-center justify-center p-6"
+      className="fixed inset-0 z-50 bg-[#03050A]/74 backdrop-blur-md flex items-center justify-center p-6"
       onClick={() => !isBusy && closeUpdateModal()}
     >
       <div
-        className="glass-modal w-full max-w-lg rounded-3xl overflow-hidden animate-glass-in"
+        className="glass-modal w-full max-w-lg rounded-[26px] overflow-hidden animate-glass-in"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="px-6 py-4 border-b border-white/10 flex items-center justify-between">
+        <div className="px-5 py-4 border-b border-white/[0.07] flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <MinPdfLogo variant="mark" size={36} />
+            <MinPdfLogo variant="mark" size={34} />
             <div>
-              <h2 className="text-base font-bold text-[#E2E8F0]">{t.updater.title}</h2>
-              <div className="flex items-center gap-1.5 text-[11px] text-[#94A3B8]">
+              <h2 className="text-sm font-semibold text-[#F8FAFC]">{t.updater.title}</h2>
+              <div className="flex items-center gap-1.5 text-[11px] text-[#94A3B8] mt-0.5">
                 <ShieldCheck className="w-3.5 h-3.5 text-[#22D3EE]" />
                 <span>Ed25519 Signed • GitHub Releases</span>
               </div>
@@ -76,7 +76,7 @@ export const UpdateCenterModal: React.FC = () => {
           <button
             disabled={isBusy}
             onClick={closeUpdateModal}
-            className="glass-pill-btn w-8 h-8 rounded-xl"
+            className="glass-ghost-btn w-8 h-8 rounded-xl"
             aria-label={t.app.close}
           >
             <X className="w-4 h-4" />

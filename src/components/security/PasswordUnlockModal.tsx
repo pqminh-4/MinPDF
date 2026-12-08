@@ -44,21 +44,23 @@ export const PasswordUnlockModal: React.FC<PasswordUnlockModalProps> = ({ pendin
     <div className="fixed inset-0 z-50 bg-[#05070D]/80 backdrop-blur-md flex items-center justify-center p-4">
       <form
         onSubmit={handleSubmit}
-        className="glass-modal w-full max-w-md rounded-3xl p-6 space-y-4 animate-glass-in"
+        className="glass-modal w-full max-w-md rounded-[26px] p-6 space-y-4 animate-glass-in"
       >
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <Lock className="w-5 h-5 text-[#22D3EE]" />
-            <h2 className="text-sm font-bold text-[#E2E8F0]">{t.app.passwordRequired}</h2>
+            <div className="w-8 h-8 rounded-xl bg-white/[0.045] border border-white/[0.09] flex items-center justify-center">
+              <Lock className="w-4 h-4 text-[#22D3EE]" />
+            </div>
+            <h2 className="text-sm font-semibold text-[#F8FAFC]">{t.app.passwordRequired}</h2>
           </div>
-          <button type="button" onClick={onClose} className="glass-pill-btn w-7 h-7 rounded-lg">
+          <button type="button" onClick={onClose} className="glass-ghost-btn w-7 h-7 rounded-lg">
             <X className="w-3.5 h-3.5" />
           </button>
         </div>
 
         <p className="text-xs text-[#94A3B8] truncate">{pending.name}</p>
 
-        <div className="glass-well rounded-2xl px-3 py-2 flex items-center gap-2">
+        <div className="obsidian-input rounded-xl px-3 py-2 flex items-center gap-2">
           <KeyRound className="w-4 h-4 text-[#22D3EE]" />
           <input
             type="password"
@@ -66,7 +68,7 @@ export const PasswordUnlockModal: React.FC<PasswordUnlockModalProps> = ({ pendin
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             placeholder={t.app.enterPassword}
-            className="w-full bg-transparent text-xs text-[#E2E8F0] focus:outline-none"
+            className="w-full bg-transparent text-xs text-[#F8FAFC] focus:outline-none"
           />
         </div>
 
