@@ -2280,7 +2280,7 @@ dependencies = [
 
 [[package]]
 name = "minpdf"
-version = "1.1.2"
+version = "1.2.0"
 dependencies = [
  "flate2",
  "image",
