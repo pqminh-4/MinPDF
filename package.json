@@ -14,13 +14,17 @@
     "test:run": "vitest run",
     "tauri": "tauri",
     "tauri:dev": "tauri dev",
-    "tauri:build": "tauri build"
+    "tauri:build": "tauri build",
+    "version:sync": "node scripts/release-github.mjs --sync-only",
+    "release:gh": "node scripts/release-github.mjs"
   },
   "dependencies": {
     "@cantoo/pdf-lib": "^2.5.1",
     "@tauri-apps/api": "^2.3.0",
     "@tauri-apps/plugin-dialog": "^2.2.0",
     "@tauri-apps/plugin-fs": "^2.2.0",
+    "@tauri-apps/plugin-process": "^2.4.0",
+    "@tauri-apps/plugin-updater": "^2.14.1",
     "fontkit": "^3.0.0",
     "immer": "^10.1.1",
     "jszip": "^3.10.1",

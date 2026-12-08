@@ -33,6 +33,7 @@
   },
   "bundle": {
     "active": true,
+    "createUpdaterArtifacts": true,
     "targets": "all",
     "icon": [
       "icons/32x32.png",
@@ -63,5 +64,16 @@
         "role": "Editor"
       }
     ]
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEQ1QTA1NzI2NDMyMkI3M0QKUldROXR5SkRKbGVnMWRRVVFFTndidUZuOEh4WGFrZ2NZTHBRQ1lQTEJEdFVhMGpYeUFBU3V5YmoK",
+      "endpoints": [
+        "https://github.com/pqminh-4/MinPDF/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
   }
 }

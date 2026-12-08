@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Columns2,
   Command,
+  Download,
   FileSignature,
   FolderOpen,
   GitMerge,
@@ -22,6 +23,7 @@ import {
   Sun,
 } from 'lucide-react';
 import { useActiveTab, useWorkspaceStore } from '@/stores/useWorkspaceStore';
+import { useUpdateStore } from '@/stores/useUpdateStore';
 import { useTranslation } from '@/i18n/useTranslation';
 import { getPlatformBridge } from '@/services/platform/platformBridge';
 import {
@@ -65,6 +67,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   const setPresentationMode = useWorkspaceStore((s) => s.setPresentationMode);
   const toggleSplitView = useWorkspaceStore((s) => s.toggleSplitView);
   const rotateView = useWorkspaceStore((s) => s.rotateView);
+  const checkForUpdates = useUpdateStore((s) => s.checkForUpdates);
   const activeTab = useActiveTab();
 
   const [query, setQuery] = useState('');
@@ -255,6 +258,14 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         }
       );
     }
+
+    items.push({
+      id: 'check-updates',
+      label: t.updater.checkForUpdates,
+      keywords: 'update upgrade version cap nhat phien ban moi github',
+      icon: <Download className="w-4 h-4 text-[#22D3EE]" />,
+      run: () => checkForUpdates({ silent: false }),
+    });
 
     items.push({
       id: 'lang',

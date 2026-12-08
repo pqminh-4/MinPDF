@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import {
   Columns2,
   Command,
+  Download,
   FileText,
   FolderOpen,
   Languages,
@@ -15,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import { useActiveTab, useWorkspaceStore } from '@/stores/useWorkspaceStore';
+import { useUpdateStore } from '@/stores/useUpdateStore';
 import { useTranslation } from '@/i18n/useTranslation';
 import { getPlatformBridge } from '@/services/platform/platformBridge';
 import {
@@ -48,6 +50,11 @@ export const ObsidianTitlebar: React.FC<ObsidianTitlebarProps> = ({ onPasswordPr
   const setCommandPaletteOpen = useWorkspaceStore((s) => s.setCommandPaletteOpen);
   const undo = useWorkspaceStore((s) => s.undo);
   const redo = useWorkspaceStore((s) => s.redo);
+
+  const updateStatus = useUpdateStore((s) => s.status);
+  const availableVersion = useUpdateStore((s) => s.availableVersion);
+  const openUpdateModal = useUpdateStore((s) => s.openUpdateModal);
+  const checkForUpdates = useUpdateStore((s) => s.checkForUpdates);
 
   const [dragTabIdx, setDragTabIdx] = useState<number | null>(null);
   const activeTab = useActiveTab();
@@ -213,6 +220,30 @@ export const ObsidianTitlebar: React.FC<ObsidianTitlebarProps> = ({ onPasswordPr
             >
               <FolderOpen className="w-3.5 h-3.5 text-[#22D3EE]" />
               <span>{t.app.openPdf}</span>
+            </button>
+          )}
+
+          {updateStatus === 'available' && availableVersion ? (
+            <button
+              onClick={openUpdateModal}
+              title={t.updater.updateBadgeTitle}
+              className="glass-pill-btn h-8 px-2.5 rounded-xl text-xs font-semibold border-[#22D3EE]/60 text-[#22D3EE] shadow-[0_0_16px_-4px_rgba(34,211,238,0.55)]"
+            >
+              <span className="w-2 h-2 rounded-full bg-[#22D3EE] animate-pulse" />
+              <Download className="w-3.5 h-3.5" />
+              <span className="hidden md:inline font-mono">v{availableVersion}</span>
+            </button>
+          ) : (
+            <button
+              onClick={() => checkForUpdates({ silent: false })}
+              title={t.updater.checkForUpdates}
+              className="glass-pill-btn w-8 h-8 rounded-xl"
+            >
+              <Download
+                className={`w-3.5 h-3.5 ${
+                  updateStatus === 'checking' ? 'text-[#22D3EE] animate-bounce' : 'text-[#94A3B8]'
+                }`}
+              />
             </button>
           )}
 

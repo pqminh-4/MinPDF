@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { UploadCloud } from 'lucide-react';
 import { useActiveTab, useWorkspaceStore } from '@/stores/useWorkspaceStore';
+import { useUpdateStore } from '@/stores/useUpdateStore';
 import { getPlatformBridge } from '@/services/platform/platformBridge';
 import {
   openPdfSourceAsTab,
@@ -28,6 +29,7 @@ import {
 } from '@/components/security/PasswordUnlockModal';
 import { OcrStudioModal } from '@/components/ocr/OcrStudioModal';
 import { ConvertCompressModal } from '@/components/export/ConvertCompressModal';
+import { UpdateCenterModal } from '@/components/shell/UpdateCenterModal';
 
 export const App: React.FC = () => {
   const activeTab = useActiveTab();
@@ -146,6 +148,16 @@ export const App: React.FC = () => {
       unlistenExternalOpen?.();
       unlistenClose?.();
     };
+  }, []);
+
+  // Silent background Auto-Update check 3 seconds after Desktop app startup
+  useEffect(() => {
+    const bridge = getPlatformBridge();
+    if (!bridge.isDesktop) return;
+    const timer = window.setTimeout(() => {
+      useUpdateStore.getState().checkForUpdates({ silent: true });
+    }, 3000);
+    return () => window.clearTimeout(timer);
   }, []);
 
   // Global keyboard shortcuts
@@ -421,6 +433,7 @@ export const App: React.FC = () => {
       />
       <OcrStudioModal />
       <ConvertCompressModal />
+      <UpdateCenterModal />
 
       {/* Glass Toast Notifications */}
       <div className="fixed top-20 right-5 z-50 flex flex-col gap-2 pointer-events-none">
