@@ -1,0 +1,193 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+  <!-- Global Studio Typography -->
+  <Style Selector="Window">
+    <Setter Property="FontFamily" Value="{DynamicResource MinPdfSans}" />
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+  </Style>
+
+  <!-- Floating Smoked Glass Vessels (Concept 3 — Pearlescent 1px Top Catchlight) -->
+  <Style Selector="Border.glass-dock">
+    <Setter Property="Background" Value="{DynamicResource GlassDockBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource SpecularRimBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="18" />
+    <Setter Property="BoxShadow" Value="{DynamicResource GlassDockShadow}" />
+  </Style>
+
+  <Style Selector="Border.glass-capsule">
+    <Setter Property="Background" Value="{DynamicResource GlassCapsuleBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource SpecularRimBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="999" />
+    <Setter Property="BoxShadow" Value="{DynamicResource GlassCapsuleShadow}" />
+  </Style>
+
+  <Style Selector="Border.glass-modal">
+    <Setter Property="Background" Value="{DynamicResource GlassModalBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource SpecularRimBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="22" />
+    <Setter Property="BoxShadow" Value="{DynamicResource GlassDockShadow}" />
+  </Style>
+
+  <Style Selector="Border.glass-card">
+    <Setter Property="Background" Value="{DynamicResource GlassRecessedBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource HairlineBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="14" />
+  </Style>
+
+  <Style Selector="Border.glass-segmented">
+    <Setter Property="Background" Value="{DynamicResource GlassRecessedBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource HairlineBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="11" />
+    <Setter Property="Padding" Value="3" />
+  </Style>
+
+  <!-- Borderless Ghost Button (Zero Pill Soup inside Glass Capsules) -->
+  <Style Selector="Button.ghost-btn">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+    <Setter Property="CornerRadius" Value="10" />
+    <Setter Property="Padding" Value="8,5" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Button.ghost-btn:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource GlassHoverBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+  </Style>
+  <Style Selector="Button.ghost-btn.active /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource GlassActiveBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource GlassActiveBorderBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+  </Style>
+  <Style Selector="Button.ghost-btn.pill">
+    <Setter Property="CornerRadius" Value="999" />
+  </Style>
+
+  <!-- Primary Focal Sapphire CTA -->
+  <Style Selector="Button.cta-btn">
+    <Setter Property="Background" Value="{DynamicResource AccentSolidBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource AccentForegroundBrush}" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="CornerRadius" Value="12" />
+    <Setter Property="Padding" Value="16,9" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.cta-btn:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="#2563EB" />
+  </Style>
+
+  <!-- Subtle Secondary Glass Pill Button -->
+  <Style Selector="Button.soft-btn">
+    <Setter Property="Background" Value="{DynamicResource GlassHoverBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource HairlineBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+    <Setter Property="CornerRadius" Value="12" />
+    <Setter Property="Padding" Value="12,8" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.soft-btn:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource TabActiveBrush}" />
+  </Style>
+
+  <!-- Window Control Ghost Buttons -->
+  <Style Selector="Button.win-ctrl">
+    <Setter Property="Width" Value="30" />
+    <Setter Property="Height" Value="28" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.win-ctrl:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource GlassHoverBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+  </Style>
+  <Style Selector="Button.win-ctrl.close:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="#CCEF4444" />
+    <Setter Property="Foreground" Value="#FFFFFF" />
+  </Style>
+
+  <!-- Clean Recessed Inputs -->
+  <Style Selector="TextBox.glass-input">
+    <Setter Property="Background" Value="{DynamicResource GlassRecessedBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource HairlineBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="10" />
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+    <Setter Property="Padding" Value="10,6" />
+    <Setter Property="FontSize" Value="12" />
+  </Style>
+
+  <!-- Sleek Optical Hairline Slider (Concept 3 Signature) -->
+  <Style Selector="Slider.optical-slider">
+    <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+    <Setter Property="Background" Value="{DynamicResource HairlineBrush}" />
+    <Setter Property="MinHeight" Value="22" />
+  </Style>
+
+  <!-- Color Swatch Orb -->
+  <Style Selector="Button.color-orb">
+    <Setter Property="Width" Value="22" />
+    <Setter Property="Height" Value="22" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="CornerRadius" Value="999" />
+    <Setter Property="BorderThickness" Value="1.5" />
+    <Setter Property="BorderBrush" Value="{DynamicResource HairlineBrush}" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.color-orb.selected">
+    <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+    <Setter Property="BorderThickness" Value="2.5" />
+  </Style>
+
+  <!-- Segmented Toggle Button (B / I / U — Translucent Glass, Zero Heavy Gray Chrome) -->
+  <Style Selector="ToggleButton.seg-toggle">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+    <Setter Property="Height" Value="28" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="ToggleButton.seg-toggle:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource GlassHoverBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+  </Style>
+  <Style Selector="ToggleButton.seg-toggle:checked /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource GlassActiveBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource GlassActiveBorderBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+  </Style>
+
+  <!-- Keycap Chip -->
+  <Style Selector="Border.keycap">
+    <Setter Property="Background" Value="{DynamicResource KeycapBgBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource KeycapBorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="Padding" Value="6,2" />
+  </Style>
+
+  <!-- Whisper-Quiet Thin Scrollbars -->
+  <Style Selector="ScrollBar">
+    <Setter Property="AllowAutoHide" Value="True" />
+  </Style>
+</Styles>

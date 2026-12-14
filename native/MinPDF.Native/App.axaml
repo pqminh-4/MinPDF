@@ -1,0 +1,100 @@
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="MinPDF.Native.App"
+             RequestedThemeVariant="Dark">
+  <Application.Resources>
+    <ResourceDictionary>
+      <FontFamily x:Key="MinPdfSans">Inter, Segoe UI</FontFamily>
+      <FontFamily x:Key="MinPdfSerif">Times New Roman, Georgia</FontFamily>
+      <FontFamily x:Key="MinPdfMono">Consolas, Cascadia Mono, Courier New</FontFamily>
+
+      <ResourceDictionary.ThemeDictionaries>
+        <!-- Concept 3 Default: macOS 26 Smoked Liquid Glass (Dark — Pearlescent Optical Glass, Zero Neon) -->
+        <ResourceDictionary x:Key="Dark">
+          <Color x:Key="StageBgStart">#131722</Color>
+          <Color x:Key="StageBgMid">#181E2B</Color>
+          <Color x:Key="StageBgEnd">#111520</Color>
+          <SolidColorBrush x:Key="WindowStageBrush" Color="#E6151924" />
+          <SolidColorBrush x:Key="TopChromeBrush" Color="#C21A202D" />
+          <SolidColorBrush x:Key="GlassDockBrush" Color="#C81C2230" />
+          <SolidColorBrush x:Key="GlassCapsuleBrush" Color="#D41F2636" />
+          <SolidColorBrush x:Key="GlassModalBrush" Color="#EB1A202E" />
+          <SolidColorBrush x:Key="GlassRecessedBrush" Color="#880E121B" />
+          <SolidColorBrush x:Key="GlassHoverBrush" Color="#18FFFFFF" />
+          <SolidColorBrush x:Key="GlassActiveBrush" Color="#2860A5FA" />
+          <SolidColorBrush x:Key="GlassActiveBorderBrush" Color="#7860A5FA" />
+          <SolidColorBrush x:Key="TabActiveBrush" Color="#24FFFFFF" />
+          <SolidColorBrush x:Key="AccentBrush" Color="#60A5FA" />
+          <SolidColorBrush x:Key="AccentSolidBrush" Color="#3B82F6" />
+          <SolidColorBrush x:Key="AccentForegroundBrush" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="TextPrimaryBrush" Color="#F3F6FA" />
+          <SolidColorBrush x:Key="TextSecondaryBrush" Color="#9BA6B8" />
+          <SolidColorBrush x:Key="TextMutedBrush" Color="#687488" />
+          <SolidColorBrush x:Key="HairlineBrush" Color="#18FFFFFF" />
+          <SolidColorBrush x:Key="KeycapBgBrush" Color="#18FFFFFF" />
+          <SolidColorBrush x:Key="KeycapBorderBrush" Color="#26FFFFFF" />
+          <SolidColorBrush x:Key="ScrimBrush" Color="#A807090F" />
+          <LinearGradientBrush x:Key="SpecularRimBrush" StartPoint="0%,0%" EndPoint="100%,100%">
+            <GradientStop Color="#48FFFFFF" Offset="0.0" />
+            <GradientStop Color="#1EBFD7FF" Offset="0.28" />
+            <GradientStop Color="#12FFFFFF" Offset="0.65" />
+            <GradientStop Color="#1EFFFFFF" Offset="1.0" />
+          </LinearGradientBrush>
+          <LinearGradientBrush x:Key="StageAuroraBrush" StartPoint="0%,0%" EndPoint="100%,100%">
+            <GradientStop Color="#EE151A28" Offset="0.0" />
+            <GradientStop Color="#F21A2030" Offset="0.48" />
+            <GradientStop Color="#F0131722" Offset="1.0" />
+          </LinearGradientBrush>
+          <BoxShadows x:Key="GlassDockShadow">0 18 42 -10 #B8000000, 0 2 10 0 #55000000</BoxShadows>
+          <BoxShadows x:Key="GlassCapsuleShadow">0 12 28 -8 #B0000000, 0 2 6 0 #48000000</BoxShadows>
+          <BoxShadows x:Key="PdfPageShadow">0 22 56 -12 #C0000000, 0 4 14 0 #66000000</BoxShadows>
+        </ResourceDictionary>
+
+        <!-- Seamless Companion Light Mode: Cool Silver-Mist Spatial Glass -->
+        <ResourceDictionary x:Key="Light">
+          <Color x:Key="StageBgStart">#E6ECF4</Color>
+          <Color x:Key="StageBgMid">#DCE3EE</Color>
+          <Color x:Key="StageBgEnd">#E3E9F2</Color>
+          <SolidColorBrush x:Key="WindowStageBrush" Color="#ECE2E8F0" />
+          <SolidColorBrush x:Key="TopChromeBrush" Color="#D8F5F7FB" />
+          <SolidColorBrush x:Key="GlassDockBrush" Color="#DCF8FAFD" />
+          <SolidColorBrush x:Key="GlassCapsuleBrush" Color="#E8FFFFFF" />
+          <SolidColorBrush x:Key="GlassModalBrush" Color="#F6FFFFFF" />
+          <SolidColorBrush x:Key="GlassRecessedBrush" Color="#120F172A" />
+          <SolidColorBrush x:Key="GlassHoverBrush" Color="#100F172A" />
+          <SolidColorBrush x:Key="GlassActiveBrush" Color="#202563EB" />
+          <SolidColorBrush x:Key="GlassActiveBorderBrush" Color="#662563EB" />
+          <SolidColorBrush x:Key="TabActiveBrush" Color="#EEFFFFFF" />
+          <SolidColorBrush x:Key="AccentBrush" Color="#2563EB" />
+          <SolidColorBrush x:Key="AccentSolidBrush" Color="#2563EB" />
+          <SolidColorBrush x:Key="AccentForegroundBrush" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="TextPrimaryBrush" Color="#141923" />
+          <SolidColorBrush x:Key="TextSecondaryBrush" Color="#4F5B6E" />
+          <SolidColorBrush x:Key="TextMutedBrush" Color="#7D889B" />
+          <SolidColorBrush x:Key="HairlineBrush" Color="#1A0F172A" />
+          <SolidColorBrush x:Key="KeycapBgBrush" Color="#100F172A" />
+          <SolidColorBrush x:Key="KeycapBorderBrush" Color="#1E0F172A" />
+          <SolidColorBrush x:Key="ScrimBrush" Color="#66121724" />
+          <LinearGradientBrush x:Key="SpecularRimBrush" StartPoint="0%,0%" EndPoint="100%,100%">
+            <GradientStop Color="#E6FFFFFF" Offset="0.0" />
+            <GradientStop Color="#55FFFFFF" Offset="0.35" />
+            <GradientStop Color="#220F172A" Offset="1.0" />
+          </LinearGradientBrush>
+          <LinearGradientBrush x:Key="StageAuroraBrush" StartPoint="0%,0%" EndPoint="100%,100%">
+            <GradientStop Color="#F4E7EDF6" Offset="0.0" />
+            <GradientStop Color="#F6DFE6F1" Offset="0.5" />
+            <GradientStop Color="#F4E5ECF5" Offset="1.0" />
+          </LinearGradientBrush>
+          <BoxShadows x:Key="GlassDockShadow">0 16 36 -10 #2B0F172A, 0 2 8 0 #140F172A</BoxShadows>
+          <BoxShadows x:Key="GlassCapsuleShadow">0 10 24 -6 #280F172A, 0 2 6 0 #120F172A</BoxShadows>
+          <BoxShadows x:Key="PdfPageShadow">0 18 42 -10 #300F172A, 0 4 12 0 #140F172A</BoxShadows>
+        </ResourceDictionary>
+      </ResourceDictionary.ThemeDictionaries>
+    </ResourceDictionary>
+  </Application.Resources>
+
+  <Application.Styles>
+    <FluentTheme />
+    <StyleInclude Source="avares://MinPDF/Themes/SmokedGlassTheme.axaml" />
+  </Application.Styles>
+</Application>

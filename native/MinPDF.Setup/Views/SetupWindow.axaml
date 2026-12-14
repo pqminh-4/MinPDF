@@ -1,0 +1,471 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:MinPDF.Setup.ViewModels"
+        xmlns:controls="using:MinPDF.Native.Controls"
+        x:Class="MinPDF.Setup.Views.SetupWindow"
+        x:DataType="vm:SetupViewModel"
+        Title="MinPDF Studio — Setup"
+        Width="680" Height="486"
+        CanResize="False"
+        WindowStartupLocation="CenterScreen"
+        SystemDecorations="None"
+        TransparencyLevelHint="Transparent"
+        Background="Transparent">
+
+  <!-- Outer Frameless Smoked Liquid Glass Vessel (Concept 3 — Pearlescent 1px Rim) -->
+  <Border CornerRadius="20"
+          ClipToBounds="True"
+          Background="{DynamicResource StageAuroraBrush}"
+          BorderBrush="{DynamicResource SpecularRimBrush}"
+          BorderThickness="1">
+    <Grid>
+      <!-- Soft Atmospheric Alpine Twilight Aurora Glows -->
+      <Canvas IsHitTestVisible="False" Opacity="0.72">
+        <Ellipse Width="520" Height="360" Canvas.Left="-140" Canvas.Top="-130">
+          <Ellipse.Fill>
+            <RadialGradientBrush Center="50%,50%" GradientOrigin="50%,50%" RadiusX="50%" RadiusY="50%">
+              <GradientStop Color="#303B82F6" Offset="0.0" />
+              <GradientStop Color="#123B82F6" Offset="0.48" />
+              <GradientStop Color="#003B82F6" Offset="1.0" />
+            </RadialGradientBrush>
+          </Ellipse.Fill>
+        </Ellipse>
+        <Ellipse Width="460" Height="320" Canvas.Left="360" Canvas.Top="-110">
+          <Ellipse.Fill>
+            <RadialGradientBrush Center="50%,50%" GradientOrigin="50%,50%" RadiusX="50%" RadiusY="50%">
+              <GradientStop Color="#226366F1" Offset="0.0" />
+              <GradientStop Color="#0D6366F1" Offset="0.50" />
+              <GradientStop Color="#006366F1" Offset="1.0" />
+            </RadialGradientBrush>
+          </Ellipse.Fill>
+        </Ellipse>
+        <Ellipse Width="500" Height="280" Canvas.Left="90" Canvas.Top="340">
+          <Ellipse.Fill>
+            <RadialGradientBrush Center="50%,50%" GradientOrigin="50%,50%" RadiusX="50%" RadiusY="50%">
+              <GradientStop Color="#1A0EA5E9" Offset="0.0" />
+              <GradientStop Color="#080EA5E9" Offset="0.55" />
+              <GradientStop Color="#000EA5E9" Offset="1.0" />
+            </RadialGradientBrush>
+          </Ellipse.Fill>
+        </Ellipse>
+      </Canvas>
+
+      <Grid RowDefinitions="48,*">
+        <!-- ================================================================ -->
+        <!-- TOP DRAGGABLE BAR: Theme Toggle, VI/EN & Crisp Window Controls   -->
+        <!-- ================================================================ -->
+        <Grid Grid.Row="0" Margin="18,10,14,0" Background="Transparent" PointerPressed="OnTitleBarPointerPressed">
+          <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Left" VerticalAlignment="Center"
+                      IsVisible="{Binding !IsExpressScreen}">
+            <Image Source="avares://MinPDF.Setup/Assets/minpdf-logo-512.png" Width="22" Height="22" IsHitTestVisible="False" />
+            <TextBlock Text="{Binding AppTitle}" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center"
+                       Foreground="{DynamicResource TextSecondaryBrush}" IsHitTestVisible="False" />
+          </StackPanel>
+
+          <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right" VerticalAlignment="Center">
+            <!-- Theme & Language Glass Capsule -->
+            <Border Classes="glass-capsule" Padding="3,2">
+              <StackPanel Orientation="Horizontal" Spacing="1">
+                <Button Classes="ghost-btn pill" Width="26" Height="23" Padding="0"
+                        Command="{Binding ToggleThemeCommand}" ToolTip.Tip="Đổi giao diện Sáng / Tối">
+                  <controls:LucideIcon Kind="SunMoon" Size="13" />
+                </Button>
+                <Button Classes="ghost-btn pill" Height="23" Padding="8,0"
+                        Command="{Binding ToggleLanguageCommand}" ToolTip.Tip="Tiếng Việt / English">
+                  <TextBlock Text="{Binding LanguageBadge}" FontFamily="{DynamicResource MinPdfMono}"
+                             FontSize="10.5" FontWeight="SemiBold" />
+                </Button>
+              </StackPanel>
+            </Border>
+
+            <Button Classes="win-ctrl" Click="OnMinimizeClick" ToolTip.Tip="Thu nhỏ">
+              <controls:LucideIcon Kind="Minimize" Size="11" StrokeWidth="1.5" />
+            </Button>
+            <Button Classes="win-ctrl close" Command="{Binding CloseWindowCommand}" ToolTip.Tip="Đóng">
+              <controls:LucideIcon Kind="Close" Size="11.5" StrokeWidth="1.55" />
+            </Button>
+          </StackPanel>
+        </Grid>
+
+        <!-- ================================================================ -->
+        <!-- MAIN CONTENT AREA (States: Express, Installing, Completed, etc.) -->
+        <!-- ================================================================ -->
+        <Grid Grid.Row="1" Margin="34,4,34,28">
+
+          <!-- 1. EXPRESS 1-CLICK & EXPANDABLE CUSTOMIZATION DRAWER -->
+          <Grid IsVisible="{Binding IsExpressScreen}">
+
+            <!-- (1A) Compact Centered Express Hero (when Custom Drawer is collapsed) -->
+            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="16"
+                        IsVisible="{Binding !IsCustomExpanded}">
+              <!-- Glowing 3D MinPDF Jewel Emblem -->
+              <Grid Width="92" Height="92" HorizontalAlignment="Center">
+                <Ellipse Width="92" Height="92" IsHitTestVisible="False">
+                  <Ellipse.Fill>
+                    <RadialGradientBrush Center="50%,50%" GradientOrigin="50%,50%" RadiusX="50%" RadiusY="50%">
+                      <GradientStop Color="#443B82F6" Offset="0.0" />
+                      <GradientStop Color="#1660A5FA" Offset="0.55" />
+                      <GradientStop Color="#003B82F6" Offset="1.0" />
+                    </RadialGradientBrush>
+                  </Ellipse.Fill>
+                </Ellipse>
+                <Image Source="avares://MinPDF.Setup/Assets/minpdf-logo-512.png" Width="74" Height="74"
+                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+              </Grid>
+
+              <!-- Title + Clean Version Badge (Zero WebView2 jargon) -->
+              <StackPanel Spacing="8" HorizontalAlignment="Center">
+                <TextBlock Text="{Binding AppTitle}" FontSize="30" FontWeight="Bold" HorizontalAlignment="Center"
+                           Foreground="{DynamicResource TextPrimaryBrush}" />
+                <Border Classes="glass-chip" CornerRadius="999" Padding="13,4" HorizontalAlignment="Center">
+                  <TextBlock Text="{Binding VersionBadge}" FontFamily="{DynamicResource MinPdfMono}" FontSize="11"
+                             Foreground="{DynamicResource TextSecondaryBrush}" />
+                </Border>
+                <TextBlock Text="{Binding SubtitleExpress}" FontSize="12.5" HorizontalAlignment="Center"
+                           Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,2,0,0" />
+              </StackPanel>
+
+              <!-- Smart Existing-Version Upgrade Banner -->
+              <Border Classes="glass-chip" CornerRadius="11" Padding="12,7" HorizontalAlignment="Center"
+                      BorderBrush="{DynamicResource GlassActiveBorderBrush}"
+                      Background="{DynamicResource GlassActiveBrush}"
+                      IsVisible="{Binding IsUpgrade}">
+                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                  <controls:LucideIcon Kind="RefreshCw" Size="13.5" Foreground="{DynamicResource AccentBrush}" />
+                  <TextBlock Text="{Binding UpgradeBannerText}" FontSize="11.5" FontWeight="Medium"
+                             Foreground="{DynamicResource TextPrimaryBrush}" />
+                </StackPanel>
+              </Border>
+
+              <!-- Three Crisp Feature Chips (PDFium 120fps / Rust Core / 100% Cục bộ) -->
+              <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Center" Margin="0,4,0,6">
+                <Border Classes="glass-chip">
+                  <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+                    <controls:LucideIcon Kind="Zap" Size="13.5" Foreground="{DynamicResource AccentBrush}" />
+                    <TextBlock Text="{Binding ChipPdfium}" FontSize="12" FontWeight="Medium"
+                               Foreground="{DynamicResource TextPrimaryBrush}" />
+                  </StackPanel>
+                </Border>
+                <Border Classes="glass-chip">
+                  <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+                    <controls:LucideIcon Kind="Cpu" Size="13.5" Foreground="{DynamicResource AccentBrush}" />
+                    <TextBlock Text="{Binding ChipRust}" FontSize="12" FontWeight="Medium"
+                               Foreground="{DynamicResource TextPrimaryBrush}" />
+                  </StackPanel>
+                </Border>
+                <Border Classes="glass-chip">
+                  <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+                    <controls:LucideIcon Kind="ShieldCheck" Size="13.5" Foreground="{DynamicResource AccentBrush}" />
+                    <TextBlock Text="{Binding ChipOffline}" FontSize="12" FontWeight="Medium"
+                               Foreground="{DynamicResource TextPrimaryBrush}" />
+                  </StackPanel>
+                </Border>
+              </StackPanel>
+
+              <!-- Express Primary CTA + Customize Drawer Button -->
+              <StackPanel Orientation="Horizontal" Spacing="12" HorizontalAlignment="Center" Margin="0,4,0,0">
+                <Border CornerRadius="12" BoxShadow="{DynamicResource CtaShadow}">
+                  <Button Classes="cta-btn" Height="44" MinWidth="178" Command="{Binding StartInstallCommand}">
+                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                      <controls:LucideIcon Kind="Download" Size="15.5" Foreground="{DynamicResource AccentForegroundBrush}" />
+                      <TextBlock Text="{Binding PrimaryInstallText}" VerticalAlignment="Center" />
+                    </StackPanel>
+                  </Button>
+                </Border>
+                <Button Classes="soft-btn" Height="44" Command="{Binding ToggleCustomDrawerCommand}">
+                  <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding CustomizeToggleText}" VerticalAlignment="Center" />
+                    <controls:LucideIcon Kind="ChevronDown" Size="14" Foreground="{DynamicResource TextSecondaryBrush}" />
+                  </StackPanel>
+                </Button>
+              </StackPanel>
+            </StackPanel>
+
+            <!-- (1B) Expanded Customization Drawer Layout (Matches Approved Concept Right Window!) -->
+            <Grid RowDefinitions="Auto,*,Auto" IsVisible="{Binding IsCustomExpanded}">
+              <!-- Compact Top Header -->
+              <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,16">
+                <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+                  <Image Source="avares://MinPDF.Setup/Assets/minpdf-logo-512.png" Width="40" Height="40" />
+                  <StackPanel VerticalAlignment="Center" Spacing="2">
+                    <TextBlock Text="{Binding AppTitle}" FontSize="18" FontWeight="Bold" />
+                    <TextBlock Text="{Binding VersionBadge}" FontFamily="{DynamicResource MinPdfMono}"
+                               FontSize="11" Foreground="{DynamicResource TextMutedBrush}" />
+                  </StackPanel>
+                </StackPanel>
+                <Button Grid.Column="1" Classes="soft-btn" Height="34" Padding="14,0" FontSize="12"
+                        Command="{Binding ToggleCustomDrawerCommand}" VerticalAlignment="Center">
+                  <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding CustomizeToggleText}" VerticalAlignment="Center" />
+                    <controls:LucideIcon Kind="ChevronUp" Size="13.5" Foreground="{DynamicResource TextSecondaryBrush}" />
+                  </StackPanel>
+                </Button>
+              </Grid>
+
+              <!-- Options Stack -->
+              <StackPanel Grid.Row="1" Spacing="13" VerticalAlignment="Center">
+                <!-- Install Scope Segmented Toggle (Per-User vs All Users UAC) -->
+                <Border Classes="glass-card" Padding="14,12">
+                  <StackPanel Spacing="9">
+                    <TextBlock Text="{Binding ScopeLabel}" FontSize="10" FontWeight="SemiBold" LetterSpacing="1.3"
+                               Foreground="{DynamicResource TextMutedBrush}" />
+                    <Border Classes="glass-segmented">
+                      <UniformGrid Columns="2">
+                        <Button Name="ScopeUserBtn" Classes="ghost-btn" Height="34" Padding="10,0"
+                                HorizontalAlignment="Stretch"
+                                Command="{Binding SetScopeCommand}" CommandParameter="CurrentUser">
+                          <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+                            <controls:LucideIcon Kind="User" Size="14" />
+                            <TextBlock Text="{Binding ScopeUserText}" FontSize="12" FontWeight="Medium" VerticalAlignment="Center" />
+                          </StackPanel>
+                        </Button>
+                        <Button Name="ScopeMachineBtn" Classes="ghost-btn" Height="34" Padding="10,0"
+                                HorizontalAlignment="Stretch"
+                                Command="{Binding SetScopeCommand}" CommandParameter="AllUsers">
+                          <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+                            <controls:LucideIcon Kind="Users" Size="14" />
+                            <TextBlock Text="{Binding ScopeMachineText}" FontSize="12" FontWeight="Medium" VerticalAlignment="Center" />
+                          </StackPanel>
+                        </Button>
+                      </UniformGrid>
+                    </Border>
+                  </StackPanel>
+                </Border>
+
+                <!-- Install Folder Picker + Live Free Space -->
+                <Border Classes="glass-card" Padding="14,12">
+                  <StackPanel Spacing="8">
+                    <Grid ColumnDefinitions="*,Auto">
+                      <TextBlock Text="{Binding FolderLabel}" FontSize="10" FontWeight="SemiBold" LetterSpacing="1.3"
+                                 Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" />
+                      <TextBlock Grid.Column="1" Text="{Binding DiskSpaceText}" FontFamily="{DynamicResource MinPdfMono}"
+                                 FontSize="10.5" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" />
+                    </Grid>
+                    <Grid ColumnDefinitions="*,Auto">
+                      <TextBox Classes="glass-input" Text="{Binding InstallDir}"
+                               FontFamily="{DynamicResource MinPdfMono}" FontSize="11.5" Margin="0,0,8,0" />
+                      <Button Grid.Column="1" Classes="soft-btn" Height="35" Padding="14,0" FontSize="12"
+                              Click="OnBrowseFolderClick">
+                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                          <controls:LucideIcon Kind="FolderOpen" Size="14" Foreground="{DynamicResource AccentBrush}" />
+                          <TextBlock Text="{Binding BrowseBtnText}" VerticalAlignment="Center" />
+                        </StackPanel>
+                      </Button>
+                    </Grid>
+                  </StackPanel>
+                </Border>
+
+                <!-- Windows Integration Checkboxes -->
+                <Border Classes="glass-card" Padding="14,12">
+                  <StackPanel Spacing="6">
+                    <TextBlock Text="{Binding IntegrationsLabel}" FontSize="10" FontWeight="SemiBold" LetterSpacing="1.3"
+                               Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,0,3" />
+                    <CheckBox Classes="studio-check" IsChecked="{Binding CreateDesktopShortcut}"
+                              Content="{Binding OptDesktopText}" />
+                    <CheckBox Classes="studio-check" IsChecked="{Binding RegisterPdfAssociation}"
+                              Content="{Binding OptPdfAssocText}" />
+                    <CheckBox Classes="studio-check" IsChecked="{Binding RegisterExplorerContextMenu}"
+                              Content="{Binding OptContextMenuText}" />
+                  </StackPanel>
+                </Border>
+              </StackPanel>
+
+              <!-- Full-Width Install CTA -->
+              <Border Grid.Row="2" CornerRadius="12" BoxShadow="{DynamicResource CtaShadow}" Margin="0,16,0,0">
+                <Button Classes="cta-btn" Height="44" HorizontalAlignment="Stretch" Command="{Binding StartInstallCommand}">
+                  <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <controls:LucideIcon Kind="Download" Size="15.5" Foreground="{DynamicResource AccentForegroundBrush}" />
+                    <TextBlock Text="{Binding PrimaryInstallText}" VerticalAlignment="Center" />
+                  </StackPanel>
+                </Button>
+              </Border>
+            </Grid>
+          </Grid>
+
+          <!-- 2. INSTALLING PROGRESS SCREEN -->
+          <StackPanel VerticalAlignment="Center" Spacing="22" IsVisible="{Binding IsInstallingScreen}">
+            <Grid Width="84" Height="84" HorizontalAlignment="Center">
+              <Ellipse Width="84" Height="84" IsHitTestVisible="False">
+                <Ellipse.Fill>
+                  <RadialGradientBrush Center="50%,50%" GradientOrigin="50%,50%" RadiusX="50%" RadiusY="50%">
+                    <GradientStop Color="#4C3B82F6" Offset="0.0" />
+                    <GradientStop Color="#1460A5FA" Offset="0.60" />
+                    <GradientStop Color="#003B82F6" Offset="1.0" />
+                  </RadialGradientBrush>
+                </Ellipse.Fill>
+              </Ellipse>
+              <Image Source="avares://MinPDF.Setup/Assets/minpdf-logo-512.png" Width="64" Height="64"
+                     HorizontalAlignment="Center" VerticalAlignment="Center" />
+            </Grid>
+
+            <StackPanel Spacing="6" HorizontalAlignment="Center">
+              <TextBlock Text="{Binding InstallingHeading}" FontSize="22" FontWeight="Bold" HorizontalAlignment="Center" />
+              <TextBlock Text="{Binding InstallDir}" FontFamily="{DynamicResource MinPdfMono}" FontSize="11"
+                         Foreground="{DynamicResource TextMutedBrush}" HorizontalAlignment="Center"
+                         TextTrimming="CharacterEllipsis" MaxWidth="540" />
+            </StackPanel>
+
+            <!-- Frosted Progress Vessel -->
+            <Border Classes="glass-card" Padding="20,18">
+              <StackPanel Spacing="12">
+                <ProgressBar Classes="sapphire-bar" Minimum="0" Maximum="100" Value="{Binding ProgressPercent}" />
+                <Grid ColumnDefinitions="*,Auto">
+                  <TextBlock Text="{Binding CurrentStatusText}" FontSize="12.5"
+                             Foreground="{DynamicResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis" />
+                  <TextBlock Grid.Column="1" Text="{Binding ProgressPercentText}"
+                             FontFamily="{DynamicResource MinPdfMono}" FontSize="12.5" FontWeight="SemiBold"
+                             Foreground="{DynamicResource AccentBrush}" Margin="12,0,0,0" />
+                </Grid>
+                <TextBlock Text="{Binding StatusDetail}" FontFamily="{DynamicResource MinPdfMono}" FontSize="11"
+                           Foreground="{DynamicResource TextMutedBrush}" TextTrimming="CharacterEllipsis"
+                           IsVisible="{Binding StatusDetail, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+              </StackPanel>
+            </Border>
+          </StackPanel>
+
+          <!-- 3. COMPLETED SCREEN -->
+          <StackPanel VerticalAlignment="Center" Spacing="16" IsVisible="{Binding IsCompletedScreen}">
+            <Border Width="64" Height="64" CornerRadius="999" HorizontalAlignment="Center"
+                    Background="{DynamicResource GlassActiveBrush}"
+                    BorderBrush="{DynamicResource GlassActiveBorderBrush}" BorderThickness="1">
+              <controls:LucideIcon Kind="CheckCircle" Size="32" Foreground="{DynamicResource SuccessBrush}" />
+            </Border>
+
+            <StackPanel Spacing="4" HorizontalAlignment="Center">
+              <TextBlock Text="{Binding DoneTitle}" FontSize="24" FontWeight="Bold" HorizontalAlignment="Center" />
+              <TextBlock Text="{Binding DoneSubtitle}" FontSize="12.5" HorizontalAlignment="Center"
+                         Foreground="{DynamicResource TextSecondaryBrush}" />
+            </StackPanel>
+
+            <Border Classes="glass-card" Padding="16,14">
+              <StackPanel Spacing="10">
+                <Grid ColumnDefinitions="115,*">
+                  <TextBlock Text="{Binding SummaryPathLabel}" FontSize="11.5" Foreground="{DynamicResource TextMutedBrush}" />
+                  <TextBlock Grid.Column="1" Text="{Binding InstallDir}" FontFamily="{DynamicResource MinPdfMono}"
+                             FontSize="11.5" TextTrimming="CharacterEllipsis" />
+                </Grid>
+                <Border Height="1" Background="{DynamicResource HairlineBrush}" />
+                <Grid ColumnDefinitions="115,*">
+                  <TextBlock Text="{Binding SummaryIntegrationsLabel}" FontSize="11.5" Foreground="{DynamicResource TextMutedBrush}" />
+                  <TextBlock Grid.Column="1" Text="{Binding SummaryIntegrationsValue}" FontSize="11.5"
+                             FontWeight="Medium" Foreground="{DynamicResource AccentBrush}" />
+                </Grid>
+              </StackPanel>
+            </Border>
+
+            <Grid ColumnDefinitions="*,Auto" Margin="2,0">
+              <CheckBox Classes="studio-check" IsChecked="{Binding LaunchAfterFinish}"
+                        Content="{Binding LaunchAfterFinishText}" VerticalAlignment="Center" />
+              <Button Grid.Column="1" Classes="ghost-btn" Padding="8,4" FontSize="11.5"
+                      Command="{Binding OpenWindowsDefaultAppsCommand}">
+                <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                  <controls:LucideIcon Kind="ExternalLink" Size="12" Foreground="{DynamicResource AccentBrush}" />
+                  <TextBlock Text="{Binding OpenDefaultAppsText}" Foreground="{DynamicResource AccentBrush}"
+                             FontSize="11.5" VerticalAlignment="Center" />
+                </StackPanel>
+              </Button>
+            </Grid>
+
+            <Border CornerRadius="12" BoxShadow="{DynamicResource CtaShadow}" HorizontalAlignment="Center" Margin="0,4,0,0">
+              <Button Classes="cta-btn" Height="44" MinWidth="220" Command="{Binding FinishCommand}">
+                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                  <controls:LucideIcon Kind="Play" Size="14" Foreground="{DynamicResource AccentForegroundBrush}" />
+                  <TextBlock Text="{Binding FinishPrimaryText}" VerticalAlignment="Center" />
+                </StackPanel>
+              </Button>
+            </Border>
+          </StackPanel>
+
+          <!-- 4. UNINSTALL CONFIRMATION SCREEN -->
+          <StackPanel VerticalAlignment="Center" Spacing="18" IsVisible="{Binding IsUninstallConfirmScreen}">
+            <Border Width="62" Height="62" CornerRadius="18" HorizontalAlignment="Center"
+                    Background="#24E11D48" BorderBrush="#66FB7185" BorderThickness="1">
+              <controls:LucideIcon Kind="Trash" Size="28" Foreground="#FB7185" />
+            </Border>
+
+            <StackPanel Spacing="5" HorizontalAlignment="Center">
+              <TextBlock Text="{Binding UninstallTitle}" FontSize="23" FontWeight="Bold" HorizontalAlignment="Center" />
+              <TextBlock Text="{Binding UninstallSubtitle}" FontSize="12.5" HorizontalAlignment="Center"
+                         TextWrapping="Wrap" TextAlignment="Center" MaxWidth="500"
+                         Foreground="{DynamicResource TextSecondaryBrush}" />
+            </StackPanel>
+
+            <Border Classes="glass-card" Padding="16,14">
+              <StackPanel Spacing="10">
+                <TextBlock Text="{Binding UninstallKeepLocationLabel}" FontSize="10.5" FontWeight="SemiBold"
+                           Foreground="{DynamicResource TextMutedBrush}" />
+                <TextBlock Text="{Binding InstallDir}" FontFamily="{DynamicResource MinPdfMono}" FontSize="12"
+                           TextTrimming="CharacterEllipsis" />
+                <Border Height="1" Background="{DynamicResource HairlineBrush}" />
+                <CheckBox Classes="studio-check" IsChecked="{Binding RemoveUserDataOnUninstall}"
+                          Content="{Binding UninstallRemoveDataText}" />
+              </StackPanel>
+            </Border>
+
+            <StackPanel Orientation="Horizontal" Spacing="12" HorizontalAlignment="Center" Margin="0,4,0,0">
+              <Button Classes="soft-btn" Height="42" MinWidth="120" Command="{Binding CloseWindowCommand}"
+                      Content="{Binding CancelActionText}" />
+              <Button Classes="danger-btn" Height="42" MinWidth="170" Command="{Binding StartUninstallCommand}">
+                <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+                  <controls:LucideIcon Kind="Trash" Size="14.5" Foreground="#FFFFFF" />
+                  <TextBlock Text="{Binding UninstallActionText}" VerticalAlignment="Center" />
+                </StackPanel>
+              </Button>
+            </StackPanel>
+          </StackPanel>
+
+          <!-- 5. UNINSTALLING PROGRESS SCREEN -->
+          <StackPanel VerticalAlignment="Center" Spacing="20" IsVisible="{Binding IsUninstallingScreen}">
+            <TextBlock Text="{Binding UninstallingHeading}" FontSize="22" FontWeight="Bold" HorizontalAlignment="Center" />
+            <Border Classes="glass-card" Padding="20,18">
+              <StackPanel Spacing="12">
+                <ProgressBar Classes="sapphire-bar" Minimum="0" Maximum="100" Value="{Binding ProgressPercent}" />
+                <Grid ColumnDefinitions="*,Auto">
+                  <TextBlock Text="{Binding CurrentStatusText}" FontSize="12.5" />
+                  <TextBlock Grid.Column="1" Text="{Binding ProgressPercentText}"
+                             FontFamily="{DynamicResource MinPdfMono}" FontSize="12.5" FontWeight="SemiBold"
+                             Foreground="{DynamicResource AccentBrush}" />
+                </Grid>
+              </StackPanel>
+            </Border>
+          </StackPanel>
+
+          <!-- 6. UNINSTALL COMPLETED SCREEN -->
+          <StackPanel VerticalAlignment="Center" Spacing="18" IsVisible="{Binding IsUninstallCompletedScreen}">
+            <Border Width="62" Height="62" CornerRadius="999" HorizontalAlignment="Center"
+                    Background="{DynamicResource GlassActiveBrush}"
+                    BorderBrush="{DynamicResource GlassActiveBorderBrush}" BorderThickness="1">
+              <controls:LucideIcon Kind="CheckCircle" Size="30" Foreground="{DynamicResource SuccessBrush}" />
+            </Border>
+            <StackPanel Spacing="5" HorizontalAlignment="Center">
+              <TextBlock Text="{Binding UninstallDoneTitle}" FontSize="23" FontWeight="Bold" HorizontalAlignment="Center" />
+              <TextBlock Text="{Binding UninstallDoneSubtitle}" FontSize="12.5" HorizontalAlignment="Center"
+                         Foreground="{DynamicResource TextSecondaryBrush}" />
+            </StackPanel>
+            <Button Classes="soft-btn" Height="42" MinWidth="150" HorizontalAlignment="Center"
+                    Command="{Binding FinishCommand}" Content="{Binding CloseActionText}" />
+          </StackPanel>
+
+          <!-- 7. ERROR SCREEN -->
+          <StackPanel VerticalAlignment="Center" Spacing="18" IsVisible="{Binding IsErrorScreen}">
+            <Border Width="62" Height="62" CornerRadius="18" HorizontalAlignment="Center"
+                    Background="#24F59E0B" BorderBrush="#66FBBF24" BorderThickness="1">
+              <controls:LucideIcon Kind="AlertTriangle" Size="28" Foreground="{DynamicResource WarningBrush}" />
+            </Border>
+            <TextBlock Text="{Binding ErrorTitle}" FontSize="22" FontWeight="Bold" HorizontalAlignment="Center" />
+            <Border Classes="glass-card" Padding="16,14">
+              <TextBlock Text="{Binding ErrorMessage}" FontSize="12.5" TextWrapping="Wrap"
+                         Foreground="{DynamicResource TextSecondaryBrush}" />
+            </Border>
+            <StackPanel Orientation="Horizontal" Spacing="12" HorizontalAlignment="Center">
+              <Button Classes="soft-btn" Height="40" MinWidth="120" Command="{Binding CloseWindowCommand}"
+                      Content="{Binding CloseActionText}" />
+              <Button Classes="cta-btn" Height="40" MinWidth="140" Command="{Binding RetryFromErrorCommand}"
+                      Content="{Binding RetryActionText}" />
+            </StackPanel>
+          </StackPanel>
+        </Grid>
+      </Grid>
+    </Grid>
+  </Border>
+</Window>

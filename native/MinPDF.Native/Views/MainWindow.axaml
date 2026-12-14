@@ -1,0 +1,1061 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:MinPDF.Native.ViewModels"
+        xmlns:models="using:MinPDF.Native.Models"
+        xmlns:controls="using:MinPDF.Native.Controls"
+        x:Class="MinPDF.Native.Views.MainWindow"
+        x:DataType="vm:WorkspaceViewModel"
+        Title="MinPDF Studio — Native Skia"
+        Width="1420" Height="890"
+        MinWidth="980" MinHeight="640"
+        WindowStartupLocation="CenterScreen"
+        ExtendClientAreaToDecorationsHint="True"
+        ExtendClientAreaChromeHints="NoChrome"
+        ExtendClientAreaTitleBarHeightHint="52"
+        TransparencyLevelHint="AcrylicBlur,Mica,Blur"
+        Background="Transparent"
+        DragDrop.AllowDrop="True">
+
+  <!-- Outer Smoked Optical Glass Stage with Moody Alpine Twilight Aurora Depth -->
+  <Grid Background="{DynamicResource StageAuroraBrush}">
+    <!-- Soft Atmospheric Alpine Twilight Aurora Glows (Radial Gradients — Zero Hard Circle Edges!) -->
+    <Canvas IsHitTestVisible="False" Opacity="0.72">
+      <Ellipse Width="980" Height="640" Canvas.Left="-220" Canvas.Top="-200">
+        <Ellipse.Fill>
+          <RadialGradientBrush Center="50%,50%" GradientOrigin="50%,50%" RadiusX="50%" RadiusY="50%">
+            <GradientStop Color="#2C3B82F6" Offset="0.0" />
+            <GradientStop Color="#123B82F6" Offset="0.45" />
+            <GradientStop Color="#003B82F6" Offset="1.0" />
+          </RadialGradientBrush>
+        </Ellipse.Fill>
+      </Ellipse>
+      <Ellipse Width="900" Height="600" Canvas.Left="640" Canvas.Top="-180">
+        <Ellipse.Fill>
+          <RadialGradientBrush Center="50%,50%" GradientOrigin="50%,50%" RadiusX="50%" RadiusY="50%">
+            <GradientStop Color="#226366F1" Offset="0.0" />
+            <GradientStop Color="#0E6366F1" Offset="0.45" />
+            <GradientStop Color="#006366F1" Offset="1.0" />
+          </RadialGradientBrush>
+        </Ellipse.Fill>
+      </Ellipse>
+      <Ellipse Width="860" Height="520" Canvas.Left="280" Canvas.Top="520">
+        <Ellipse.Fill>
+          <RadialGradientBrush Center="50%,50%" GradientOrigin="50%,50%" RadiusX="50%" RadiusY="50%">
+            <GradientStop Color="#1A0EA5E9" Offset="0.0" />
+            <GradientStop Color="#090EA5E9" Offset="0.50" />
+            <GradientStop Color="#000EA5E9" Offset="1.0" />
+          </RadialGradientBrush>
+        </Ellipse.Fill>
+      </Ellipse>
+    </Canvas>
+
+    <Grid RowDefinitions="52,*">
+      <!-- ====================================================================== -->
+      <!-- TIER 1: UNIFIED SMOKED LIQUID GLASS TOP BAR (Concept 3 Single-Tier!)  -->
+      <!-- ====================================================================== -->
+      <Border Grid.Row="0" Background="{DynamicResource TopChromeBrush}"
+              BorderBrush="{DynamicResource HairlineBrush}" BorderThickness="0,0,0,1"
+              Padding="14,0,10,0" PointerPressed="OnTitleBarPointerPressed">
+        <Grid ColumnDefinitions="*,Auto,*">
+          <!-- Left: Jewel 3D MinPDF Emblem + Frosted Document Tabs -->
+          <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+            <Image Source="avares://MinPDF/Assets/minpdf-logo-512.png" Width="26" Height="26"
+                   VerticalAlignment="Center" IsHitTestVisible="False" />
+            <TextBlock Text="MinPDF" FontWeight="SemiBold" FontSize="13.5" VerticalAlignment="Center"
+                       Foreground="{DynamicResource TextPrimaryBrush}"
+                       IsVisible="{Binding ShowWelcomeHub}" IsHitTestVisible="False" />
+
+            <!-- Horizontal Frosted Tabs Strip -->
+            <ScrollViewer HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled"
+                          MaxWidth="420" IsVisible="{Binding HasActiveDocument}">
+              <ItemsControl ItemsSource="{Binding Tabs}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate>
+                    <StackPanel Orientation="Horizontal" Spacing="4" />
+                  </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:DocumentTabViewModel">
+                    <Border CornerRadius="10" Padding="10,4" Cursor="Hand"
+                            Background="{DynamicResource TabActiveBrush}"
+                            BorderBrush="{DynamicResource HairlineBrush}" BorderThickness="1"
+                            PointerPressed="OnTabChipPressed" Tag="{Binding}">
+                      <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                        <Ellipse Width="6" Height="6" Fill="{DynamicResource AccentBrush}"
+                                 IsVisible="{Binding IsDirty}" VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding Name}" FontSize="11.5" FontWeight="Medium"
+                                   MaxWidth="155" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource TextPrimaryBrush}" />
+                        <Button Classes="ghost-btn" Width="18" Height="18" Padding="0"
+                                Click="OnCloseTabClick" Tag="{Binding}">
+                          <controls:LucideIcon Kind="Close" Size="10.5" />
+                        </Button>
+                      </StackPanel>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </ScrollViewer>
+
+            <Button Classes="ghost-btn" Width="28" Height="28" Padding="0"
+                    Click="OnOpenPdfClick" ToolTip.Tip="Mở tệp PDF (Ctrl+O)"
+                    IsVisible="{Binding HasActiveDocument}">
+              <controls:LucideIcon Kind="Plus" Size="14" />
+            </Button>
+          </StackPanel>
+
+          <!-- Center: Sculptural Smoked-Glass Floating Tool Capsule (Concept 3 Signature Precision Lucide Icons!) -->
+          <Border Grid.Column="1" Classes="glass-capsule" Padding="6,4" VerticalAlignment="Center"
+                  IsVisible="{Binding HasActiveDocument}">
+            <StackPanel Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+              <Button Name="ToolSelectBtn" Classes="ghost-btn pill" Width="32" Height="28" Padding="0"
+                      Click="OnToolClick" Tag="Select" ToolTip.Tip="Chọn chữ / Đối tượng (V)">
+                <controls:LucideIcon Kind="Pointer" Size="15" />
+              </Button>
+              <Button Name="ToolHandBtn" Classes="ghost-btn pill" Width="32" Height="28" Padding="0"
+                      Click="OnToolClick" Tag="Hand" ToolTip.Tip="Bàn tay kéo trang (H)">
+                <controls:LucideIcon Kind="Hand" Size="15" />
+              </Button>
+
+              <Border Width="1" Height="15" Background="{DynamicResource HairlineBrush}" Margin="3,0" />
+
+              <Button Name="ToolHighlightBtn" Classes="ghost-btn pill" Width="32" Height="28" Padding="0"
+                      Click="OnToolClick" Tag="Highlight" ToolTip.Tip="Đánh dấu sáng Highlight (M)">
+                <controls:LucideIcon Kind="Highlighter" Size="15" />
+              </Button>
+              <Button Name="ToolUnderlineBtn" Classes="ghost-btn pill" Width="32" Height="28" Padding="0"
+                      Click="OnToolClick" Tag="Underline" ToolTip.Tip="Gạch chân văn bản (U)">
+                <controls:LucideIcon Kind="Underline" Size="15" />
+              </Button>
+              <Button Name="ToolInkBtn" Classes="ghost-btn pill" Width="32" Height="28" Padding="0"
+                      Click="OnToolClick" Tag="Ink" ToolTip.Tip="Bút vẽ tự do Ink (P)">
+                <controls:LucideIcon Kind="PenLine" Size="15" />
+              </Button>
+              <Button Name="ToolAddTextBtn" Classes="ghost-btn pill" Width="32" Height="28" Padding="0"
+                      Click="OnToolClick" Tag="AddText" ToolTip.Tip="Thêm văn bản Unicode (T)">
+                <controls:LucideIcon Kind="TypeBox" Size="15" />
+              </Button>
+
+              <Border Width="1" Height="15" Background="{DynamicResource HairlineBrush}" Margin="3,0" />
+
+              <Button Name="ToolRectBtn" Classes="ghost-btn pill" Width="32" Height="28" Padding="0"
+                      Click="OnToolClick" Tag="Rect" ToolTip.Tip="Vẽ hình chữ nhật (R)">
+                <controls:LucideIcon Kind="Square" Size="14.5" />
+              </Button>
+              <Button Name="ToolArrowBtn" Classes="ghost-btn pill" Width="32" Height="28" Padding="0"
+                      Click="OnToolClick" Tag="Arrow" ToolTip.Tip="Vẽ mũi tên (A)">
+                <controls:LucideIcon Kind="ArrowUpRight" Size="15" />
+              </Button>
+              <Button Name="ToolNoteBtn" Classes="ghost-btn pill" Width="32" Height="28" Padding="0"
+                      Click="OnToolClick" Tag="Note" ToolTip.Tip="Ghi chú dán (N)">
+                <controls:LucideIcon Kind="StickyNote" Size="15" />
+              </Button>
+              <Button Name="ToolStampBtn" Classes="ghost-btn pill" Width="32" Height="28" Padding="0"
+                      Click="OnToolClick" Tag="Stamp" ToolTip.Tip="Đóng con dấu (S)">
+                <controls:LucideIcon Kind="Stamp" Size="15" />
+              </Button>
+              <Button Name="ToolEraserBtn" Classes="ghost-btn pill" Width="32" Height="28" Padding="0"
+                      Click="OnToolClick" Tag="Eraser" ToolTip.Tip="Cục tẩy nét vẽ (E)">
+                <controls:LucideIcon Kind="Eraser" Size="15" />
+              </Button>
+              <Button Name="ToolCropBtn" Classes="ghost-btn pill" Width="32" Height="28" Padding="0"
+                      Click="OnToolClick" Tag="Crop" ToolTip.Tip="Cắt lề trang (C)">
+                <controls:LucideIcon Kind="Crop" Size="15" />
+              </Button>
+            </StackPanel>
+          </Border>
+
+          <!-- Right: Utility Capsule (Save, Search, Present F5, Theme, Shortcuts) + Native Window Controls -->
+          <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right" VerticalAlignment="Center">
+            <StackPanel Orientation="Horizontal" Spacing="2" IsVisible="{Binding HasActiveDocument}">
+              <Button Classes="ghost-btn" Width="28" Height="28" Padding="0" Command="{Binding UndoCommand}"
+                      ToolTip.Tip="Hoàn tác (Ctrl+Z)">
+                <controls:LucideIcon Kind="Undo" Size="14" />
+              </Button>
+              <Button Classes="ghost-btn" Width="28" Height="28" Padding="0" Command="{Binding RedoCommand}"
+                      ToolTip.Tip="Làm lại (Ctrl+Y)">
+                <controls:LucideIcon Kind="Redo" Size="14" />
+              </Button>
+              <Button Classes="ghost-btn" Height="28" Padding="9,0" Click="OnSavePdfClick"
+                      ToolTip.Tip="Lưu PDF (Ctrl+S)">
+                <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                  <controls:LucideIcon Kind="Save" Size="13.5" />
+                  <TextBlock Text="Lưu" FontSize="11.5" FontWeight="Medium" VerticalAlignment="Center" />
+                </StackPanel>
+              </Button>
+              <Button Classes="ghost-btn" Width="28" Height="28" Padding="0" Click="OnOpenSearchClick"
+                      ToolTip.Tip="Tìm kiếm (Ctrl+F)">
+                <controls:LucideIcon Kind="Search" Size="14.5" />
+              </Button>
+              <Button Classes="ghost-btn" Width="28" Height="28" Padding="0" Click="OnOpenToolsModalClick"
+                      ToolTip.Tip="Nén, Gộp &amp; Metadata Rust (Alt+C)">
+                <controls:LucideIcon Kind="Sparkles" Size="14.5" />
+              </Button>
+              <Border Classes="glass-capsule" Padding="2">
+                <Button Classes="ghost-btn pill" Height="24" Padding="9,0" Command="{Binding StartPresentationCommand}"
+                        ToolTip.Tip="Trình chiếu toàn màn hình (F5)">
+                  <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                    <controls:LucideIcon Kind="Play" Size="11.5" Foreground="{DynamicResource AccentBrush}" />
+                    <TextBlock Text="F5" FontFamily="{StaticResource MinPdfMono}" FontSize="10.5" VerticalAlignment="Center" />
+                  </StackPanel>
+                </Button>
+              </Border>
+            </StackPanel>
+
+            <!-- Light / Dark + Shortcuts + Language Pill -->
+            <Border Classes="glass-capsule" Padding="3,2">
+              <StackPanel Orientation="Horizontal" Spacing="1">
+                <Button Classes="ghost-btn pill" Width="26" Height="24" Padding="0"
+                        Command="{Binding ToggleAppThemeCommand}" ToolTip.Tip="Đổi giao diện Sáng / Tối">
+                  <controls:LucideIcon Kind="SunMoon" Size="13.5" />
+                </Button>
+                <Button Classes="ghost-btn pill" Width="26" Height="24" Padding="0"
+                        Click="OnOpenShortcutsClick" ToolTip.Tip="Bảng phím tắt (Ctrl+/ hoặc ?)">
+                  <controls:LucideIcon Kind="Keyboard" Size="13.5" />
+                </Button>
+                <Button Classes="ghost-btn pill" Height="24" Padding="7,0"
+                        Command="{Binding ToggleLanguageCommand}" ToolTip.Tip="Tiếng Việt / English">
+                  <TextBlock Text="{Binding LanguageBadge}" FontFamily="{StaticResource MinPdfMono}" FontSize="10.5" FontWeight="SemiBold" />
+                </Button>
+              </StackPanel>
+            </Border>
+
+            <!-- Clean Native Window Controls -->
+            <Border Width="1" Height="16" Background="{DynamicResource HairlineBrush}" Margin="2,0" />
+            <Button Classes="win-ctrl" Click="OnMinimizeClick" ToolTip.Tip="Thu nhỏ">
+              <controls:LucideIcon Kind="Minimize" Size="11" StrokeWidth="1.5" />
+            </Button>
+            <Button Classes="win-ctrl" Click="OnMaximizeClick" ToolTip.Tip="Phóng to">
+              <controls:LucideIcon Kind="Maximize" Size="10.5" StrokeWidth="1.45" />
+            </Button>
+            <Button Classes="win-ctrl close" Click="OnCloseWindowClick" ToolTip.Tip="Đóng">
+              <controls:LucideIcon Kind="Close" Size="11.5" StrokeWidth="1.55" />
+            </Button>
+          </StackPanel>
+        </Grid>
+      </Border>
+
+      <!-- ====================================================================== -->
+      <!-- TIER 2: MAIN SPATIAL WORKSPACE (Welcome Studio OR Active PDF Stage)   -->
+      <!-- ====================================================================== -->
+      <Grid Grid.Row="1">
+
+        <!-- ==================== WELCOME STUDIO (SMOKED GLASS) ==================== -->
+        <Grid IsVisible="{Binding ShowWelcomeHub}" Margin="32,20">
+          <Grid MaxWidth="1120" ColumnDefinitions="7*,24,5*" VerticalAlignment="Center">
+            <!-- Left Hero & Optical Drop Portal -->
+            <Border Grid.Column="0" Classes="glass-dock" Padding="36" CornerRadius="26">
+              <StackPanel Spacing="22">
+                <!-- Engine Status Pill -->
+                <Border HorizontalAlignment="Left" Classes="glass-card" CornerRadius="999" Padding="12,5">
+                  <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <Ellipse Width="7" Height="7" Fill="{DynamicResource AccentBrush}" />
+                    <TextBlock Text="{Binding CoreVersionBadge}" FontFamily="{StaticResource MinPdfMono}"
+                               FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" />
+                    <TextBlock Text="•  0% WebView2" FontFamily="{StaticResource MinPdfMono}"
+                               FontSize="11" Foreground="{DynamicResource AccentBrush}" />
+                  </StackPanel>
+                </Border>
+
+                <!-- Brand Hero -->
+                <StackPanel Orientation="Horizontal" Spacing="16" VerticalAlignment="Center">
+                  <Image Source="avares://MinPDF/Assets/minpdf-logo-512.png" Width="60" Height="60" />
+                  <StackPanel VerticalAlignment="Center" Spacing="4">
+                    <TextBlock Text="MinPDF Studio" FontSize="30" FontWeight="Bold"
+                               Foreground="{DynamicResource TextPrimaryBrush}" />
+                    <TextBlock Text="SMOKED LIQUID GLASS  •  PDFIUM C++ &amp; RUST NATIVE"
+                               FontSize="10.5" LetterSpacing="1.6"
+                               Foreground="{DynamicResource TextMutedBrush}" />
+                  </StackPanel>
+                </StackPanel>
+
+                <!-- Optical Drop Portal -->
+                <Border Classes="glass-card" CornerRadius="20" Padding="28,36" Cursor="Hand"
+                        PointerPressed="OnOpenPdfPortalPressed">
+                  <StackPanel Spacing="10" HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <Border Width="52" Height="52" CornerRadius="16" HorizontalAlignment="Center"
+                            Background="{DynamicResource GlassHoverBrush}"
+                            BorderBrush="{DynamicResource SpecularRimBrush}" BorderThickness="1">
+                      <controls:LucideIcon Kind="Upload" Size="22" Foreground="{DynamicResource AccentBrush}" />
+                    </Border>
+                    <TextBlock Text="Kéo thả tệp PDF vào đây hoặc nhấp để mở" FontSize="15" FontWeight="SemiBold"
+                               HorizontalAlignment="Center" Foreground="{DynamicResource TextPrimaryBrush}" />
+                    <TextBlock Text="Render 120fps bằng PDFium Native • Chỉnh sửa vector Skia • Xử lý 100% cục bộ"
+                               FontSize="12" HorizontalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" />
+                    <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center" Margin="0,6,0,0">
+                      <Border Classes="keycap"><TextBlock Text="Ctrl+O" FontFamily="{StaticResource MinPdfMono}" FontSize="10.5" Foreground="{DynamicResource TextSecondaryBrush}" /></Border>
+                      <Border Classes="keycap"><TextBlock Text="Ctrl+K" FontFamily="{StaticResource MinPdfMono}" FontSize="10.5" Foreground="{DynamicResource TextSecondaryBrush}" /></Border>
+                      <Border Classes="keycap"><TextBlock Text="F5 Trình chiếu" FontFamily="{StaticResource MinPdfMono}" FontSize="10.5" Foreground="{DynamicResource TextSecondaryBrush}" /></Border>
+                      <Border Classes="keycap"><TextBlock Text="? Phím tắt" FontFamily="{StaticResource MinPdfMono}" FontSize="10.5" Foreground="{DynamicResource AccentBrush}" /></Border>
+                    </StackPanel>
+                  </StackPanel>
+                </Border>
+
+                <!-- Primary / Secondary Actions -->
+                <StackPanel Orientation="Horizontal" Spacing="12">
+                  <Button Classes="cta-btn" Click="OnOpenPdfClick">
+                    <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+                      <controls:LucideIcon Kind="Upload" Size="14.5" Foreground="{DynamicResource AccentForegroundBrush}" />
+                      <TextBlock Text="Mở tệp PDF" VerticalAlignment="Center" />
+                    </StackPanel>
+                  </Button>
+                  <Button Classes="soft-btn" Command="{Binding OpenSampleDocumentCommand}">
+                    <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+                      <controls:LucideIcon Kind="Sparkles" Size="14" Foreground="{DynamicResource AccentBrush}" />
+                      <TextBlock Text="Tạo PDF mẫu 3 trang" VerticalAlignment="Center" />
+                    </StackPanel>
+                  </Button>
+                  <Button Classes="soft-btn" Click="OnMergeExternalClick">
+                    <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+                      <controls:LucideIcon Kind="Layers" Size="14" />
+                      <TextBlock Text="Gộp nhiều PDF (Rust)" VerticalAlignment="Center" />
+                    </StackPanel>
+                  </Button>
+                </StackPanel>
+              </StackPanel>
+            </Border>
+
+            <!-- Right Studio Bento: Quick Tools + Recent Files -->
+            <StackPanel Grid.Column="2" Spacing="18">
+              <Border Classes="glass-dock" Padding="24" CornerRadius="24">
+                <StackPanel Spacing="14">
+                  <Grid ColumnDefinitions="*,Auto">
+                    <TextBlock Text="TÁC VỤ STUDIO NATIVE" FontSize="11" FontWeight="SemiBold"
+                               LetterSpacing="1.4" Foreground="{DynamicResource TextSecondaryBrush}" />
+                    <TextBlock Grid.Column="1" Text="RUST + PDFIUM" FontFamily="{StaticResource MinPdfMono}"
+                               FontSize="10" Foreground="{DynamicResource TextMutedBrush}" />
+                  </Grid>
+                  <UniformGrid Columns="2" Rows="2">
+                    <Button Classes="soft-btn" Margin="0,0,6,6" Padding="14,13" HorizontalAlignment="Stretch"
+                            HorizontalContentAlignment="Left" Click="OnMergeExternalClick">
+                      <StackPanel Spacing="6">
+                        <controls:LucideIcon Kind="Layers" Size="15.5" HorizontalAlignment="Left" Foreground="{DynamicResource AccentBrush}" />
+                        <StackPanel Spacing="2">
+                          <TextBlock Text="Gộp nhiều PDF" FontWeight="SemiBold" FontSize="12.5" />
+                          <TextBlock Text="Động cơ Rust lopdf" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" />
+                        </StackPanel>
+                      </StackPanel>
+                    </Button>
+                    <Button Classes="soft-btn" Margin="6,0,0,6" Padding="14,13" HorizontalAlignment="Stretch"
+                            HorizontalContentAlignment="Left" Command="{Binding OpenSampleDocumentCommand}">
+                      <StackPanel Spacing="6">
+                        <controls:LucideIcon Kind="Sparkles" Size="15.5" HorizontalAlignment="Left" Foreground="{DynamicResource AccentBrush}" />
+                        <StackPanel Spacing="2">
+                          <TextBlock Text="PDF Mẫu Tương Tác" FontWeight="SemiBold" FontSize="12.5" />
+                          <TextBlock Text="Skia Vector Unicode" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" />
+                        </StackPanel>
+                      </StackPanel>
+                    </Button>
+                    <Button Classes="soft-btn" Margin="0,6,6,0" Padding="14,13" HorizontalAlignment="Stretch"
+                            HorizontalContentAlignment="Left" Command="{Binding ToggleAppThemeCommand}">
+                      <StackPanel Spacing="6">
+                        <controls:LucideIcon Kind="SunMoon" Size="15.5" HorizontalAlignment="Left" Foreground="{DynamicResource AccentBrush}" />
+                        <StackPanel Spacing="2">
+                          <TextBlock Text="Đổi Sáng / Tối" FontWeight="SemiBold" FontSize="12.5" />
+                          <TextBlock Text="Smoked / Silver Glass" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" />
+                        </StackPanel>
+                      </StackPanel>
+                    </Button>
+                    <Button Classes="soft-btn" Margin="6,6,0,0" Padding="14,13" HorizontalAlignment="Stretch"
+                            HorizontalContentAlignment="Left" Click="OnOpenShortcutsClick">
+                      <StackPanel Spacing="6">
+                        <controls:LucideIcon Kind="Keyboard" Size="15.5" HorizontalAlignment="Left" Foreground="{DynamicResource AccentBrush}" />
+                        <StackPanel Spacing="2">
+                          <TextBlock Text="Bảng Phím Tắt" FontWeight="SemiBold" FontSize="12.5" />
+                          <TextBlock Text="Nhấn ? hoặc Ctrl+/" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" />
+                        </StackPanel>
+                      </StackPanel>
+                    </Button>
+                  </UniformGrid>
+                </StackPanel>
+              </Border>
+
+              <Border Classes="glass-dock" Padding="24" CornerRadius="24" MinHeight="220">
+                <StackPanel Spacing="12">
+                  <TextBlock Text="TÀI LIỆU GẦN ĐÂY" FontSize="11" FontWeight="SemiBold"
+                             LetterSpacing="1.4" Foreground="{DynamicResource TextSecondaryBrush}" />
+                  <ItemsControl ItemsSource="{Binding RecentFiles}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="models:RecentDocumentEntry">
+                        <Button Classes="ghost-btn" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                                Padding="10,8" Margin="0,0,0,4" Click="OnOpenRecentClick" Tag="{Binding FilePath}">
+                          <StackPanel Spacing="2">
+                            <TextBlock Text="{Binding FileName}" FontSize="12.5" FontWeight="Medium"
+                                       Foreground="{DynamicResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis" />
+                            <TextBlock FontSize="10.5" FontFamily="{StaticResource MinPdfMono}"
+                                       Foreground="{DynamicResource TextMutedBrush}">
+                              <Run Text="{Binding PageCount}" />
+                              <Run Text=" trang" />
+                            </TextBlock>
+                          </StackPanel>
+                        </Button>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                  <TextBlock Text="Tệp PDF bạn mở gần đây sẽ hiển thị tại đây để mở lại chỉ với 1 nhấp."
+                             FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource TextMutedBrush}"
+                             IsVisible="{Binding !RecentFiles.Count}" />
+                </StackPanel>
+              </Border>
+            </StackPanel>
+          </Grid>
+        </Grid>
+
+        <!-- ==================== ACTIVE PDF SPATIAL WORKSPACE ==================== -->
+        <Grid IsVisible="{Binding HasActiveDocument}">
+          <!-- Center PDF Scroll Stage (Full Bleed Underneath Detached Floating Glass Docks!) -->
+          <ScrollViewer Name="PdfScrollViewer"
+                        HorizontalScrollBarVisibility="Auto"
+                        VerticalScrollBarVisibility="Auto"
+                        PointerWheelChanged="OnViewportWheelChanged"
+                        ScrollChanged="OnViewportScrollChanged">
+            <StackPanel Name="PagesHostPanel"
+                        HorizontalAlignment="Center"
+                        Spacing="22"
+                        Margin="246,18,296,86" />
+          </ScrollViewer>
+
+          <!-- Floating Inline Quick-Action Pill over Selected PDF Text (Concept 3 Signature!) -->
+          <Border Name="QuickSelectionBar" Classes="glass-capsule" Padding="6,4"
+                  HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,12,0,0"
+                  IsVisible="False">
+            <StackPanel Orientation="Horizontal" Spacing="2">
+              <Button Classes="ghost-btn pill" Padding="9,4" FontSize="11.5" Click="OnQuickHighlightClick">
+                <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                  <controls:LucideIcon Kind="Highlighter" Size="13" Foreground="{DynamicResource AccentBrush}" />
+                  <TextBlock Text="Highlight" VerticalAlignment="Center" />
+                </StackPanel>
+              </Button>
+              <Button Classes="ghost-btn pill" Padding="9,4" FontSize="11.5" Click="OnQuickUnderlineClick">
+                <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                  <controls:LucideIcon Kind="Underline" Size="13" />
+                  <TextBlock Text="Gạch chân" VerticalAlignment="Center" />
+                </StackPanel>
+              </Button>
+              <Button Classes="ghost-btn pill" Padding="9,4" FontSize="11.5" Click="OnQuickStrikeClick">
+                <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                  <controls:LucideIcon Kind="Strikethrough" Size="13" />
+                  <TextBlock Text="Gạch ngang" VerticalAlignment="Center" />
+                </StackPanel>
+              </Button>
+              <Button Classes="ghost-btn pill" Padding="9,4" FontSize="11.5" Click="OnQuickCopyClick">
+                <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                  <controls:LucideIcon Kind="Copy" Size="13" />
+                  <TextBlock Text="Sao chép" VerticalAlignment="Center" />
+                </StackPanel>
+              </Button>
+              <Button Classes="ghost-btn pill" Width="26" Height="24" Padding="0" Click="OnDismissQuickSelectionClick">
+                <controls:LucideIcon Kind="Close" Size="11.5" />
+              </Button>
+            </StackPanel>
+          </Border>
+
+          <!-- DETACHED FLOATING LEFT SMOKED-GLASS DOCK (Thumbnails / Bookmarks / Annotations) -->
+          <Border Classes="glass-dock" Width="218" HorizontalAlignment="Left" VerticalAlignment="Stretch"
+                  Margin="14,12,0,16" IsVisible="{Binding LeftDockOpen}">
+            <Grid RowDefinitions="Auto,*,Auto">
+              <!-- Segmented 3-Icon Header + Collapse -->
+              <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="10,10,10,8">
+                <Border Classes="glass-segmented">
+                  <UniformGrid Columns="3">
+                    <Button Name="LeftThumbTabBtn" Classes="ghost-btn" Height="26" Padding="0"
+                            Click="OnLeftTabClick" Tag="Thumbnails" ToolTip.Tip="Trang thu nhỏ">
+                      <controls:LucideIcon Kind="LayoutGrid" Size="13.5" />
+                    </Button>
+                    <Button Name="LeftBookTabBtn" Classes="ghost-btn" Height="26" Padding="0"
+                            Click="OnLeftTabClick" Tag="Bookmarks" ToolTip.Tip="Mục lục &amp; Dấu trang">
+                      <controls:LucideIcon Kind="Bookmark" Size="13.5" />
+                    </Button>
+                    <Button Name="LeftAnnotTabBtn" Classes="ghost-btn" Height="26" Padding="0"
+                            Click="OnLeftTabClick" Tag="Annotations" ToolTip.Tip="Danh sách chú thích">
+                      <controls:LucideIcon Kind="AnnotationsList" Size="13.5" />
+                    </Button>
+                  </UniformGrid>
+                </Border>
+                <Button Grid.Column="1" Classes="ghost-btn" Width="28" Height="28" Padding="0" Margin="6,0,0,0"
+                        Click="OnToggleLeftDockClick" ToolTip.Tip="Thu gọn Ngăn Trái (Ctrl+B)">
+                  <controls:LucideIcon Kind="PanelLeft" Size="14.5" />
+                </Button>
+              </Grid>
+
+              <!-- Thumbnails List -->
+              <ScrollViewer Grid.Row="1" Margin="8,0,8,8" IsVisible="{Binding LeftDockTab, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static models:LeftDockTab.Thumbnails}}">
+                <ItemsControl ItemsSource="{Binding ActiveTab.Thumbnails}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:PageThumbnailViewModel">
+                      <Border CornerRadius="12" Padding="8" Margin="2,0,2,10" Cursor="Hand"
+                              Background="{DynamicResource GlassRecessedBrush}"
+                              BorderBrush="{DynamicResource HairlineBrush}" BorderThickness="1"
+                              PointerPressed="OnThumbnailPressed" Tag="{Binding LogicalPageNumber}">
+                        <StackPanel Spacing="6">
+                          <Border CornerRadius="6" ClipToBounds="True" Background="White">
+                            <Image Source="{Binding Thumbnail}" Stretch="Uniform" MaxHeight="180" />
+                          </Border>
+                          <Grid ColumnDefinitions="*,Auto">
+                            <TextBlock FontFamily="{StaticResource MinPdfMono}" FontSize="11"
+                                       Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center">
+                              <Run Text="Trang " /><Run Text="{Binding LogicalPageNumber}" />
+                            </TextBlock>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="2">
+                              <Button Classes="ghost-btn" Width="22" Height="22" Padding="0"
+                                      Click="OnRotateThumbPageClick" Tag="{Binding LogicalPageNumber}" ToolTip.Tip="Xoay trang 90°">
+                                <controls:LucideIcon Kind="RotateCw" Size="11.5" />
+                              </Button>
+                              <Button Classes="ghost-btn" Width="22" Height="22" Padding="0"
+                                      Click="OnDeleteThumbPageClick" Tag="{Binding LogicalPageNumber}" ToolTip.Tip="Xóa trang">
+                                <controls:LucideIcon Kind="Close" Size="11" />
+                              </Button>
+                            </StackPanel>
+                          </Grid>
+                        </StackPanel>
+                      </Border>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </ScrollViewer>
+
+              <!-- Bookmarks List -->
+              <ScrollViewer Grid.Row="1" Margin="10,0,10,8" IsVisible="{Binding LeftDockTab, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static models:LeftDockTab.Bookmarks}}">
+                <StackPanel Spacing="6">
+                  <Button Classes="soft-btn" HorizontalAlignment="Stretch" FontSize="11.5"
+                          Click="OnAddQuickBookmarkClick" Content="+ Gắn dấu trang hiện tại (Alt+D)" />
+                  <ItemsControl ItemsSource="{Binding ActiveTab.Bookmarks}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="models:PdfBookmarkNode">
+                        <Button Classes="ghost-btn" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                                Padding="8,6" Click="OnBookmarkClick" Tag="{Binding PageNumber}">
+                          <Grid ColumnDefinitions="*,Auto">
+                            <TextBlock Text="{Binding Title}" FontSize="11.5" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Grid.Column="1" FontFamily="{StaticResource MinPdfMono}" FontSize="10"
+                                       Foreground="{DynamicResource TextMutedBrush}" Margin="6,0,0,0">
+                              <Run Text="p." /><Run Text="{Binding PageNumber}" />
+                            </TextBlock>
+                          </Grid>
+                        </Button>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </StackPanel>
+              </ScrollViewer>
+
+              <!-- Annotations List -->
+              <ScrollViewer Grid.Row="1" Margin="10,0,10,8" IsVisible="{Binding LeftDockTab, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static models:LeftDockTab.Annotations}}">
+                <ItemsControl ItemsSource="{Binding ActiveTab.Annotations}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="models:PdfAnnotationItem">
+                      <Border Classes="glass-card" Padding="9,7" Margin="0,0,0,6" Cursor="Hand"
+                              PointerPressed="OnAnnotationCardPressed" Tag="{Binding}">
+                        <Grid ColumnDefinitions="*,Auto">
+                          <StackPanel Spacing="2">
+                            <TextBlock Text="{Binding Kind}" FontSize="10.5" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource AccentBrush}" />
+                            <TextBlock Text="{Binding Text}" FontSize="11.5" TextTrimming="CharacterEllipsis"
+                                       Foreground="{DynamicResource TextPrimaryBrush}" />
+                          </StackPanel>
+                          <Button Grid.Column="1" Classes="ghost-btn" Width="22" Height="22" Padding="0"
+                                  Click="OnDeleteAnnotationClick" Tag="{Binding Id}">
+                            <controls:LucideIcon Kind="Close" Size="11" />
+                          </Button>
+                        </Grid>
+                      </Border>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </ScrollViewer>
+
+              <!-- Footer: Insert Blank Page -->
+              <Border Grid.Row="2" BorderBrush="{DynamicResource HairlineBrush}" BorderThickness="0,1,0,0" Padding="10,8">
+                <Button Classes="ghost-btn" HorizontalAlignment="Stretch" FontSize="11.5"
+                        Click="OnInsertBlankPageClick">
+                  <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                    <controls:LucideIcon Kind="FilePlus" Size="13.5" />
+                    <TextBlock Text="Chèn trang trắng A4" VerticalAlignment="Center" />
+                  </StackPanel>
+                </Button>
+              </Border>
+            </Grid>
+          </Border>
+
+          <!-- Collapsed Left Dock Minimal Edge Toggle -->
+          <Border Classes="glass-dock" Width="36" Height="36" CornerRadius="12"
+                  HorizontalAlignment="Left" VerticalAlignment="Top" Margin="14,12,0,0"
+                  IsVisible="{Binding !LeftDockOpen}">
+            <Button Classes="ghost-btn" Padding="0" Click="OnToggleLeftDockClick"
+                    ToolTip.Tip="Mở Ngăn Trái (Ctrl+B)">
+              <controls:LucideIcon Kind="PanelLeft" Size="15" />
+            </Button>
+          </Border>
+
+          <!-- DETACHED FLOATING RIGHT SMOKED-GLASS CONTEXTUAL INSPECTOR (Concept 3 Signature!) -->
+          <Border Classes="glass-dock" Width="268" HorizontalAlignment="Right" VerticalAlignment="Stretch"
+                  Margin="0,12,14,16" IsVisible="{Binding RightDockOpen}">
+            <Grid RowDefinitions="Auto,*">
+              <Grid Grid.Row="0" ColumnDefinitions="Auto,*" Margin="10,10,10,8">
+                <Button Classes="ghost-btn" Width="28" Height="28" Padding="0" Margin="0,0,6,0"
+                        Click="OnToggleRightDockClick" ToolTip.Tip="Thu gọn Thanh Thuộc tính (Ctrl+I)">
+                  <controls:LucideIcon Kind="PanelRight" Size="14.5" />
+                </Button>
+                <Border Grid.Column="1" Classes="glass-segmented">
+                  <UniformGrid Columns="2">
+                    <Button Name="RightPropsTabBtn" Classes="ghost-btn" Height="26" Padding="0" FontSize="11.5"
+                            Click="OnRightTabClick" Tag="Properties" Content="Thuộc tính" />
+                    <Button Name="RightSearchTabBtn" Classes="ghost-btn" Height="26" Padding="0" FontSize="11.5"
+                            Click="OnRightTabClick" Tag="Search" Content="Tìm kiếm" />
+                  </UniformGrid>
+                </Border>
+              </Grid>
+
+              <ScrollViewer Grid.Row="1" Margin="12,0,12,12">
+                <StackPanel Spacing="12">
+
+                  <!-- 1. PROPERTIES TAB (Strictly Contextual!) -->
+                  <StackPanel Spacing="12" IsVisible="{Binding RightDockTab, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static models:RightDockTab.Properties}}">
+                    <!-- Active Tool Eyebrow -->
+                    <Grid ColumnDefinitions="*,Auto">
+                      <TextBlock Text="INSPECTOR" FontSize="10.5" FontWeight="SemiBold" LetterSpacing="1.4"
+                                 Foreground="{DynamicResource TextMutedBrush}" />
+                      <TextBlock Grid.Column="1" Text="{Binding ActiveToolDisplayName}" FontSize="11"
+                                 FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" />
+                    </Grid>
+
+                    <!-- (A) Pure Reading Overview Card -->
+                    <StackPanel Spacing="10" IsVisible="{Binding ShowReadOverview}">
+                      <Border Classes="glass-card" Padding="12">
+                        <StackPanel Spacing="8">
+                          <TextBlock Text="{Binding ActiveTab.Name}" FontSize="12.5" FontWeight="SemiBold"
+                                     TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TextPrimaryBrush}" />
+                          <UniformGrid Columns="2">
+                            <StackPanel Spacing="2">
+                              <TextBlock Text="SỐ TRANG" FontSize="9.5" Foreground="{DynamicResource TextMutedBrush}" />
+                              <TextBlock Text="{Binding ActiveTab.VisiblePageCount}" FontFamily="{StaticResource MinPdfMono}"
+                                         FontSize="15" FontWeight="Bold" />
+                            </StackPanel>
+                            <StackPanel Spacing="2">
+                              <TextBlock Text="DUNG LƯỢNG" FontSize="9.5" Foreground="{DynamicResource TextMutedBrush}" />
+                              <TextBlock Text="{Binding ActiveTab.SizeFormatted}" FontFamily="{StaticResource MinPdfMono}"
+                                         FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" />
+                            </StackPanel>
+                          </UniformGrid>
+                        </StackPanel>
+                      </Border>
+
+                      <!-- Smart Dark Paper Quick Chips -->
+                      <Border Classes="glass-card" Padding="12">
+                        <StackPanel Spacing="8">
+                          <TextBlock Text="CHẾ ĐỘ MÀU GIẤY (GPU FILTER)" FontSize="10" FontWeight="SemiBold"
+                                     LetterSpacing="1" Foreground="{DynamicResource TextSecondaryBrush}" />
+                          <UniformGrid Columns="2" Rows="2">
+                            <Button Classes="soft-btn" Margin="0,0,4,4" Padding="9,7" FontSize="11.5"
+                                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                                    Command="{Binding SetPaperThemeModeCommand}" CommandParameter="Original">
+                              <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                <controls:LucideIcon Kind="Sun" Size="13" />
+                                <TextBlock Text="Giấy sáng" VerticalAlignment="Center" />
+                              </StackPanel>
+                            </Button>
+                            <Button Classes="soft-btn" Margin="4,0,0,4" Padding="9,7" FontSize="11.5"
+                                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                                    Command="{Binding SetPaperThemeModeCommand}" CommandParameter="Obsidian">
+                              <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                <controls:LucideIcon Kind="Moon" Size="13" Foreground="{DynamicResource AccentBrush}" />
+                                <TextBlock Text="Obsidian" VerticalAlignment="Center" />
+                              </StackPanel>
+                            </Button>
+                            <Button Classes="soft-btn" Margin="0,4,4,0" Padding="9,7" FontSize="11.5"
+                                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                                    Command="{Binding SetPaperThemeModeCommand}" CommandParameter="Sepia">
+                              <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                <controls:LucideIcon Kind="BookOpen" Size="13" />
+                                <TextBlock Text="Sepia" VerticalAlignment="Center" />
+                              </StackPanel>
+                            </Button>
+                            <Button Classes="soft-btn" Margin="4,4,0,0" Padding="9,7" FontSize="11.5"
+                                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                                    Command="{Binding SetPaperThemeModeCommand}" CommandParameter="Slate">
+                              <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                <controls:LucideIcon Kind="Palette" Size="13" />
+                                <TextBlock Text="Slate" VerticalAlignment="Center" />
+                              </StackPanel>
+                            </Button>
+                          </UniformGrid>
+                        </StackPanel>
+                      </Border>
+
+                      <Button Classes="soft-btn" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                              Padding="12,9" FontSize="12" Command="{Binding StartPresentationCommand}">
+                        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                          <controls:LucideIcon Kind="Play" Size="13.5" Foreground="{DynamicResource AccentBrush}" />
+                          <TextBlock Text="Bắt đầu Trình chiếu (F5)" VerticalAlignment="Center" />
+                        </StackPanel>
+                      </Button>
+                      <Button Classes="soft-btn" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                              Padding="12,9" FontSize="12" Click="OnOpenToolsModalClick">
+                        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                          <controls:LucideIcon Kind="Sparkles" Size="13.5" Foreground="{DynamicResource AccentBrush}" />
+                          <TextBlock Text="Nén PDF, Gộp &amp; Metadata (Rust)" VerticalAlignment="Center" />
+                        </StackPanel>
+                      </Button>
+                    </StackPanel>
+
+                    <!-- (B) Stroke, Color Orbs, Opacity & Dashed (Annotate / Shape / Ink / Stamp) -->
+                    <Border Classes="glass-card" Padding="12" IsVisible="{Binding ShowStrokeInspector}">
+                      <StackPanel Spacing="12">
+                        <TextBlock Text="MÀU SẮC &amp; NÉT VẼ" FontSize="10" FontWeight="SemiBold"
+                                   LetterSpacing="1.1" Foreground="{DynamicResource TextSecondaryBrush}" />
+
+                        <!-- Jewel Color Swatch Orbs (Single Clean Optical Row — Concept 3!) -->
+                        <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Left">
+                          <Button Classes="color-orb" Background="#F59E0B" Click="OnColorOrbClick" Tag="#F59E0B" />
+                          <Button Classes="color-orb" Background="#60A5FA" Click="OnColorOrbClick" Tag="#60A5FA" />
+                          <Button Classes="color-orb" Background="#3B82F6" Click="OnColorOrbClick" Tag="#3B82F6" />
+                          <Button Classes="color-orb" Background="#10B981" Click="OnColorOrbClick" Tag="#10B981" />
+                          <Button Classes="color-orb" Background="#F43F5E" Click="OnColorOrbClick" Tag="#F43F5E" />
+                          <Button Classes="color-orb" Background="#A855F7" Click="OnColorOrbClick" Tag="#A855F7" />
+                          <Button Classes="color-orb" Background="#111827" Click="OnColorOrbClick" Tag="#111827" />
+                        </StackPanel>
+
+                        <!-- Optical Sliders -->
+                        <StackPanel Spacing="2">
+                          <Grid ColumnDefinitions="*,Auto">
+                            <TextBlock Text="Độ dày nét" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" />
+                            <TextBlock Grid.Column="1" FontFamily="{StaticResource MinPdfMono}" FontSize="11"
+                                       Text="{Binding StrokeWidth, StringFormat='{}{0:0.0} pt'}" />
+                          </Grid>
+                          <Slider Classes="optical-slider" Minimum="1" Maximum="14" Value="{Binding StrokeWidth}"
+                                  PropertyChanged="OnInspectorStyleSliderChanged" />
+                        </StackPanel>
+
+                        <StackPanel Spacing="2">
+                          <Grid ColumnDefinitions="*,Auto">
+                            <TextBlock Text="Độ mờ (Opacity)" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" />
+                            <TextBlock Grid.Column="1" FontFamily="{StaticResource MinPdfMono}" FontSize="11"
+                                       Text="{Binding ToolOpacity, StringFormat='{}{0:P0}'}" />
+                          </Grid>
+                          <Slider Classes="optical-slider" Minimum="0.15" Maximum="1.0" Value="{Binding ToolOpacity}"
+                                  PropertyChanged="OnInspectorStyleSliderChanged" />
+                        </StackPanel>
+
+                        <Grid ColumnDefinitions="*,Auto">
+                          <TextBlock Text="Nét đứt (Dashed)" FontSize="11.5" VerticalAlignment="Center"
+                                     Foreground="{DynamicResource TextSecondaryBrush}" />
+                          <ToggleSwitch Grid.Column="1" IsChecked="{Binding ToolDashed}" OnContent="" OffContent=""
+                                        IsCheckedChanged="OnInspectorDashedChanged" />
+                        </Grid>
+
+                        <Button Classes="soft-btn" HorizontalAlignment="Stretch" FontSize="11.5"
+                                Click="OnDeleteSelectedClick">
+                          <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                            <controls:LucideIcon Kind="Trash" Size="13" />
+                            <TextBlock Text="Xóa đối tượng đang chọn (Del)" VerticalAlignment="Center" />
+                          </StackPanel>
+                        </Button>
+                      </StackPanel>
+                    </Border>
+
+                    <!-- (C) Typography & Unicode Text Studio (AddText / Selected Text) -->
+                    <Border Classes="glass-card" Padding="12" IsVisible="{Binding ShowTypographyInspector}">
+                      <StackPanel Spacing="11">
+                        <TextBlock Text="KIỂU CHỮ UNICODE" FontSize="10" FontWeight="SemiBold"
+                                   LetterSpacing="1.1" Foreground="{DynamicResource TextSecondaryBrush}" />
+
+                        <ComboBox Name="FontFamilyCombo" HorizontalAlignment="Stretch"
+                                  SelectedItem="{Binding TextFontFamily}" SelectionChanged="OnFontStyleChanged">
+                          <x:String>Be Vietnam Pro</x:String>
+                          <x:String>Noto Serif</x:String>
+                          <x:String>JetBrains Mono</x:String>
+                          <x:String>Segoe UI</x:String>
+                          <x:String>Times New Roman</x:String>
+                          <x:String>Arial</x:String>
+                        </ComboBox>
+
+                        <StackPanel Spacing="2">
+                          <Grid ColumnDefinitions="*,Auto">
+                            <TextBlock Text="Cỡ chữ" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" />
+                            <TextBlock Grid.Column="1" FontFamily="{StaticResource MinPdfMono}" FontSize="11"
+                                       Text="{Binding TextFontSize, StringFormat='{}{0:0} pt'}" />
+                          </Grid>
+                          <Slider Classes="optical-slider" Minimum="8" Maximum="48" Value="{Binding TextFontSize}"
+                                  PropertyChanged="OnInspectorStyleSliderChanged" />
+                        </StackPanel>
+
+                        <Border Classes="glass-segmented">
+                          <UniformGrid Columns="3">
+                            <ToggleButton Classes="seg-toggle" IsChecked="{Binding TextBold}" Click="OnTextToggleStyleClick" Content="B" FontWeight="Bold" HorizontalAlignment="Stretch" />
+                            <ToggleButton Classes="seg-toggle" IsChecked="{Binding TextItalic}" Click="OnTextToggleStyleClick" Content="I" FontStyle="Italic" HorizontalAlignment="Stretch" />
+                            <ToggleButton Classes="seg-toggle" IsChecked="{Binding TextUnderline}" Click="OnTextToggleStyleClick" Content="U" HorizontalAlignment="Stretch" />
+                          </UniformGrid>
+                        </Border>
+
+                        <!-- Text Color Orbs (Single Clean Row) -->
+                        <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Left">
+                          <Button Classes="color-orb" Background="#111827" Click="OnTextColorOrbClick" Tag="#111827" />
+                          <Button Classes="color-orb" Background="#1D4ED8" Click="OnTextColorOrbClick" Tag="#1D4ED8" />
+                          <Button Classes="color-orb" Background="#0F766E" Click="OnTextColorOrbClick" Tag="#0F766E" />
+                          <Button Classes="color-orb" Background="#DC2626" Click="OnTextColorOrbClick" Tag="#DC2626" />
+                          <Button Classes="color-orb" Background="#D97706" Click="OnTextColorOrbClick" Tag="#D97706" />
+                          <Button Classes="color-orb" Background="#FFFFFF" Click="OnTextColorOrbClick" Tag="#FFFFFF" />
+                        </StackPanel>
+
+                        <!-- Inline Selected Text Editor -->
+                        <StackPanel Spacing="4">
+                          <TextBlock Text="Nội dung hộp chữ đang chọn" FontSize="10.5" Foreground="{DynamicResource TextMutedBrush}" />
+                          <TextBox Name="SelectedTextContentBox" Classes="glass-input" AcceptsReturn="True"
+                                   TextWrapping="Wrap" MinHeight="64"
+                                   Watermark="Nhấp lên trang để tạo hộp chữ hoặc chọn hộp chữ..."
+                                   TextChanged="OnSelectedTextContentChanged" />
+                        </StackPanel>
+
+                        <Button Classes="soft-btn" HorizontalAlignment="Stretch" FontSize="11.5"
+                                Click="OnDeleteSelectedClick">
+                          <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                            <controls:LucideIcon Kind="Trash" Size="13" />
+                            <TextBlock Text="Xóa hộp chữ đang chọn (Del)" VerticalAlignment="Center" />
+                          </StackPanel>
+                        </Button>
+                      </StackPanel>
+                    </Border>
+                  </StackPanel>
+
+                  <!-- 2. SEARCH TAB (Ctrl+F Native PDFium Search) -->
+                  <StackPanel Spacing="10" IsVisible="{Binding RightDockTab, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static models:RightDockTab.Search}}">
+                    <TextBox Name="SearchInputBox" Classes="glass-input" Text="{Binding SearchQuery}"
+                             Watermark="Tìm kiếm trong PDF (Enter)..." KeyDown="OnSearchBoxKeyDown" />
+                    <Grid ColumnDefinitions="*,Auto">
+                      <CheckBox IsChecked="{Binding SearchCaseSensitive}" Content="Phân biệt hoa/thường" FontSize="11" />
+                      <Button Grid.Column="1" Classes="cta-btn" Padding="12,5" FontSize="11.5"
+                              Command="{Binding RunSearchCommand}" Content="Tìm" />
+                    </Grid>
+                    <TextBlock FontSize="11" FontFamily="{StaticResource MinPdfMono}"
+                               Foreground="{DynamicResource TextSecondaryBrush}">
+                      <Run Text="{Binding ActiveTab.SearchMatches.Count}" />
+                      <Run Text=" kết quả (F3 để chuyển tiếp)" />
+                    </TextBlock>
+                    <ItemsControl ItemsSource="{Binding ActiveTab.SearchMatches}">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="models:PdfSearchMatch">
+                          <Button Classes="ghost-btn" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                                  Padding="9,7" Margin="0,0,0,4" Click="OnSearchResultClick" Tag="{Binding PageNumber}">
+                            <StackPanel Spacing="2">
+                              <TextBlock FontFamily="{StaticResource MinPdfMono}" FontSize="10"
+                                         Foreground="{DynamicResource AccentBrush}">
+                                <Run Text="Trang " /><Run Text="{Binding PageNumber}" />
+                              </TextBlock>
+                              <TextBlock Text="{Binding Snippet}" FontSize="11.5" TextWrapping="Wrap" MaxLines="2" />
+                            </StackPanel>
+                          </Button>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </StackPanel>
+                </StackPanel>
+              </ScrollViewer>
+            </Grid>
+          </Border>
+
+          <!-- Collapsed Right Dock Minimal Edge Toggle -->
+          <Border Classes="glass-dock" Width="36" Height="36" CornerRadius="12"
+                  HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,12,14,0"
+                  IsVisible="{Binding !RightDockOpen}">
+            <Button Classes="ghost-btn" Padding="0" Click="OnToggleRightDockClick"
+                    ToolTip.Tip="Mở Thanh Thuộc tính (Ctrl+I)">
+              <controls:LucideIcon Kind="PanelRight" Size="15" />
+            </Button>
+          </Border>
+
+          <!-- DETACHED FLOATING BOTTOM SMOKED-GLASS ZOOM HUD (Concept 3 Signature!) -->
+          <Border Classes="glass-capsule" HorizontalAlignment="Center" VerticalAlignment="Bottom"
+                  Margin="0,0,0,18" Padding="8,4">
+            <StackPanel Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+              <Button Classes="ghost-btn pill" Width="28" Height="26" Padding="0"
+                      Command="{Binding PrevPageCommand}" ToolTip.Tip="Trang trước ([)">
+                <controls:LucideIcon Kind="ChevronLeft" Size="13.5" />
+              </Button>
+              <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" Margin="4,0">
+                <TextBlock Text="{Binding ActiveTab.CurrentPage}" FontFamily="{StaticResource MinPdfMono}"
+                           FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" />
+                <TextBlock Text="/" FontFamily="{StaticResource MinPdfMono}" FontSize="11.5"
+                           Foreground="{DynamicResource TextMutedBrush}" />
+                <TextBlock Text="{Binding ActiveTab.VisiblePageCount}" FontFamily="{StaticResource MinPdfMono}"
+                           FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" />
+              </StackPanel>
+              <Button Classes="ghost-btn pill" Width="28" Height="26" Padding="0"
+                      Command="{Binding NextPageCommand}" ToolTip.Tip="Trang sau (])">
+                <controls:LucideIcon Kind="ChevronRight" Size="13.5" />
+              </Button>
+
+              <Border Width="1" Height="15" Background="{DynamicResource HairlineBrush}" Margin="5,0" />
+
+              <Button Classes="ghost-btn pill" Width="26" Height="26" Padding="0"
+                      Command="{Binding ZoomOutCommand}" ToolTip.Tip="Thu nhỏ (Ctrl+-)">
+                <controls:LucideIcon Kind="Minus" Size="13" />
+              </Button>
+              <Button Classes="ghost-btn pill" Height="26" Padding="8,0"
+                      Command="{Binding ZoomResetCommand}" ToolTip.Tip="100% (Ctrl+0)">
+                <TextBlock Text="{Binding ActiveTab.ZoomLabel}" FontFamily="{StaticResource MinPdfMono}" FontSize="11.5" />
+              </Button>
+              <Button Classes="ghost-btn pill" Width="26" Height="26" Padding="0"
+                      Command="{Binding ZoomInCommand}" ToolTip.Tip="Phóng to (Ctrl++)">
+                <controls:LucideIcon Kind="Plus" Size="13" />
+              </Button>
+              <Button Classes="ghost-btn pill" Height="26" Padding="8,0" FontSize="11"
+                      Command="{Binding FitWidthCommand}" ToolTip.Tip="Vừa chiều ngang (Ctrl+Shift+1)" Content="Fit" />
+
+              <Border Width="1" Height="15" Background="{DynamicResource HairlineBrush}" Margin="5,0" />
+
+              <Button Classes="ghost-btn pill" Width="26" Height="26" Padding="0"
+                      Command="{Binding RotateViewLeftCommand}" ToolTip.Tip="Xoay trái (Ctrl+Shift+L)">
+                <controls:LucideIcon Kind="RotateCcw" Size="13" />
+              </Button>
+              <Button Classes="ghost-btn pill" Width="26" Height="26" Padding="0"
+                      Command="{Binding RotateViewRightCommand}" ToolTip.Tip="Xoay phải (Ctrl+Shift+R)">
+                <controls:LucideIcon Kind="RotateCw" Size="13" />
+              </Button>
+
+              <Border Width="1" Height="15" Background="{DynamicResource HairlineBrush}" Margin="5,0" />
+
+              <Button Classes="ghost-btn pill" Height="26" Padding="10,0" FontSize="11.5"
+                      Command="{Binding ToggleSmartDarkPaperCommand}" ToolTip.Tip="Bật/Tắt giấy tối Obsidian (Ctrl+Shift+D)">
+                <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                  <controls:LucideIcon Kind="Moon" Size="12.5" Foreground="{DynamicResource AccentBrush}" />
+                  <TextBlock Text="{Binding PaperThemeLabel}" VerticalAlignment="Center" />
+                </StackPanel>
+              </Button>
+            </StackPanel>
+          </Border>
+        </Grid>
+
+        <!-- ==================== OVERLAY 1: COMMAND PALETTE (Ctrl+K) ==================== -->
+        <Grid IsVisible="{Binding CommandPaletteOpen}" Background="{DynamicResource ScrimBrush}"
+              PointerPressed="OnDismissModalsPressed">
+          <Border Classes="glass-modal" Width="540" VerticalAlignment="Top" Margin="0,72,0,0"
+                  Padding="14" PointerPressed="OnSwallowModalClick">
+            <StackPanel Spacing="10">
+              <TextBox Name="CommandPaletteInput" Classes="glass-input" Text="{Binding CommandQuery}"
+                       Watermark="Gõ :số_trang (VD :2) để nhảy trang, hoặc chọn lệnh nhanh bên dưới..."
+                       KeyDown="OnCommandPaletteKeyDown" />
+              <StackPanel Spacing="4">
+                <Button Classes="ghost-btn" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="OnCmdOpenPdf">Mở tệp PDF  (Ctrl+O)</Button>
+                <Button Classes="ghost-btn" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="OnCmdSample">Tạo tài liệu mẫu 3 trang</Button>
+                <Button Classes="ghost-btn" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="OnCmdSave">Lưu tài liệu hiện tại  (Ctrl+S)</Button>
+                <Button Classes="ghost-btn" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="OnCmdDarkPaper">Bật/Tắt giấy tối Smart Obsidian  (Ctrl+Shift+D)</Button>
+                <Button Classes="ghost-btn" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="OnCmdPresent">Trình chiếu toàn màn hình  (F5)</Button>
+                <Button Classes="ghost-btn" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="OnCmdTools">Nén PDF, Gộp nhiều PDF &amp; Metadata  (Alt+C)</Button>
+                <Button Classes="ghost-btn" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="OnCmdShortcuts">Bảng Tra Cứu Phím Tắt  (Ctrl+/ hoặc ?)</Button>
+              </StackPanel>
+            </StackPanel>
+          </Border>
+        </Grid>
+
+        <!-- ==================== OVERLAY 2: KEYBOARD SHORTCUTS (? / Ctrl+/) ==================== -->
+        <Grid IsVisible="{Binding ShortcutsModalOpen}" Background="{DynamicResource ScrimBrush}"
+              PointerPressed="OnDismissModalsPressed">
+          <Border Classes="glass-modal" Width="760" MaxHeight="680" VerticalAlignment="Center"
+                  Padding="22" PointerPressed="OnSwallowModalClick">
+            <Grid RowDefinitions="Auto,Auto,*">
+              <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,12">
+                <StackPanel Spacing="2">
+                  <TextBlock Text="Bảng Phím Tắt MinPDF Studio Native" FontSize="15" FontWeight="SemiBold" />
+                  <TextBlock Text="Nhấn Ctrl+/ hoặc ? bất cứ lúc nào — phím đơn tự tạm dừng khi gõ chữ"
+                             FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" />
+                </StackPanel>
+                <Button Grid.Column="1" Classes="ghost-btn" Width="28" Height="28" Padding="0" Click="OnCloseOverlaysClick">
+                  <controls:LucideIcon Kind="Close" Size="13" />
+                </Button>
+              </Grid>
+
+              <TextBox Name="ShortcutsSearchBox" Grid.Row="1" Classes="glass-input" Margin="0,0,0,12"
+                       Text="{Binding ShortcutFilter}" Watermark="Lọc nhanh phím tắt (VD: highlight, xoay, Ctrl+S)..." />
+
+              <ScrollViewer Grid.Row="2">
+                <ItemsControl ItemsSource="{Binding FilteredShortcuts}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:ShortcutRowItem">
+                      <Border BorderBrush="{DynamicResource HairlineBrush}" BorderThickness="0,0,0,1" Padding="4,8">
+                        <Grid ColumnDefinitions="180,*,Auto">
+                          <TextBlock Text="{Binding Category}" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" />
+                          <TextBlock Grid.Column="1" Text="{Binding ActionLabel}" FontSize="12" VerticalAlignment="Center" />
+                          <Border Grid.Column="2" Classes="keycap">
+                            <TextBlock Text="{Binding KeysBadge}" FontFamily="{StaticResource MinPdfMono}" FontSize="11" />
+                          </Border>
+                        </Grid>
+                      </Border>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </ScrollViewer>
+            </Grid>
+          </Border>
+        </Grid>
+
+        <!-- ==================== OVERLAY 3: RUST STUDIO TOOLS (Compress / Metadata / Merge) ==================== -->
+        <Grid IsVisible="{Binding ToolsModalOpen}" Background="{DynamicResource ScrimBrush}"
+              PointerPressed="OnDismissModalsPressed">
+          <Border Classes="glass-modal" Width="560" VerticalAlignment="Center"
+                  Padding="22" PointerPressed="OnSwallowModalClick">
+            <StackPanel Spacing="16">
+              <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Spacing="2">
+                  <TextBlock Text="Công Cụ Xử Lý PDF Native (Rust minpdf_core.dll)" FontSize="14.5" FontWeight="SemiBold" />
+                  <TextBlock Text="Nén đa luồng Rayon, gộp PDF bằng lopdf &amp; quản lý Metadata Unicode"
+                             FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" />
+                </StackPanel>
+                <Button Grid.Column="1" Classes="ghost-btn" Width="28" Height="28" Padding="0" Click="OnCloseOverlaysClick">
+                  <controls:LucideIcon Kind="Close" Size="13" />
+                </Button>
+              </Grid>
+
+              <!-- Compress Section -->
+              <Border Classes="glass-card" Padding="14" IsVisible="{Binding HasActiveDocument}">
+                <StackPanel Spacing="10">
+                  <TextBlock Text="NÉN GIẢM DUNG LƯỢNG PDF (RUST RAYON)" FontSize="10.5" FontWeight="SemiBold"
+                             LetterSpacing="1" Foreground="{DynamicResource AccentBrush}" />
+                  <UniformGrid Columns="3">
+                    <Button Classes="soft-btn" Margin="0,0,6,0" Command="{Binding CompressActiveCommand}" CommandParameter="extreme" Content="Nén cực đại" />
+                    <Button Classes="soft-btn" Margin="3,0,3,0" Command="{Binding CompressActiveCommand}" CommandParameter="balanced" Content="Cân bằng" />
+                    <Button Classes="soft-btn" Margin="6,0,0,0" Command="{Binding CompressActiveCommand}" CommandParameter="lossless" Content="Không suy hao" />
+                  </UniformGrid>
+                </StackPanel>
+              </Border>
+
+              <!-- Merge Multiple PDFs -->
+              <Border Classes="glass-card" Padding="14">
+                <Grid ColumnDefinitions="*,Auto">
+                  <StackPanel Spacing="2">
+                    <TextBlock Text="Gộp nhiều tệp PDF thành 1 tài liệu" FontSize="12.5" FontWeight="SemiBold" />
+                    <TextBlock Text="Bảo toàn nguyên vẹn font, vector &amp; tự tạo mục lục từng phần"
+                               FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" />
+                  </StackPanel>
+                  <Button Grid.Column="1" Classes="cta-btn" Click="OnMergeExternalClick" Content="Chọn PDF để gộp..." />
+                </Grid>
+              </Border>
+
+              <!-- Unicode Metadata Editor -->
+              <Border Classes="glass-card" Padding="14" IsVisible="{Binding HasActiveDocument}">
+                <StackPanel Spacing="8">
+                  <TextBlock Text="METADATA TÀI LIỆU (UNICODE UTF-16BE)" FontSize="10.5" FontWeight="SemiBold"
+                             LetterSpacing="1" Foreground="{DynamicResource TextSecondaryBrush}" />
+                  <TextBox Classes="glass-input" Text="{Binding EditingMetadata.Title}" Watermark="Tiêu đề tài liệu (Title)" />
+                  <TextBox Classes="glass-input" Text="{Binding EditingMetadata.Author}" Watermark="Tác giả (Author)" />
+                  <TextBox Classes="glass-input" Text="{Binding EditingMetadata.Subject}" Watermark="Chủ đề (Subject)" />
+                  <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" Margin="0,4,0,0">
+                    <Button Classes="soft-btn" Command="{Binding ScrubMetadataCommand}" Content="Xóa sạch Metadata ẩn" />
+                    <Button Classes="cta-btn" Command="{Binding SaveMetadataCommand}" Content="Cập nhật Metadata" />
+                  </StackPanel>
+                </StackPanel>
+              </Border>
+            </StackPanel>
+          </Border>
+        </Grid>
+
+        <!-- Floating Smoked-Glass Toast Notification -->
+        <Border Classes="glass-capsule" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                Margin="0,0,22,22" Padding="14,8" IsVisible="{Binding ToastVisible}" IsHitTestVisible="False">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Ellipse Width="7" Height="7" Fill="{DynamicResource AccentBrush}" VerticalAlignment="Center" />
+            <TextBlock Text="{Binding ToastMessage}" FontSize="12" FontWeight="Medium" />
+          </StackPanel>
+        </Border>
+      </Grid>
+    </Grid>
+  </Grid>
+</Window>

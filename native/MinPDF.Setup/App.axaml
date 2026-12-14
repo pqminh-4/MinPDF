@@ -1,0 +1,95 @@
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="MinPDF.Setup.App"
+             RequestedThemeVariant="Dark">
+  <Application.Resources>
+    <ResourceDictionary>
+      <FontFamily x:Key="MinPdfSans">Inter, Segoe UI</FontFamily>
+      <FontFamily x:Key="MinPdfMono">Consolas, Cascadia Mono, Courier New</FontFamily>
+
+      <ResourceDictionary.ThemeDictionaries>
+        <!-- Concept 3 Default: macOS 26 Smoked Liquid Glass (Dark) -->
+        <ResourceDictionary x:Key="Dark">
+          <SolidColorBrush x:Key="GlassCardBrush" Color="#B81B2231" />
+          <SolidColorBrush x:Key="GlassCapsuleBrush" Color="#CC20283A" />
+          <SolidColorBrush x:Key="GlassRecessedBrush" Color="#960D111A" />
+          <SolidColorBrush x:Key="GlassHoverBrush" Color="#1AFFFFFF" />
+          <SolidColorBrush x:Key="GlassActiveBrush" Color="#343B82F6" />
+          <SolidColorBrush x:Key="GlassActiveBorderBrush" Color="#9660A5FA" />
+          <SolidColorBrush x:Key="AccentBrush" Color="#60A5FA" />
+          <SolidColorBrush x:Key="AccentSolidBrush" Color="#3B82F6" />
+          <SolidColorBrush x:Key="AccentSolidHoverBrush" Color="#2563EB" />
+          <SolidColorBrush x:Key="AccentForegroundBrush" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="SuccessBrush" Color="#34D399" />
+          <SolidColorBrush x:Key="DangerSolidBrush" Color="#E11D48" />
+          <SolidColorBrush x:Key="DangerHoverBrush" Color="#BE123C" />
+          <SolidColorBrush x:Key="WarningBrush" Color="#FBBF24" />
+          <SolidColorBrush x:Key="TextPrimaryBrush" Color="#F3F6FA" />
+          <SolidColorBrush x:Key="TextSecondaryBrush" Color="#9BA6B8" />
+          <SolidColorBrush x:Key="TextMutedBrush" Color="#6B778C" />
+          <SolidColorBrush x:Key="HairlineBrush" Color="#1EFFFFFF" />
+          <LinearGradientBrush x:Key="SpecularRimBrush" StartPoint="0%,0%" EndPoint="100%,100%">
+            <GradientStop Color="#58FFFFFF" Offset="0.0" />
+            <GradientStop Color="#26BFD7FF" Offset="0.30" />
+            <GradientStop Color="#14FFFFFF" Offset="0.70" />
+            <GradientStop Color="#24FFFFFF" Offset="1.0" />
+          </LinearGradientBrush>
+          <LinearGradientBrush x:Key="StageAuroraBrush" StartPoint="0%,0%" EndPoint="100%,100%">
+            <GradientStop Color="#F6141A28" Offset="0.0" />
+            <GradientStop Color="#F8192030" Offset="0.48" />
+            <GradientStop Color="#F6111622" Offset="1.0" />
+          </LinearGradientBrush>
+          <LinearGradientBrush x:Key="ProgressFillBrush" StartPoint="0%,50%" EndPoint="100%,50%">
+            <GradientStop Color="#2563EB" Offset="0.0" />
+            <GradientStop Color="#60A5FA" Offset="0.65" />
+            <GradientStop Color="#93C5FD" Offset="1.0" />
+          </LinearGradientBrush>
+          <BoxShadows x:Key="CtaShadow">0 8 22 -4 #7A3B82F6, 0 1 2 0 #33FFFFFF</BoxShadows>
+        </ResourceDictionary>
+
+        <!-- Seamless Companion Light Mode: Cool Silver-Mist Spatial Glass -->
+        <ResourceDictionary x:Key="Light">
+          <SolidColorBrush x:Key="GlassCardBrush" Color="#DCFFFFFF" />
+          <SolidColorBrush x:Key="GlassCapsuleBrush" Color="#EBF8FAFE" />
+          <SolidColorBrush x:Key="GlassRecessedBrush" Color="#100F172A" />
+          <SolidColorBrush x:Key="GlassHoverBrush" Color="#100F172A" />
+          <SolidColorBrush x:Key="GlassActiveBrush" Color="#222563EB" />
+          <SolidColorBrush x:Key="GlassActiveBorderBrush" Color="#772563EB" />
+          <SolidColorBrush x:Key="AccentBrush" Color="#2563EB" />
+          <SolidColorBrush x:Key="AccentSolidBrush" Color="#2563EB" />
+          <SolidColorBrush x:Key="AccentSolidHoverBrush" Color="#1D4ED8" />
+          <SolidColorBrush x:Key="AccentForegroundBrush" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="SuccessBrush" Color="#059669" />
+          <SolidColorBrush x:Key="DangerSolidBrush" Color="#E11D48" />
+          <SolidColorBrush x:Key="DangerHoverBrush" Color="#BE123C" />
+          <SolidColorBrush x:Key="WarningBrush" Color="#D97706" />
+          <SolidColorBrush x:Key="TextPrimaryBrush" Color="#141923" />
+          <SolidColorBrush x:Key="TextSecondaryBrush" Color="#4B576A" />
+          <SolidColorBrush x:Key="TextMutedBrush" Color="#7B8699" />
+          <SolidColorBrush x:Key="HairlineBrush" Color="#1C0F172A" />
+          <LinearGradientBrush x:Key="SpecularRimBrush" StartPoint="0%,0%" EndPoint="100%,100%">
+            <GradientStop Color="#F0FFFFFF" Offset="0.0" />
+            <GradientStop Color="#66FFFFFF" Offset="0.35" />
+            <GradientStop Color="#280F172A" Offset="1.0" />
+          </LinearGradientBrush>
+          <LinearGradientBrush x:Key="StageAuroraBrush" StartPoint="0%,0%" EndPoint="100%,100%">
+            <GradientStop Color="#F8EAEFF7" Offset="0.0" />
+            <GradientStop Color="#F8E1E8F3" Offset="0.52" />
+            <GradientStop Color="#F8E6EDF6" Offset="1.0" />
+          </LinearGradientBrush>
+          <LinearGradientBrush x:Key="ProgressFillBrush" StartPoint="0%,50%" EndPoint="100%,50%">
+            <GradientStop Color="#1D4ED8" Offset="0.0" />
+            <GradientStop Color="#3B82F6" Offset="0.7" />
+            <GradientStop Color="#60A5FA" Offset="1.0" />
+          </LinearGradientBrush>
+          <BoxShadows x:Key="CtaShadow">0 8 20 -4 #522563EB, 0 1 2 0 #26FFFFFF</BoxShadows>
+        </ResourceDictionary>
+      </ResourceDictionary.ThemeDictionaries>
+    </ResourceDictionary>
+  </Application.Resources>
+
+  <Application.Styles>
+    <FluentTheme />
+    <StyleInclude Source="avares://MinPDF.Setup/Themes/SetupGlassTheme.axaml" />
+  </Application.Styles>
+</Application>
