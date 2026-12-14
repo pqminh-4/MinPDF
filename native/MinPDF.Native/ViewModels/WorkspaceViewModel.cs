@@ -98,8 +98,28 @@ public partial class WorkspaceViewModel : ObservableObject
     [ObservableProperty] private bool _shortcutsModalOpen;
     [ObservableProperty] private string _shortcutFilter = string.Empty;
     [ObservableProperty] private bool _toolsModalOpen;
+    [ObservableProperty] private bool _settingsModalOpen;
+    [ObservableProperty] private SettingsTab _activeSettingsTab = SettingsTab.General;
     [ObservableProperty] private string _splitPagesInput = "1";
     [ObservableProperty] private PdfMetadataDto _editingMetadata = new();
+
+    // Persistent Preferences & GitHub Update Center State
+    [ObservableProperty] private double _defaultZoom = 0.92;
+    [ObservableProperty] private string _defaultAuthor = Environment.UserName;
+    [ObservableProperty] private bool _autoCheckUpdates; // Default FALSE (100% Offline!)
+    [ObservableProperty] private bool _isCheckingUpdates;
+    [ObservableProperty] private bool _isDownloadingUpdate;
+    [ObservableProperty] private bool _hasUpdateBadge;
+    [ObservableProperty] private bool _canDownloadUpdate;
+    [ObservableProperty] private string _updateStatusText = string.Empty;
+    [ObservableProperty] private string _updateLatestVersion = string.Empty;
+    [ObservableProperty] private string _updateReleaseNotes = string.Empty;
+    [ObservableProperty] private double _updateDownloadPercent;
+    [ObservableProperty] private string _updateDownloadDetail = string.Empty;
+    private string? _skippedUpdateVersion;
+    private DateTime? _lastUpdateCheckUtc;
+    private UpdateCheckResult? _latestUpdateResult;
+    private bool _loadingSettings;
 
     // Watermark & Header/Footer Editing
     [ObservableProperty] private bool _watermarkEnabled;
@@ -119,8 +139,11 @@ public partial class WorkspaceViewModel : ObservableObject
 
     public bool HasActiveDocument => ActiveTab != null;
     public bool ShowWelcomeHub => ActiveTab == null;
-    public bool HasOpenModal => CommandPaletteOpen || ShortcutsModalOpen || ToolsModalOpen || PasswordModalOpen || UnsavedConfirmOpen;
+    public bool HasOpenModal => CommandPaletteOpen || ShortcutsModalOpen || ToolsModalOpen || SettingsModalOpen || PasswordModalOpen || UnsavedConfirmOpen;
     public string LanguageBadge => IsVietnamese ? "VI" : "EN";
+    public string CurrentAppVersion { get; } = UpdateService.GetCurrentVersion();
+    public string SettingsDataPath => AppSettingsService.DataDirectory;
+    public string DefaultZoomLabel => $"{Math.Round(DefaultZoom * 100)}%";
     public string CoreVersionBadge { get; }
     public string LayoutModeLabel => ViewLayout switch
     {
@@ -194,6 +217,29 @@ public partial class WorkspaceViewModel : ObservableObject
     public string LUnsavedPromptTitle => L("UnsavedPromptTitle");
     public string LSaveAndClose => L("SaveAndClose");
     public string LDiscardChanges => L("DiscardChanges");
+    public string LSettingsTitle => L("SettingsTitle");
+    public string LSettingsSub => L("SettingsSub");
+    public string LSettingsTabGeneral => L("SettingsTabGeneral");
+    public string LSettingsTabSystem => L("SettingsTabSystem");
+    public string LSettingsTabUpdates => L("SettingsTabUpdates");
+    public string LSettingsThemeLabel => L("SettingsThemeLabel");
+    public string LSettingsLangLabel => L("SettingsLangLabel");
+    public string LSettingsDefaultPaper => L("SettingsDefaultPaper");
+    public string LSettingsDefaultLayout => L("SettingsDefaultLayout");
+    public string LSettingsDefaultZoom => L("SettingsDefaultZoom");
+    public string LSettingsDefaultAuthor => L("SettingsDefaultAuthor");
+    public string LSettingsClearRecent => L("SettingsClearRecent");
+    public string LSettingsResetDefaults => L("SettingsResetDefaults");
+    public string LSettingsOfflineTitle => L("SettingsOfflineTitle");
+    public string LSettingsAutoCheckLabel => L("SettingsAutoCheckLabel");
+    public string LSettingsAutoCheckHint => L("SettingsAutoCheckHint");
+    public string LSettingsDataDirLabel => L("SettingsDataDirLabel");
+    public string LSettingsOpenFolder => L("SettingsOpenFolder");
+    public string LUpdatesCheckNow => L("UpdatesCheckNow");
+    public string LUpdatesDownloadInstall => L("UpdatesDownloadInstall");
+    public string LUpdatesSkipVersion => L("UpdatesSkipVersion");
+    public string LUpdatesOpenGitHub => L("UpdatesOpenGitHub");
+    public string LUpdatesCurrentLabel => L("UpdatesCurrentLabel");
 
     private string L(string key) => NativeLocalizationService.Get(key, IsVietnamese);
 
@@ -268,15 +314,62 @@ public partial class WorkspaceViewModel : ObservableObject
     public event Action? OverlayRefreshRequested;
     public event Action? PresentationRequested;
     public event Action? PrintRequested;
+    public event Action<string>? UpdateInstallerReadyToLaunch;
 
     public WorkspaceViewModel()
     {
-        string ver = "2.1.0";
+        string ver = "2.1.1";
         try { ver = RustPdfBridge.GetCoreVersion(); } catch { }
         CoreVersionBadge = $"Native Skia • Rust Core v{ver}";
+        LoadPersistedSettings();
+        UpdateStatusText = L("UpdatesStatusIdle");
         LoadRecentFiles();
         RefreshShortcutList();
         RefreshCommandPaletteList();
+    }
+
+    private void LoadPersistedSettings()
+    {
+        _loadingSettings = true;
+        try
+        {
+            var s = AppSettingsService.Load();
+            IsDarkTheme = s.IsDarkTheme;
+            IsVietnamese = s.IsVietnamese;
+            PaperTheme = s.DefaultPaperTheme;
+            ViewLayout = s.DefaultViewLayout;
+            DefaultZoom = s.DefaultZoom;
+            DefaultAuthor = string.IsNullOrWhiteSpace(s.DefaultAuthor) ? Environment.UserName : s.DefaultAuthor;
+            SignSignerName = DefaultAuthor;
+            AutoCheckUpdates = s.AutoCheckUpdates;
+            _skippedUpdateVersion = s.SkippedUpdateVersion;
+            _lastUpdateCheckUtc = s.LastUpdateCheckUtc;
+            if (Application.Current != null)
+            {
+                Application.Current.RequestedThemeVariant = IsDarkTheme ? ThemeVariant.Dark : ThemeVariant.Light;
+            }
+        }
+        finally
+        {
+            _loadingSettings = false;
+        }
+    }
+
+    public void SavePersistedSettings()
+    {
+        if (_loadingSettings) return;
+        AppSettingsService.Save(new AppSettingsDto
+        {
+            IsDarkTheme = IsDarkTheme,
+            IsVietnamese = IsVietnamese,
+            DefaultPaperTheme = PaperTheme,
+            DefaultViewLayout = ViewLayout,
+            DefaultZoom = DefaultZoom,
+            DefaultAuthor = DefaultAuthor,
+            AutoCheckUpdates = AutoCheckUpdates,
+            SkippedUpdateVersion = _skippedUpdateVersion,
+            LastUpdateCheckUtc = _lastUpdateCheckUtc
+        });
     }
 
     partial void OnActiveTabChanged(DocumentTabViewModel? value)
@@ -318,14 +411,30 @@ public partial class WorkspaceViewModel : ObservableObject
     partial void OnViewLayoutChanged(ViewLayoutMode value)
     {
         OnPropertyChanged(nameof(LayoutModeLabel));
+        SavePersistedSettings();
         PagesRefreshRequested?.Invoke();
     }
 
     partial void OnPaperThemeChanged(PaperTheme value)
     {
         OnPropertyChanged(nameof(PaperThemeLabel));
+        SavePersistedSettings();
         PagesRefreshRequested?.Invoke();
     }
+
+    partial void OnDefaultZoomChanged(double value)
+    {
+        OnPropertyChanged(nameof(DefaultZoomLabel));
+        SavePersistedSettings();
+    }
+
+    partial void OnDefaultAuthorChanged(string value)
+    {
+        if (!string.IsNullOrWhiteSpace(value)) SignSignerName = value;
+        SavePersistedSettings();
+    }
+
+    partial void OnAutoCheckUpdatesChanged(bool value) => SavePersistedSettings();
 
     partial void OnIsVietnameseChanged(bool value)
     {
@@ -333,6 +442,8 @@ public partial class WorkspaceViewModel : ObservableObject
         OnPropertyChanged(nameof(ActiveToolDisplayName));
         OnPropertyChanged(nameof(PaperThemeLabel));
         OnPropertyChanged(nameof(LayoutModeLabel));
+        if (_latestUpdateResult == null) UpdateStatusText = L("UpdatesStatusIdle");
+        SavePersistedSettings();
         NotifyAllLocalizedProperties();
         RefreshShortcutList();
         RefreshCommandPaletteList();
@@ -359,7 +470,15 @@ public partial class WorkspaceViewModel : ObservableObject
             nameof(LInsertBlankPage), nameof(LAddBookmark), nameof(LHighlight), nameof(LUnderline), nameof(LStrike),
             nameof(LCopy), nameof(LRedact), nameof(LToolsModalTitle), nameof(LToolsModalSub), nameof(LShortcutsTitle),
             nameof(LPasswordTitle), nameof(LPasswordPrompt), nameof(LUnlockBtn), nameof(LCancelBtn),
-            nameof(LUnsavedPromptTitle), nameof(LSaveAndClose), nameof(LDiscardChanges)
+            nameof(LUnsavedPromptTitle), nameof(LSaveAndClose), nameof(LDiscardChanges),
+            nameof(LSettingsTitle), nameof(LSettingsSub), nameof(LSettingsTabGeneral), nameof(LSettingsTabSystem),
+            nameof(LSettingsTabUpdates), nameof(LSettingsThemeLabel), nameof(LSettingsLangLabel),
+            nameof(LSettingsDefaultPaper), nameof(LSettingsDefaultLayout), nameof(LSettingsDefaultZoom),
+            nameof(LSettingsDefaultAuthor), nameof(LSettingsClearRecent), nameof(LSettingsResetDefaults),
+            nameof(LSettingsOfflineTitle), nameof(LSettingsAutoCheckLabel), nameof(LSettingsAutoCheckHint),
+            nameof(LSettingsDataDirLabel), nameof(LSettingsOpenFolder), nameof(LUpdatesCheckNow),
+            nameof(LUpdatesDownloadInstall), nameof(LUpdatesSkipVersion), nameof(LUpdatesOpenGitHub),
+            nameof(LUpdatesCurrentLabel)
         })
         {
             OnPropertyChanged(prop);
@@ -400,6 +519,7 @@ public partial class WorkspaceViewModel : ObservableObject
         {
             Application.Current.RequestedThemeVariant = IsDarkTheme ? ThemeVariant.Dark : ThemeVariant.Light;
         }
+        SavePersistedSettings();
         ShowToast(IsDarkTheme
             ? (IsVietnamese ? "Giao diện: Smoked Liquid Glass (Tối)" : "Theme: Smoked Liquid Glass (Dark)")
             : (IsVietnamese ? "Giao diện: Silver Spatial Glass (Sáng)" : "Theme: Silver Spatial Glass (Light)"));
@@ -550,7 +670,10 @@ public partial class WorkspaceViewModel : ObservableObject
             return false;
         }
 
-        var tab = new DocumentTabViewModel(name, filePath, handle, password);
+        var tab = new DocumentTabViewModel(name, filePath, handle, password)
+        {
+            Zoom = DefaultZoom
+        };
         Tabs.Add(tab);
         ActiveTab = tab;
 
@@ -1397,6 +1520,165 @@ public partial class WorkspaceViewModel : ObservableObject
         catch { }
     }
 
+    [RelayCommand]
+    public void ClearRecentFiles()
+    {
+        RecentFiles.Clear();
+        SaveRecentFiles();
+        ShowToast(IsVietnamese ? "Đã xóa lịch sử tài liệu gần đây" : "Cleared recent documents history");
+    }
+
+    [RelayCommand]
+    public void ResetDefaultSettings()
+    {
+        _loadingSettings = true;
+        try
+        {
+            IsDarkTheme = true;
+            IsVietnamese = true;
+            PaperTheme = PaperTheme.Original;
+            ViewLayout = ViewLayoutMode.Continuous;
+            DefaultZoom = 0.92;
+            DefaultAuthor = Environment.UserName;
+            AutoCheckUpdates = false;
+            _skippedUpdateVersion = null;
+            if (Application.Current != null) Application.Current.RequestedThemeVariant = ThemeVariant.Dark;
+        }
+        finally { _loadingSettings = false; }
+        SavePersistedSettings();
+        NotifyAllLocalizedProperties();
+        ShowToast(IsVietnamese ? "Đã khôi phục cài đặt mặc định (100% Offline)" : "Restored default settings (100% Offline)");
+    }
+
+    [RelayCommand]
+    public void OpenSettingsFolder()
+    {
+        try
+        {
+            Directory.CreateDirectory(AppSettingsService.DataDirectory);
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = AppSettingsService.DataDirectory,
+                UseShellExecute = true
+            });
+        }
+        catch (Exception ex) { ShowToast(ex.Message); }
+    }
+
+    [RelayCommand]
+    public void OpenGitHubReleases()
+    {
+        string url = _latestUpdateResult?.ReleaseUrl ?? UpdateService.ReleasesPageUrl;
+        UpdateService.OpenUrlInBrowser(url);
+    }
+
+    public async Task RunStartupUpdateCheckIfEnabledAsync()
+    {
+        // Strictly honors 100% Offline default: makes ZERO network calls unless user opted in!
+        if (!AutoCheckUpdates) return;
+        await CheckForUpdatesCoreAsync(silent: true);
+    }
+
+    [RelayCommand]
+    public async Task CheckForUpdatesAsync() => await CheckForUpdatesCoreAsync(silent: false);
+
+    private async Task CheckForUpdatesCoreAsync(bool silent)
+    {
+        if (IsCheckingUpdates || IsDownloadingUpdate) return;
+        IsCheckingUpdates = true;
+        CanDownloadUpdate = false;
+        UpdateDownloadPercent = 0;
+        UpdateDownloadDetail = string.Empty;
+        UpdateStatusText = IsVietnamese ? "Đang kết nối GitHub Releases để kiểm tra bản mới..." : "Checking GitHub Releases for updates...";
+
+        try
+        {
+            var res = await UpdateService.CheckForUpdateAsync();
+            _latestUpdateResult = res;
+            _lastUpdateCheckUtc = DateTime.UtcNow;
+            SavePersistedSettings();
+
+            if (res.IsUpdateAvailable)
+            {
+                UpdateLatestVersion = $"v{res.LatestVersion}";
+                UpdateReleaseNotes = string.IsNullOrWhiteSpace(res.ReleaseNotes) ? res.ReleaseTitle : res.ReleaseNotes;
+                CanDownloadUpdate = !string.IsNullOrWhiteSpace(res.InstallerDownloadUrl) && !string.IsNullOrWhiteSpace(res.ChecksumsDownloadUrl);
+
+                bool skipped = silent && string.Equals(_skippedUpdateVersion, res.LatestVersion, StringComparison.OrdinalIgnoreCase);
+                HasUpdateBadge = !skipped;
+                UpdateStatusText = IsVietnamese
+                    ? $"Có bản cập nhật mới: v{res.LatestVersion} (hiện tại: v{res.CurrentVersion})"
+                    : $"Update available: v{res.LatestVersion} (current: v{res.CurrentVersion})";
+                if (!silent || !skipped)
+                {
+                    ShowToast(IsVietnamese
+                        ? $"MinPDF Studio v{res.LatestVersion} đã sẵn sàng — mở Cài đặt để cập nhật!"
+                        : $"MinPDF Studio v{res.LatestVersion} is available in Settings!");
+                }
+            }
+            else
+            {
+                HasUpdateBadge = false;
+                UpdateLatestVersion = $"v{res.LatestVersion}";
+                UpdateReleaseNotes = string.Empty;
+                UpdateStatusText = IsVietnamese
+                    ? $"Bạn đang dùng phiên bản mới nhất (v{res.CurrentVersion})."
+                    : $"You are up to date (v{res.CurrentVersion}).";
+                if (!silent) ShowToast(UpdateStatusText);
+            }
+        }
+        catch (Exception ex)
+        {
+            UpdateStatusText = IsVietnamese
+                ? $"Không thể kiểm tra cập nhật (kiểm tra mạng/tường lửa): {ex.Message}"
+                : $"Update check failed: {ex.Message}";
+            if (!silent) ShowToast(UpdateStatusText);
+        }
+        finally
+        {
+            IsCheckingUpdates = false;
+        }
+    }
+
+    [RelayCommand]
+    public void SkipUpdateVersion()
+    {
+        if (_latestUpdateResult == null) return;
+        _skippedUpdateVersion = _latestUpdateResult.LatestVersion;
+        HasUpdateBadge = false;
+        SavePersistedSettings();
+        ShowToast(IsVietnamese ? $"Đã bỏ qua nhắc cập nhật v{_skippedUpdateVersion}" : $"Skipped reminder for v{_skippedUpdateVersion}");
+    }
+
+    [RelayCommand]
+    public async Task DownloadAndInstallUpdateAsync()
+    {
+        if (_latestUpdateResult == null || IsDownloadingUpdate) return;
+        IsDownloadingUpdate = true;
+        UpdateDownloadPercent = 0;
+        UpdateStatusText = IsVietnamese ? "Đang tải bộ cài và xác thực SHA-256..." : "Downloading installer & verifying SHA-256...";
+        try
+        {
+            var prog = new Progress<UpdateDownloadProgress>(p =>
+            {
+                UpdateDownloadPercent = p.Percent;
+                UpdateDownloadDetail = $"{DocumentTabViewModel.FormatSize(p.BytesReceived)} / {DocumentTabViewModel.FormatSize(p.TotalBytes)} ({p.Percent:0.#}%)";
+            });
+            string verifiedPath = await UpdateService.DownloadAndVerifyInstallerAsync(_latestUpdateResult, prog);
+            UpdateStatusText = IsVietnamese ? "Xác thực SHA-256 thành công! Đang khởi chạy trình nâng cấp..." : "SHA-256 verified! Launching upgrade installer...";
+            UpdateInstallerReadyToLaunch?.Invoke(verifiedPath);
+        }
+        catch (Exception ex)
+        {
+            UpdateStatusText = IsVietnamese ? $"Lỗi tải/xác thực bản cập nhật: {ex.Message}" : $"Update download/verification failed: {ex.Message}";
+            ShowToast(UpdateStatusText);
+        }
+        finally
+        {
+            IsDownloadingUpdate = false;
+        }
+    }
+
     private void RefreshCommandPaletteList()
     {
         var vi = IsVietnamese;
@@ -1413,6 +1695,8 @@ public partial class WorkspaceViewModel : ObservableObject
             new("present", vi ? "Trình chiếu toàn màn hình" : "Start Fullscreen Presentation", "F5", "present slideshow trinh chieu"),
             new("security", vi ? "Mở Bảo mật: AES-256, Redaction & Chữ ký số" : "Open Security: AES-256, Redaction & Signatures", "Alt+P", "security encrypt redact sign bao mat ky so"),
             new("tools", vi ? "Nén PDF, Gộp/Tách, Xuất tệp, Watermark & Metadata" : "Compress, Merge/Split, Export, Watermark & Metadata", "Alt+C", "compress merge split export watermark metadata nen gop tach"),
+            new("settings", vi ? "Mở Cài Đặt MinPDF Studio" : "Open MinPDF Studio Settings", "Ctrl+,", "settings preferences cai dat cau hinh"),
+            new("updates", vi ? "Kiểm tra cập nhật (GitHub Releases)" : "Check for Updates (GitHub Releases)", "", "update upgrade version cap nhat phien ban"),
             new("shortcuts", vi ? "Bảng Tra Cứu Phím Tắt" : "Keyboard Shortcuts Reference", "Ctrl+/ or ?", "shortcuts phim tat help")
         };
 
@@ -1443,6 +1727,7 @@ public partial class WorkspaceViewModel : ObservableObject
             new(vi ? "Tệp tin & Tab" : "Files & Tabs", vi ? "Đóng tab hiện tại" : "Close Tab", "Ctrl+W"),
             new(vi ? "Tệp tin & Tab" : "Files & Tabs", vi ? "Chuyển nhanh tab 1–9" : "Jump to Tab 1–9", "Ctrl+1..9"),
             new(vi ? "Tệp tin & Tab" : "Files & Tabs", vi ? "Mở Bảng Lệnh Nhanh" : "Command Palette", "Ctrl+K"),
+            new(vi ? "Tệp tin & Tab" : "Files & Tabs", vi ? "Cài Đặt & Kiểm tra cập nhật" : "Settings & Check for Updates", "Ctrl+,"),
             new(vi ? "Tệp tin & Tab" : "Files & Tabs", vi ? "Mở Bảng Phím Tắt" : "Keyboard Shortcuts", "Ctrl+/ or ?"),
 
             new(vi ? "Xem & Điều hướng" : "View & Navigation", vi ? "Sao chép văn bản đang chọn" : "Copy Selected Text", "Ctrl+C"),

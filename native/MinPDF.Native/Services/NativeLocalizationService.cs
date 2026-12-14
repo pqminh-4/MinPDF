@@ -84,7 +84,32 @@ public static class NativeLocalizationService
         ["UnsavedTabPrompt"] = ("Tài liệu \"{0}\" có thay đổi chưa lưu. Bạn muốn lưu trước khi đóng?", "\"{0}\" has unsaved changes. Save before closing?"),
         ["UnsavedAppPrompt"] = ("Có {0} tài liệu chưa lưu thay đổi. Bạn có chắc muốn thoát mà không lưu?", "{0} document(s) have unsaved changes. Exit without saving?"),
         ["SaveAndClose"] = ("Lưu & Đóng", "Save & Close"),
-        ["DiscardChanges"] = ("Bỏ qua thay đổi", "Discard Changes")
+        ["DiscardChanges"] = ("Bỏ qua thay đổi", "Discard Changes"),
+
+        ["SettingsTitle"] = ("Cài Đặt & Cập Nhật MinPDF Studio", "MinPDF Studio Settings & Updates"),
+        ["SettingsSub"] = ("Cấu hình lưu cục bộ • Kiểm tra cập nhật xác thực SHA-256", "Locally persisted preferences • SHA-256 verified updates"),
+        ["SettingsTabGeneral"] = ("Chung & Giao diện", "General"),
+        ["SettingsTabSystem"] = ("Hệ thống & Offline", "System & Privacy"),
+        ["SettingsTabUpdates"] = ("Cập nhật & Phiên bản", "Updates & About"),
+        ["SettingsThemeLabel"] = ("Giao diện ứng dụng", "Application Theme"),
+        ["SettingsLangLabel"] = ("Ngôn ngữ hiển thị", "Display Language"),
+        ["SettingsDefaultPaper"] = ("Chế độ màu giấy mặc định", "Default Paper Theme"),
+        ["SettingsDefaultLayout"] = ("Bố cục trang mặc định", "Default Page Layout"),
+        ["SettingsDefaultZoom"] = ("Tỷ lệ thu phóng mặc định", "Default Zoom Level"),
+        ["SettingsDefaultAuthor"] = ("Tên tác giả chú thích & ký số", "Default Annotation / Signer Author"),
+        ["SettingsClearRecent"] = ("Xóa danh sách tệp mở gần đây", "Clear Recent Files History"),
+        ["SettingsResetDefaults"] = ("Khôi phục mặc định", "Reset Defaults"),
+        ["SettingsOfflineTitle"] = ("CAM KẾT 100% OFFLINE & QUYỀN RIÊNG TƯ", "100% OFFLINE & PRIVACY CONTROLS"),
+        ["SettingsAutoCheckLabel"] = ("Tự động kiểm tra bản cập nhật khi mở ứng dụng", "Automatically check for updates on startup"),
+        ["SettingsAutoCheckHint"] = ("Mặc định TẮT để đảm bảo ứng dụng không tạo bất kỳ kết nối mạng nào khi chưa có thao tác từ bạn.", "Disabled by default to guarantee zero background network connections until you opt in."),
+        ["SettingsDataDirLabel"] = ("Thư mục lưu cấu hình cục bộ", "Local Settings Directory"),
+        ["SettingsOpenFolder"] = ("Mở thư mục", "Open Folder"),
+        ["UpdatesCheckNow"] = ("Kiểm tra cập nhật ngay", "Check for Updates Now"),
+        ["UpdatesDownloadInstall"] = ("Tải & Cập nhật (SHA-256)", "Download & Update (SHA-256)"),
+        ["UpdatesSkipVersion"] = ("Bỏ qua bản này", "Skip Version"),
+        ["UpdatesOpenGitHub"] = ("Mở GitHub Releases", "Open GitHub Releases"),
+        ["UpdatesCurrentLabel"] = ("PHIÊN BẢN HIỆN TẠI", "CURRENT VERSION"),
+        ["UpdatesStatusIdle"] = ("Nhấn 'Kiểm tra cập nhật ngay' để kiểm tra bản phát hành mới nhất từ GitHub Releases.", "Click 'Check for Updates Now' to check GitHub Releases for newer versions.")
     };
 
     public static string Get(string key, bool isVietnamese) =>

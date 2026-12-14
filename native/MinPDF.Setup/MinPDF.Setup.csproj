@@ -12,10 +12,10 @@
     <AssemblyName>MinPDF.Setup</AssemblyName>
     <RootNamespace>MinPDF.Setup</RootNamespace>
     <DefineConstants>$(DefineConstants);MINPDF_SETUP_INTERNAL</DefineConstants>
-    <Version>2.1.0</Version>
+    <Version>2.1.1</Version>
     <Product>MinPDF Studio Setup</Product>
     <Company>MinPDF Studio</Company>
-    <Description>MinPDF Studio 2.1.0 Native Smoked Liquid Glass Installer &amp; Uninstaller</Description>
+    <Description>MinPDF Studio 2.1.1 Native Smoked Liquid Glass Installer &amp; Uninstaller</Description>
   </PropertyGroup>
 
   <!-- Exact same Avalonia & CommunityToolkit versions as MinPDF.Native for 100% Shared Runtime deduplication -->

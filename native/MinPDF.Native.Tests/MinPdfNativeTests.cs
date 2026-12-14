@@ -50,7 +50,7 @@ public class MinPdfNativeTests
     [Fact]
     public void RustCoreFfi_MergesCompressesUpdatesMetadata_AndStampsVectorOverlays()
     {
-        Assert.Equal("2.1.0", RustPdfBridge.GetCoreVersion());
+        Assert.Equal("2.1.1", RustPdfBridge.GetCoreVersion());
 
         byte[] sample = SkiaPdfOverlayService.GenerateInteractiveSamplePdf();
 
@@ -622,5 +622,64 @@ public class MinPdfNativeTests
         Assert.False(parsed.CreateStartMenuShortcut);
         Assert.True(parsed.RegisterAppsAndFeatures ?? true);
         Assert.Equal(false, parsed.IsVietnamese);
+    }
+
+    [Fact]
+    public void AppSettingsAndUpdateService_PersistOfflineDefaults_CompareSemver_AndEnforceSha256()
+    {
+        // 1. Default settings MUST uphold 100% Offline (AutoCheckUpdates == false)
+        string tmpDir = Path.Combine(Path.GetTempPath(), $"minpdf_settings_test_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tmpDir);
+        try
+        {
+            string settingsFile = Path.Combine(tmpDir, "settings_native.json");
+            var def = AppSettingsService.Load(settingsFile);
+            Assert.False(def.AutoCheckUpdates);
+            Assert.True(def.IsDarkTheme);
+            Assert.True(def.IsVietnamese);
+
+            // Roundtrip custom settings
+            def.DefaultPaperTheme = PaperTheme.Obsidian;
+            def.DefaultViewLayout = ViewLayoutMode.Spread;
+            def.DefaultZoom = 1.25;
+            def.DefaultAuthor = "Nguyễn Minh";
+            def.AutoCheckUpdates = true;
+            def.SkippedUpdateVersion = "2.2.0";
+            AppSettingsService.Save(def, settingsFile);
+
+            var loaded = AppSettingsService.Load(settingsFile);
+            Assert.Equal(PaperTheme.Obsidian, loaded.DefaultPaperTheme);
+            Assert.Equal(ViewLayoutMode.Spread, loaded.DefaultViewLayout);
+            Assert.Equal(1.25, loaded.DefaultZoom);
+            Assert.Equal("Nguyễn Minh", loaded.DefaultAuthor);
+            Assert.True(loaded.AutoCheckUpdates);
+            Assert.Equal("2.2.0", loaded.SkippedUpdateVersion);
+
+            // 2. SemVer comparisons
+            Assert.Equal(-1, UpdateService.CompareSemver("2.1.0", "v2.1.1"));
+            Assert.Equal(-1, UpdateService.CompareSemver("2.1.0", "2.2.0"));
+            Assert.Equal(0, UpdateService.CompareSemver("v2.1.0", "2.1.0"));
+            Assert.Equal(1, UpdateService.CompareSemver("2.1.1", "2.1.0"));
+
+            // 3. Strict HTTPS GitHub download URL allowlist
+            Assert.True(UpdateService.IsAllowedGitHubDownloadUrl("https://github.com/pqminh-4/MinPDF/releases/download/v2.1.0/MinPDF-2.1.0-Setup.exe"));
+            Assert.True(UpdateService.IsAllowedGitHubDownloadUrl("https://objects.githubusercontent.com/github-production-release-asset/123"));
+            Assert.False(UpdateService.IsAllowedGitHubDownloadUrl("http://github.com/pqminh-4/MinPDF/releases/download/v2.1.0/MinPDF-2.1.0-Setup.exe"));
+            Assert.False(UpdateService.IsAllowedGitHubDownloadUrl("https://evil.example.com/MinPDF-2.1.0-Setup.exe"));
+
+            // 4. SHA256SUMS.txt parsing + cryptographic file verification (and tamper rejection!)
+            string dummyInstaller = Path.Combine(tmpDir, "MinPDF-2.1.1-Setup.exe");
+            File.WriteAllText(dummyInstaller, "verified-installer-payload-bytes");
+            string realHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(dummyInstaller))).ToLowerInvariant();
+            string sumsContent = $"\uFEFF{realHash}  MinPDF-2.1.1-Setup.exe\n";
+
+            Assert.Equal(realHash, UpdateService.ParseSha256Sums(sumsContent, "MinPDF-2.1.1-Setup.exe"));
+            Assert.True(UpdateService.VerifyFileSha256(dummyInstaller, realHash));
+            Assert.False(UpdateService.VerifyFileSha256(dummyInstaller, new string('0', 64)));
+        }
+        finally
+        {
+            if (Directory.Exists(tmpDir)) Directory.Delete(tmpDir, recursive: true);
+        }
     }
 }

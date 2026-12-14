@@ -1,10 +1,10 @@
 ﻿<#
 .SYNOPSIS
-    Builds the single-file MinPDF Native 2.1 Smoked Liquid Glass Installer (MinPDF-2.1.0-Setup.exe)
+    Builds the single-file MinPDF Native 2.1 Smoked Liquid Glass Installer (MinPDF-2.1.1-Setup.exe)
     using Shared .NET 10 Runtime deduplication + Rust Solid Zstd-19 SFX wrapper.
 #>
 param(
-    [string]$Version = "2.1.0",
+    [string]$Version = "2.1.1",
     [ValidateRange(1, 22)]
     [int]$ZstdLevel = 19,
     [string]$CertPfxPath = "",

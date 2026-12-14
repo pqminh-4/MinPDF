@@ -65,6 +65,44 @@ public enum RightDockTab
     Security
 }
 
+public enum SettingsTab
+{
+    General,
+    System,
+    Updates
+}
+
+public sealed class AppSettingsDto
+{
+    public bool IsDarkTheme { get; set; } = true;
+    public bool IsVietnamese { get; set; } = true;
+    public PaperTheme DefaultPaperTheme { get; set; } = PaperTheme.Original;
+    public ViewLayoutMode DefaultViewLayout { get; set; } = ViewLayoutMode.Continuous;
+    public double DefaultZoom { get; set; } = 0.92;
+    public string DefaultAuthor { get; set; } = Environment.UserName;
+    /// <summary>Strictly false by default to guarantee 100% Offline behavior until user opts in.</summary>
+    public bool AutoCheckUpdates { get; set; } = false;
+    public string? SkippedUpdateVersion { get; set; }
+    public DateTime? LastUpdateCheckUtc { get; set; }
+}
+
+public sealed record UpdateDownloadProgress(long BytesReceived, long TotalBytes, double Percent);
+
+public sealed class UpdateCheckResult
+{
+    public bool IsUpdateAvailable { get; init; }
+    public string CurrentVersion { get; init; } = "2.1.0";
+    public string LatestVersion { get; init; } = "2.1.0";
+    public string ReleaseTitle { get; init; } = string.Empty;
+    public string ReleaseNotes { get; init; } = string.Empty;
+    public DateTimeOffset? PublishedAt { get; init; }
+    public string ReleaseUrl { get; init; } = "https://github.com/pqminh-4/MinPDF/releases";
+    public string? InstallerDownloadUrl { get; init; }
+    public string? InstallerFileName { get; init; }
+    public long InstallerSizeBytes { get; init; }
+    public string? ChecksumsDownloadUrl { get; init; }
+}
+
 public enum AnnotationKind
 {
     Highlight,

@@ -6,12 +6,12 @@
         x:Class="MinPDF.Native.Views.MainWindow"
         x:DataType="vm:WorkspaceViewModel"
         Title="MinPDF Studio — Native Skia"
-        Width="1440" Height="900"
-        MinWidth="1020" MinHeight="660"
+        Width="1360" Height="860"
+        MinWidth="860" MinHeight="600"
         WindowStartupLocation="CenterScreen"
         ExtendClientAreaToDecorationsHint="True"
         ExtendClientAreaChromeHints="NoChrome"
-        ExtendClientAreaTitleBarHeightHint="52"
+        ExtendClientAreaTitleBarHeightHint="48"
         TransparencyLevelHint="AcrylicBlur,Mica,Blur"
         Background="Transparent"
         DragDrop.AllowDrop="True">
@@ -48,24 +48,26 @@
       </Ellipse>
     </Canvas>
 
-    <Grid RowDefinitions="52,*">
+    <Grid RowDefinitions="48,*">
       <!-- ====================================================================== -->
-      <!-- TIER 1: UNIFIED SMOKED LIQUID GLASS TOP BAR                            -->
+      <!-- TIER 1: CLEAN RESPONSIVE TITLEBAR (Window Controls IMMUTABLY Pinned!)  -->
       <!-- ====================================================================== -->
       <Border Grid.Row="0" Background="{DynamicResource TopChromeBrush}"
               BorderBrush="{DynamicResource HairlineBrush}" BorderThickness="0,0,0,1"
-              Padding="14,0,10,0" PointerPressed="OnTitleBarPointerPressed">
-        <Grid ColumnDefinitions="*,Auto,*">
-          <!-- Left: Emblem + Document Tabs -->
-          <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-            <Image Source="avares://MinPDF/Assets/minpdf-logo-512.png" Width="26" Height="26"
-                   VerticalAlignment="Center" IsHitTestVisible="False" />
-            <TextBlock Text="MinPDF" FontWeight="SemiBold" FontSize="13.5" VerticalAlignment="Center"
-                       Foreground="{DynamicResource TextPrimaryBrush}"
-                       IsVisible="{Binding ShowWelcomeHub}" IsHitTestVisible="False" />
+              Padding="12,0,8,0" PointerPressed="OnTitleBarPointerPressed">
+        <Grid ColumnDefinitions="*,Auto,Auto">
+          <!-- Col 0 (*): Emblem + Horizontally Scrollable Document Tabs + Open Button -->
+          <Grid Grid.Column="0" ColumnDefinitions="Auto,*,Auto" VerticalAlignment="Center" Margin="0,0,8,0">
+            <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" Margin="0,0,8,0">
+              <Image Source="avares://MinPDF/Assets/minpdf-logo-512.png" Width="24" Height="24"
+                     VerticalAlignment="Center" IsHitTestVisible="False" />
+              <TextBlock Text="MinPDF Studio" FontWeight="SemiBold" FontSize="13" VerticalAlignment="Center"
+                         Foreground="{DynamicResource TextPrimaryBrush}"
+                         IsVisible="{Binding ShowWelcomeHub}" IsHitTestVisible="False" />
+            </StackPanel>
 
-            <ScrollViewer HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled"
-                          MaxWidth="360" IsVisible="{Binding HasActiveDocument}">
+            <ScrollViewer Grid.Column="1" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled"
+                          IsVisible="{Binding HasActiveDocument}" VerticalAlignment="Center">
               <ItemsControl ItemsSource="{Binding Tabs}">
                 <ItemsControl.ItemsPanel>
                   <ItemsPanelTemplate>
@@ -82,7 +84,7 @@
                         <Ellipse Width="6" Height="6" Fill="{DynamicResource AccentBrush}"
                                  IsVisible="{Binding IsDirty}" VerticalAlignment="Center" />
                         <TextBlock Text="{Binding Name}" FontSize="11.5" FontWeight="Medium"
-                                   MaxWidth="135" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                                   MaxWidth="145" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
                                    Foreground="{DynamicResource TextPrimaryBrush}" />
                         <Button Classes="ghost-btn" Width="18" Height="18" Padding="0"
                                 Click="OnCloseTabClick" Tag="{Binding}">
@@ -95,110 +97,16 @@
               </ItemsControl>
             </ScrollViewer>
 
-            <Button Classes="ghost-btn" Width="28" Height="28" Padding="0"
+            <Button Grid.Column="2" Classes="ghost-btn" Width="26" Height="26" Padding="0" Margin="4,0,0,0"
                     Click="OnOpenPdfClick" ToolTip.Tip="Open PDF (Ctrl+O)"
                     IsVisible="{Binding HasActiveDocument}">
               <controls:LucideIcon Kind="Plus" Size="14" />
             </Button>
-          </StackPanel>
+          </Grid>
 
-          <!-- Center: Full Smoked-Glass Floating Tool Capsule -->
-          <Border Grid.Column="1" Classes="glass-capsule" Padding="5,4" VerticalAlignment="Center"
-                  IsVisible="{Binding HasActiveDocument}">
-            <StackPanel Orientation="Horizontal" Spacing="1" VerticalAlignment="Center">
-              <Button Name="ToolSelectBtn" Classes="ghost-btn pill" Width="28" Height="28" Padding="0"
-                      Click="OnToolClick" Tag="Select" ToolTip.Tip="Select (V)">
-                <controls:LucideIcon Kind="Pointer" Size="14" />
-              </Button>
-              <Button Name="ToolHandBtn" Classes="ghost-btn pill" Width="28" Height="28" Padding="0"
-                      Click="OnToolClick" Tag="Hand" ToolTip.Tip="Hand Pan (H)">
-                <controls:LucideIcon Kind="Hand" Size="14" />
-              </Button>
-
-              <Border Width="1" Height="14" Background="{DynamicResource HairlineBrush}" Margin="2,0" />
-
-              <Button Name="ToolHighlightBtn" Classes="ghost-btn pill" Width="28" Height="28" Padding="0"
-                      Click="OnToolClick" Tag="Highlight" ToolTip.Tip="Highlight (M)">
-                <controls:LucideIcon Kind="Highlighter" Size="14" />
-              </Button>
-              <Button Name="ToolUnderlineBtn" Classes="ghost-btn pill" Width="28" Height="28" Padding="0"
-                      Click="OnToolClick" Tag="Underline" ToolTip.Tip="Underline (U)">
-                <controls:LucideIcon Kind="Underline" Size="14" />
-              </Button>
-              <Button Name="ToolStrikeBtn" Classes="ghost-btn pill" Width="28" Height="28" Padding="0"
-                      Click="OnToolClick" Tag="Strikethrough" ToolTip.Tip="Strikethrough (X)">
-                <controls:LucideIcon Kind="Strikethrough" Size="14" />
-              </Button>
-              <Button Name="ToolSquigglyBtn" Classes="ghost-btn pill" Width="28" Height="28" Padding="0"
-                      Click="OnToolClick" Tag="Squiggly" ToolTip.Tip="Squiggly Underline">
-                <controls:LucideIcon Kind="Squiggly" Size="14" />
-              </Button>
-              <Button Name="ToolInkBtn" Classes="ghost-btn pill" Width="28" Height="28" Padding="0"
-                      Click="OnToolClick" Tag="Ink" ToolTip.Tip="Ink Pen (P)">
-                <controls:LucideIcon Kind="PenLine" Size="14" />
-              </Button>
-              <Button Name="ToolAddTextBtn" Classes="ghost-btn pill" Width="28" Height="28" Padding="0"
-                      Click="OnToolClick" Tag="AddText" ToolTip.Tip="Unicode Text Box (T)">
-                <controls:LucideIcon Kind="TypeBox" Size="14" />
-              </Button>
-
-              <Border Width="1" Height="14" Background="{DynamicResource HairlineBrush}" Margin="2,0" />
-
-              <Button Name="ToolRectBtn" Classes="ghost-btn pill" Width="28" Height="28" Padding="0"
-                      Click="OnToolClick" Tag="Rect" ToolTip.Tip="Rectangle (R)">
-                <controls:LucideIcon Kind="Square" Size="13.5" />
-              </Button>
-              <Button Name="ToolEllipseBtn" Classes="ghost-btn pill" Width="28" Height="28" Padding="0"
-                      Click="OnToolClick" Tag="Ellipse" ToolTip.Tip="Ellipse (O)">
-                <controls:LucideIcon Kind="Circle" Size="13.5" />
-              </Button>
-              <Button Name="ToolArrowBtn" Classes="ghost-btn pill" Width="28" Height="28" Padding="0"
-                      Click="OnToolClick" Tag="Arrow" ToolTip.Tip="Arrow (A)">
-                <controls:LucideIcon Kind="ArrowUpRight" Size="14" />
-              </Button>
-              <Button Name="ToolLineBtn" Classes="ghost-btn pill" Width="28" Height="28" Padding="0"
-                      Click="OnToolClick" Tag="Line" ToolTip.Tip="Line (L)">
-                <controls:LucideIcon Kind="MinusLine" Size="14" />
-              </Button>
-              <Button Name="ToolNoteBtn" Classes="ghost-btn pill" Width="28" Height="28" Padding="0"
-                      Click="OnToolClick" Tag="Note" ToolTip.Tip="Sticky Note (N)">
-                <controls:LucideIcon Kind="StickyNote" Size="14" />
-              </Button>
-              <Button Name="ToolStampBtn" Classes="ghost-btn pill" Width="28" Height="28" Padding="0"
-                      Click="OnToolClick" Tag="Stamp" ToolTip.Tip="Stamp (S)">
-                <controls:LucideIcon Kind="Stamp" Size="14" />
-              </Button>
-
-              <Border Width="1" Height="14" Background="{DynamicResource HairlineBrush}" Margin="2,0" />
-
-              <Button Name="ToolRedactBtn" Classes="ghost-btn pill" Width="28" Height="28" Padding="0"
-                      Click="OnToolClick" Tag="Redact" ToolTip.Tip="True Redaction (B)">
-                <controls:LucideIcon Kind="EyeOff" Size="14" Foreground="#F43F5E" />
-              </Button>
-              <Button Name="ToolMeasureDistBtn" Classes="ghost-btn pill" Width="28" Height="28" Padding="0"
-                      Click="OnToolClick" Tag="MeasureDistance" ToolTip.Tip="Measure Distance (D)">
-                <controls:LucideIcon Kind="Ruler" Size="14" />
-              </Button>
-              <Button Name="ToolEraserBtn" Classes="ghost-btn pill" Width="28" Height="28" Padding="0"
-                      Click="OnToolClick" Tag="Eraser" ToolTip.Tip="Eraser (E)">
-                <controls:LucideIcon Kind="Eraser" Size="14" />
-              </Button>
-              <Button Name="ToolCropBtn" Classes="ghost-btn pill" Width="28" Height="28" Padding="0"
-                      Click="OnToolClick" Tag="Crop" ToolTip.Tip="Crop Page (C)">
-                <controls:LucideIcon Kind="Crop" Size="14" />
-              </Button>
-            </StackPanel>
-          </Border>
-
-          <!-- Right: Utility Controls + Window Chrome -->
-          <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" HorizontalAlignment="Right" VerticalAlignment="Center">
+          <!-- Col 1 (Auto): Document Actions + Global Utilities (Theme / Shortcuts / Lang / Settings) -->
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" Margin="0,0,4,0">
             <StackPanel Orientation="Horizontal" Spacing="2" IsVisible="{Binding HasActiveDocument}">
-              <Button Classes="ghost-btn" Width="26" Height="28" Padding="0" Command="{Binding UndoCommand}" ToolTip.Tip="Undo (Ctrl+Z)">
-                <controls:LucideIcon Kind="Undo" Size="13.5" />
-              </Button>
-              <Button Classes="ghost-btn" Width="26" Height="28" Padding="0" Command="{Binding RedoCommand}" ToolTip.Tip="Redo (Ctrl+Y)">
-                <controls:LucideIcon Kind="Redo" Size="13.5" />
-              </Button>
               <Button Classes="ghost-btn" Height="28" Padding="8,0" Click="OnSavePdfClick" ToolTip.Tip="Save (Ctrl+S)">
                 <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
                   <controls:LucideIcon Kind="Save" Size="13.5" />
@@ -242,13 +150,23 @@
                 <Button Classes="ghost-btn pill" Height="24" Padding="6,0" Command="{Binding ToggleLanguageCommand}" ToolTip.Tip="Tiếng Việt / English">
                   <TextBlock Text="{Binding LanguageBadge}" FontFamily="{StaticResource MinPdfMono}" FontSize="10.5" FontWeight="SemiBold" />
                 </Button>
+                <Button Classes="ghost-btn pill" Width="26" Height="24" Padding="0" Click="OnOpenSettingsClick" ToolTip.Tip="Settings &amp; Check for Updates (Ctrl+,)">
+                  <Grid>
+                    <controls:LucideIcon Kind="Settings" Size="13.5" />
+                    <Ellipse Width="6" Height="6" Fill="#22D3EE" HorizontalAlignment="Right" VerticalAlignment="Top"
+                             Margin="0,2,2,0" IsVisible="{Binding HasUpdateBadge}" />
+                  </Grid>
+                </Button>
               </StackPanel>
             </Border>
+          </StackPanel>
 
-            <Border Width="1" Height="16" Background="{DynamicResource HairlineBrush}" Margin="1,0" />
-            <Button Classes="win-ctrl" Click="OnMinimizeClick"><controls:LucideIcon Kind="Minimize" Size="11" StrokeWidth="1.5" /></Button>
-            <Button Classes="win-ctrl" Click="OnMaximizeClick"><controls:LucideIcon Kind="Maximize" Size="10.5" StrokeWidth="1.45" /></Button>
-            <Button Classes="win-ctrl close" Click="OnCloseWindowClick"><controls:LucideIcon Kind="Close" Size="11.5" StrokeWidth="1.55" /></Button>
+          <!-- Col 2 (Auto): Native Window Controls — IMMUTABLY PINNED AT TOP-RIGHT EDGE! -->
+          <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+            <Border Width="1" Height="16" Background="{DynamicResource HairlineBrush}" Margin="2,0,4,0" />
+            <Button Classes="win-ctrl" Click="OnMinimizeClick" ToolTip.Tip="Minimize"><controls:LucideIcon Kind="Minimize" Size="11" StrokeWidth="1.5" /></Button>
+            <Button Classes="win-ctrl" Click="OnMaximizeClick" ToolTip.Tip="Maximize / Restore"><controls:LucideIcon Kind="Maximize" Size="10.5" StrokeWidth="1.45" /></Button>
+            <Button Classes="win-ctrl close" Click="OnCloseWindowClick" ToolTip.Tip="Close"><controls:LucideIcon Kind="Close" Size="11.5" StrokeWidth="1.55" /></Button>
           </StackPanel>
         </Grid>
       </Border>
@@ -421,7 +339,7 @@
               <StackPanel Name="PagesHostPanel"
                           HorizontalAlignment="Center"
                           Spacing="22"
-                          Margin="246,18,308,86" />
+                          Margin="246,66,308,86" />
             </ScrollViewer>
 
             <!-- Secondary Split-View Pane (Synced Scroll Comparison) -->
@@ -448,9 +366,108 @@
             </Border>
           </Grid>
 
+          <!-- FLOATING SMOKED-GLASS TOOL CAPSULE (Detached above PDF Stage — Zero Titlebar Overflow!) -->
+          <Border Name="FloatingToolCapsule" Classes="glass-capsule" Padding="6,4"
+                  HorizontalAlignment="Center" VerticalAlignment="Top" Margin="60,12,60,0" ZIndex="15">
+            <ScrollViewer HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled">
+              <StackPanel Orientation="Horizontal" Spacing="1" VerticalAlignment="Center">
+                <Button Classes="ghost-btn pill" Width="28" Height="28" Padding="0" Command="{Binding UndoCommand}" ToolTip.Tip="Undo (Ctrl+Z)">
+                  <controls:LucideIcon Kind="Undo" Size="13.5" />
+                </Button>
+                <Button Classes="ghost-btn pill" Width="28" Height="28" Padding="0" Command="{Binding RedoCommand}" ToolTip.Tip="Redo (Ctrl+Y)">
+                  <controls:LucideIcon Kind="Redo" Size="13.5" />
+                </Button>
+
+                <Border Width="1" Height="14" Background="{DynamicResource HairlineBrush}" Margin="3,0" />
+
+                <Button Name="ToolSelectBtn" Classes="ghost-btn pill" Width="28" Height="28" Padding="0"
+                        Click="OnToolClick" Tag="Select" ToolTip.Tip="Select (V)">
+                  <controls:LucideIcon Kind="Pointer" Size="14" />
+                </Button>
+                <Button Name="ToolHandBtn" Classes="ghost-btn pill" Width="28" Height="28" Padding="0"
+                        Click="OnToolClick" Tag="Hand" ToolTip.Tip="Hand Pan (H)">
+                  <controls:LucideIcon Kind="Hand" Size="14" />
+                </Button>
+
+                <Border Width="1" Height="14" Background="{DynamicResource HairlineBrush}" Margin="3,0" />
+
+                <Button Name="ToolHighlightBtn" Classes="ghost-btn pill" Width="28" Height="28" Padding="0"
+                        Click="OnToolClick" Tag="Highlight" ToolTip.Tip="Highlight (M)">
+                  <controls:LucideIcon Kind="Highlighter" Size="14" />
+                </Button>
+                <Button Name="ToolUnderlineBtn" Classes="ghost-btn pill" Width="28" Height="28" Padding="0"
+                        Click="OnToolClick" Tag="Underline" ToolTip.Tip="Underline (U)">
+                  <controls:LucideIcon Kind="Underline" Size="14" />
+                </Button>
+                <Button Name="ToolStrikeBtn" Classes="ghost-btn pill" Width="28" Height="28" Padding="0"
+                        Click="OnToolClick" Tag="Strikethrough" ToolTip.Tip="Strikethrough (X)">
+                  <controls:LucideIcon Kind="Strikethrough" Size="14" />
+                </Button>
+                <Button Name="ToolSquigglyBtn" Classes="ghost-btn pill" Width="28" Height="28" Padding="0"
+                        Click="OnToolClick" Tag="Squiggly" ToolTip.Tip="Squiggly Underline">
+                  <controls:LucideIcon Kind="Squiggly" Size="14" />
+                </Button>
+                <Button Name="ToolInkBtn" Classes="ghost-btn pill" Width="28" Height="28" Padding="0"
+                        Click="OnToolClick" Tag="Ink" ToolTip.Tip="Ink Pen (P)">
+                  <controls:LucideIcon Kind="PenLine" Size="14" />
+                </Button>
+                <Button Name="ToolAddTextBtn" Classes="ghost-btn pill" Width="28" Height="28" Padding="0"
+                        Click="OnToolClick" Tag="AddText" ToolTip.Tip="Unicode Text Box (T)">
+                  <controls:LucideIcon Kind="TypeBox" Size="14" />
+                </Button>
+
+                <Border Width="1" Height="14" Background="{DynamicResource HairlineBrush}" Margin="3,0" />
+
+                <Button Name="ToolRectBtn" Classes="ghost-btn pill" Width="28" Height="28" Padding="0"
+                        Click="OnToolClick" Tag="Rect" ToolTip.Tip="Rectangle (R)">
+                  <controls:LucideIcon Kind="Square" Size="13.5" />
+                </Button>
+                <Button Name="ToolEllipseBtn" Classes="ghost-btn pill" Width="28" Height="28" Padding="0"
+                        Click="OnToolClick" Tag="Ellipse" ToolTip.Tip="Ellipse (O)">
+                  <controls:LucideIcon Kind="Circle" Size="13.5" />
+                </Button>
+                <Button Name="ToolArrowBtn" Classes="ghost-btn pill" Width="28" Height="28" Padding="0"
+                        Click="OnToolClick" Tag="Arrow" ToolTip.Tip="Arrow (A)">
+                  <controls:LucideIcon Kind="ArrowUpRight" Size="14" />
+                </Button>
+                <Button Name="ToolLineBtn" Classes="ghost-btn pill" Width="28" Height="28" Padding="0"
+                        Click="OnToolClick" Tag="Line" ToolTip.Tip="Line (L)">
+                  <controls:LucideIcon Kind="MinusLine" Size="14" />
+                </Button>
+                <Button Name="ToolNoteBtn" Classes="ghost-btn pill" Width="28" Height="28" Padding="0"
+                        Click="OnToolClick" Tag="Note" ToolTip.Tip="Sticky Note (N)">
+                  <controls:LucideIcon Kind="StickyNote" Size="14" />
+                </Button>
+                <Button Name="ToolStampBtn" Classes="ghost-btn pill" Width="28" Height="28" Padding="0"
+                        Click="OnToolClick" Tag="Stamp" ToolTip.Tip="Stamp (S)">
+                  <controls:LucideIcon Kind="Stamp" Size="14" />
+                </Button>
+
+                <Border Width="1" Height="14" Background="{DynamicResource HairlineBrush}" Margin="3,0" />
+
+                <Button Name="ToolRedactBtn" Classes="ghost-btn pill" Width="28" Height="28" Padding="0"
+                        Click="OnToolClick" Tag="Redact" ToolTip.Tip="True Redaction (B)">
+                  <controls:LucideIcon Kind="EyeOff" Size="14" Foreground="#F43F5E" />
+                </Button>
+                <Button Name="ToolMeasureDistBtn" Classes="ghost-btn pill" Width="28" Height="28" Padding="0"
+                        Click="OnToolClick" Tag="MeasureDistance" ToolTip.Tip="Measure Distance (D)">
+                  <controls:LucideIcon Kind="Ruler" Size="14" />
+                </Button>
+                <Button Name="ToolEraserBtn" Classes="ghost-btn pill" Width="28" Height="28" Padding="0"
+                        Click="OnToolClick" Tag="Eraser" ToolTip.Tip="Eraser (E)">
+                  <controls:LucideIcon Kind="Eraser" Size="14" />
+                </Button>
+                <Button Name="ToolCropBtn" Classes="ghost-btn pill" Width="28" Height="28" Padding="0"
+                        Click="OnToolClick" Tag="Crop" ToolTip.Tip="Crop Page (C)">
+                  <controls:LucideIcon Kind="Crop" Size="14" />
+                </Button>
+              </StackPanel>
+            </ScrollViewer>
+          </Border>
+
           <!-- Floating Inline Quick-Action Pill over Selected PDF Text -->
-          <Border Name="QuickSelectionBar" Classes="glass-capsule" Padding="6,4"
-                  HorizontalAlignment="Left" VerticalAlignment="Top" Margin="260,12,0,0"
+          <Border Name="QuickSelectionBar" Classes="glass-capsule" Padding="6,4" ZIndex="20"
+                  HorizontalAlignment="Left" VerticalAlignment="Top" Margin="260,62,0,0"
                   IsVisible="False">
             <StackPanel Orientation="Horizontal" Spacing="2">
               <Button Classes="ghost-btn pill" Padding="8,4" FontSize="11.5" Click="OnQuickHighlightClick">
@@ -1205,6 +1222,195 @@
                 <Button Classes="cta-btn" Click="OnUnsavedSaveAndCloseClick" Content="{Binding LSaveAndClose}" />
               </StackPanel>
             </StackPanel>
+          </Border>
+        </Grid>
+
+        <!-- ==================== OVERLAY 6: SETTINGS & UPDATE CENTER (Ctrl+,) ==================== -->
+        <Grid IsVisible="{Binding SettingsModalOpen}" Background="{DynamicResource ScrimBrush}" PointerPressed="OnDismissModalsPressed">
+          <Border Classes="glass-modal" Width="640" MaxHeight="700" VerticalAlignment="Center" Padding="22" PointerPressed="OnSwallowModalClick">
+            <Grid RowDefinitions="Auto,Auto,*">
+              <!-- Header -->
+              <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,14">
+                <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                  <controls:LucideIcon Kind="Settings" Size="18" Foreground="{DynamicResource AccentBrush}" />
+                  <StackPanel Spacing="1">
+                    <TextBlock Text="{Binding LSettingsTitle}" FontSize="15" FontWeight="SemiBold" />
+                    <TextBlock Text="{Binding LSettingsSub}" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" />
+                  </StackPanel>
+                </StackPanel>
+                <Button Grid.Column="1" Classes="ghost-btn" Width="28" Height="28" Padding="0" Click="OnCloseOverlaysClick">
+                  <controls:LucideIcon Kind="Close" Size="13" />
+                </Button>
+              </Grid>
+
+              <!-- 3-Tab Segmented Navigation -->
+              <Border Grid.Row="1" Classes="glass-segmented" Margin="0,0,0,14">
+                <UniformGrid Columns="3">
+                  <Button Name="SettingsTabGeneralBtn" Classes="ghost-btn" Height="30" FontSize="11.5"
+                          Click="OnSettingsTabClick" Tag="General" Content="{Binding LSettingsTabGeneral}" />
+                  <Button Name="SettingsTabSystemBtn" Classes="ghost-btn" Height="30" FontSize="11.5"
+                          Click="OnSettingsTabClick" Tag="System" Content="{Binding LSettingsTabSystem}" />
+                  <Button Name="SettingsTabUpdatesBtn" Classes="ghost-btn" Height="30" FontSize="11.5"
+                          Click="OnSettingsTabClick" Tag="Updates">
+                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                      <TextBlock Text="{Binding LSettingsTabUpdates}" VerticalAlignment="Center" />
+                      <Ellipse Width="6" Height="6" Fill="#22D3EE" IsVisible="{Binding HasUpdateBadge}" VerticalAlignment="Center" />
+                    </StackPanel>
+                  </Button>
+                </UniformGrid>
+              </Border>
+
+              <ScrollViewer Grid.Row="2">
+                <StackPanel Spacing="12">
+                  <!-- TAB 1: GENERAL & APPEARANCE -->
+                  <StackPanel Spacing="12" IsVisible="{Binding ActiveSettingsTab, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static models:SettingsTab.General}}">
+                    <Border Classes="glass-card" Padding="14">
+                      <StackPanel Spacing="12">
+                        <Grid ColumnDefinitions="*,Auto">
+                          <TextBlock Text="{Binding LSettingsThemeLabel}" FontSize="12" VerticalAlignment="Center" />
+                          <Button Grid.Column="1" Classes="soft-btn" Padding="12,6" FontSize="11.5" Command="{Binding ToggleAppThemeCommand}">
+                            <StackPanel Orientation="Horizontal" Spacing="6"><controls:LucideIcon Kind="SunMoon" Size="13" /><TextBlock Text="Light / Dark" /></StackPanel>
+                          </Button>
+                        </Grid>
+
+                        <Grid ColumnDefinitions="*,Auto">
+                          <TextBlock Text="{Binding LSettingsLangLabel}" FontSize="12" VerticalAlignment="Center" />
+                          <Button Grid.Column="1" Classes="soft-btn" Padding="12,6" FontSize="11.5" Command="{Binding ToggleLanguageCommand}" Content="{Binding LanguageBadge}" />
+                        </Grid>
+
+                        <Grid ColumnDefinitions="*,Auto">
+                          <TextBlock Text="{Binding LSettingsDefaultPaper}" FontSize="12" VerticalAlignment="Center" />
+                          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4">
+                            <Button Classes="soft-btn" Padding="8,5" FontSize="11" Command="{Binding SetPaperThemeModeCommand}" CommandParameter="Original" Content="Original" />
+                            <Button Classes="soft-btn" Padding="8,5" FontSize="11" Command="{Binding SetPaperThemeModeCommand}" CommandParameter="Obsidian" Content="Obsidian" />
+                            <Button Classes="soft-btn" Padding="8,5" FontSize="11" Command="{Binding SetPaperThemeModeCommand}" CommandParameter="Sepia" Content="Sepia" />
+                            <Button Classes="soft-btn" Padding="8,5" FontSize="11" Command="{Binding SetPaperThemeModeCommand}" CommandParameter="Slate" Content="Slate" />
+                          </StackPanel>
+                        </Grid>
+
+                        <Grid ColumnDefinitions="*,Auto">
+                          <TextBlock Text="{Binding LSettingsDefaultLayout}" FontSize="12" VerticalAlignment="Center" />
+                          <Button Grid.Column="1" Classes="soft-btn" Padding="12,6" FontSize="11.5" Command="{Binding CycleViewLayoutCommand}" Content="{Binding LayoutModeLabel}" />
+                        </Grid>
+
+                        <StackPanel Spacing="4">
+                          <Grid ColumnDefinitions="*,Auto">
+                            <TextBlock Text="{Binding LSettingsDefaultZoom}" FontSize="12" />
+                            <TextBlock Grid.Column="1" Text="{Binding DefaultZoomLabel}" FontFamily="{StaticResource MinPdfMono}" FontSize="11.5" Foreground="{DynamicResource AccentBrush}" />
+                          </Grid>
+                          <Slider Classes="optical-slider" Minimum="0.5" Maximum="2.0" Value="{Binding DefaultZoom}" />
+                        </StackPanel>
+
+                        <StackPanel Spacing="4">
+                          <TextBlock Text="{Binding LSettingsDefaultAuthor}" FontSize="12" />
+                          <TextBox Classes="glass-input" Text="{Binding DefaultAuthor}" Watermark="Your Name" />
+                        </StackPanel>
+                      </StackPanel>
+                    </Border>
+
+                    <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                      <Button Classes="soft-btn" FontSize="11.5" Command="{Binding ClearRecentFilesCommand}" Content="{Binding LSettingsClearRecent}" />
+                      <Button Classes="soft-btn" FontSize="11.5" Command="{Binding ResetDefaultSettingsCommand}" Content="{Binding LSettingsResetDefaults}" />
+                    </StackPanel>
+                  </StackPanel>
+
+                  <!-- TAB 2: SYSTEM & 100% OFFLINE PRIVACY -->
+                  <StackPanel Spacing="12" IsVisible="{Binding ActiveSettingsTab, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static models:SettingsTab.System}}">
+                    <Border Classes="glass-card" Padding="14">
+                      <StackPanel Spacing="10">
+                        <TextBlock Text="{Binding LSettingsOfflineTitle}" FontSize="10.5" FontWeight="SemiBold" LetterSpacing="1" Foreground="{DynamicResource AccentBrush}" />
+                        <Grid ColumnDefinitions="*,Auto">
+                          <StackPanel Spacing="3" Margin="0,0,12,0">
+                            <TextBlock Text="{Binding LSettingsAutoCheckLabel}" FontSize="12.5" FontWeight="Medium" TextWrapping="Wrap" />
+                            <TextBlock Text="{Binding LSettingsAutoCheckHint}" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" TextWrapping="Wrap" />
+                          </StackPanel>
+                          <ToggleSwitch Grid.Column="1" IsChecked="{Binding AutoCheckUpdates}" OnContent="" OffContent="" VerticalAlignment="Center" />
+                        </Grid>
+                      </StackPanel>
+                    </Border>
+
+                    <Border Classes="glass-card" Padding="14">
+                      <StackPanel Spacing="8">
+                        <TextBlock Text="{Binding LSettingsDataDirLabel}" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" />
+                        <Grid ColumnDefinitions="*,Auto">
+                          <TextBox Classes="glass-input" IsReadOnly="True" Text="{Binding SettingsDataPath}" FontFamily="{StaticResource MinPdfMono}" FontSize="11" Margin="0,0,8,0" />
+                          <Button Grid.Column="1" Classes="soft-btn" Padding="12,6" FontSize="11.5" Command="{Binding OpenSettingsFolderCommand}" Content="{Binding LSettingsOpenFolder}" />
+                        </Grid>
+                      </StackPanel>
+                    </Border>
+                  </StackPanel>
+
+                  <!-- TAB 3: UPDATES & ABOUT -->
+                  <StackPanel Spacing="12" IsVisible="{Binding ActiveSettingsTab, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static models:SettingsTab.Updates}}">
+                    <Border Classes="glass-card" Padding="14">
+                      <Grid ColumnDefinitions="Auto,*,Auto">
+                        <Image Source="avares://MinPDF/Assets/minpdf-logo-512.png" Width="46" Height="46" Margin="0,0,12,0" />
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                          <TextBlock Text="MinPDF Studio Native" FontSize="14.5" FontWeight="Bold" />
+                          <TextBlock Text="{Binding CoreVersionBadge}" FontFamily="{StaticResource MinPdfMono}" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" />
+                          <TextBlock Text="PDFium C++ 161 • Avalonia Skia GPU • ISO 32000 • 0% WebView2" FontSize="10.5" Foreground="{DynamicResource TextMutedBrush}" />
+                        </StackPanel>
+                        <Border Grid.Column="2" Classes="keycap" VerticalAlignment="Center" Padding="10,4">
+                          <StackPanel HorizontalAlignment="Center">
+                            <TextBlock Text="{Binding LUpdatesCurrentLabel}" FontSize="8.5" Foreground="{DynamicResource TextMutedBrush}" HorizontalAlignment="Center" />
+                            <TextBlock FontFamily="{StaticResource MinPdfMono}" FontSize="12.5" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}" HorizontalAlignment="Center">
+                              <Run Text="v" /><Run Text="{Binding CurrentAppVersion}" />
+                            </TextBlock>
+                          </StackPanel>
+                        </Border>
+                      </Grid>
+                    </Border>
+
+                    <Border Classes="glass-card" Padding="14">
+                      <StackPanel Spacing="10">
+                        <TextBlock Text="{Binding UpdateStatusText}" FontSize="12.5" FontWeight="Medium" TextWrapping="Wrap" />
+
+                        <StackPanel Spacing="4" IsVisible="{Binding IsDownloadingUpdate}">
+                          <ProgressBar Minimum="0" Maximum="100" Value="{Binding UpdateDownloadPercent}" Height="6" />
+                          <TextBlock Text="{Binding UpdateDownloadDetail}" FontFamily="{StaticResource MinPdfMono}" FontSize="10.5" Foreground="{DynamicResource AccentBrush}" />
+                        </StackPanel>
+
+                        <Border Background="{DynamicResource GlassHoverBrush}" CornerRadius="10" Padding="10" MaxHeight="160"
+                                IsVisible="{Binding UpdateReleaseNotes, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                          <ScrollViewer>
+                            <TextBlock Text="{Binding UpdateReleaseNotes}" FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" />
+                          </ScrollViewer>
+                        </Border>
+
+                        <WrapPanel Orientation="Horizontal">
+                          <Button Classes="cta-btn" Margin="0,0,8,6" Padding="14,8" FontSize="12"
+                                  IsEnabled="{Binding !IsCheckingUpdates}" Command="{Binding CheckForUpdatesCommand}">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                              <controls:LucideIcon Kind="RefreshCw" Size="13.5" Foreground="{DynamicResource AccentForegroundBrush}" />
+                              <TextBlock Text="{Binding LUpdatesCheckNow}" />
+                            </StackPanel>
+                          </Button>
+
+                          <Button Classes="cta-btn" Margin="0,0,8,6" Padding="14,8" FontSize="12"
+                                  IsVisible="{Binding CanDownloadUpdate}" IsEnabled="{Binding !IsDownloadingUpdate}"
+                                  Command="{Binding DownloadAndInstallUpdateCommand}">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                              <controls:LucideIcon Kind="Download" Size="13.5" Foreground="{DynamicResource AccentForegroundBrush}" />
+                              <TextBlock Text="{Binding LUpdatesDownloadInstall}" />
+                            </StackPanel>
+                          </Button>
+
+                          <Button Classes="soft-btn" Margin="0,0,8,6" Padding="12,8" FontSize="11.5"
+                                  IsVisible="{Binding CanDownloadUpdate}" Command="{Binding SkipUpdateVersionCommand}" Content="{Binding LUpdatesSkipVersion}" />
+
+                          <Button Classes="soft-btn" Margin="0,0,0,6" Padding="12,8" FontSize="11.5" Command="{Binding OpenGitHubReleasesCommand}">
+                            <StackPanel Orientation="Horizontal" Spacing="5">
+                              <controls:LucideIcon Kind="ExternalLink" Size="12.5" />
+                              <TextBlock Text="{Binding LUpdatesOpenGitHub}" />
+                            </StackPanel>
+                          </Button>
+                        </WrapPanel>
+                      </StackPanel>
+                    </Border>
+                  </StackPanel>
+                </StackPanel>
+              </ScrollViewer>
+            </Grid>
           </Border>
         </Grid>
 

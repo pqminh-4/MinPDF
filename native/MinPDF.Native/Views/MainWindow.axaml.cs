@@ -38,10 +38,11 @@ public partial class MainWindow : Window
     private Point _panStartScreen;
     private Vector _panStartOffset;
 
-    // Unsaved-changes confirmation state
+    // Unsaved-changes confirmation & upgrade installer handoff state
     private DocumentTabViewModel? _pendingCloseTab;
     private bool _pendingWindowClose;
     private bool _allowCloseWithoutPrompt;
+    private string? _pendingUpdateInstallerPath;
 
     private WorkspaceViewModel? Vm => DataContext as WorkspaceViewModel;
 
@@ -64,7 +65,10 @@ public partial class MainWindow : Window
         {
             UpdateToolButtonHighlights();
             UpdateDockTabHighlights();
+            UpdateSettingsTabHighlights();
             UpdateStageMargins();
+            // Strictly no-op unless user opted in via Settings (100% Offline by default!)
+            _ = Vm?.RunStartupUpdateCheckIfEnabledAsync();
         };
         Closing += OnWindowClosing;
     }
@@ -79,6 +83,7 @@ public partial class MainWindow : Window
             _boundVm.FitZoomRequested -= OnFitZoomRequested;
             _boundVm.PresentationRequested -= OnPresentationRequested;
             _boundVm.PrintRequested -= OnPrintRequested;
+            _boundVm.UpdateInstallerReadyToLaunch -= OnUpdateInstallerReadyToLaunch;
             _boundVm.PropertyChanged -= OnVmPropertyChanged;
         }
         _boundVm = Vm;
@@ -90,7 +95,38 @@ public partial class MainWindow : Window
         _boundVm.FitZoomRequested += OnFitZoomRequested;
         _boundVm.PresentationRequested += OnPresentationRequested;
         _boundVm.PrintRequested += OnPrintRequested;
+        _boundVm.UpdateInstallerReadyToLaunch += OnUpdateInstallerReadyToLaunch;
         _boundVm.PropertyChanged += OnVmPropertyChanged;
+    }
+
+    private void OnUpdateInstallerReadyToLaunch(string installerPath) => Dispatcher.UIThread.Post(() =>
+    {
+        if (Vm == null) return;
+        Vm.SettingsModalOpen = false;
+        _pendingUpdateInstallerPath = installerPath;
+        if (Vm.Tabs.Any(t => t.IsDirty))
+        {
+            _pendingWindowClose = true;
+            _pendingCloseTab = null;
+            Vm.UnsavedConfirmMessage = Vm.IsVietnamese
+                ? "Bản cập nhật đã xác thực SHA-256 sẵn sàng. Bạn có thay đổi chưa lưu — lưu trước khi nâng cấp?"
+                : "Verified update is ready. You have unsaved changes — save before upgrading?";
+            Vm.UnsavedConfirmOpen = true;
+            return;
+        }
+        LaunchPendingUpdateAndClose();
+    });
+
+    private void LaunchPendingUpdateAndClose()
+    {
+        if (!string.IsNullOrWhiteSpace(_pendingUpdateInstallerPath))
+        {
+            try { UpdateService.LaunchInstallerForUpgrade(_pendingUpdateInstallerPath); }
+            catch (Exception ex) { Vm?.ShowToast(ex.Message); return; }
+            _pendingUpdateInstallerPath = null;
+        }
+        _allowCloseWithoutPrompt = true;
+        Close();
     }
 
     private void OnPagesRefreshRequested() => Dispatcher.UIThread.Post(RebuildAndRenderPages);
@@ -118,6 +154,10 @@ public partial class MainWindow : Window
         {
             UpdateDockTabHighlights();
         }
+        else if (e.PropertyName is nameof(WorkspaceViewModel.ActiveSettingsTab))
+        {
+            UpdateSettingsTabHighlights();
+        }
         else if (e.PropertyName is nameof(WorkspaceViewModel.PasswordModalOpen) && Vm.PasswordModalOpen)
         {
             Dispatcher.UIThread.Post(() => PasswordUnlockInput.Focus());
@@ -137,8 +177,16 @@ public partial class MainWindow : Window
         if (Vm == null) return;
         double left = Vm.LeftDockOpen ? 246 : 62;
         double right = Vm.SplitViewEnabled ? 20 : (Vm.RightDockOpen ? 308 : 62);
-        PagesHostPanel.Margin = new Thickness(left, 18, right, 86);
-        SecondaryPagesHostPanel.Margin = new Thickness(18, 16, Vm.RightDockOpen ? 304 : 62, 86);
+        PagesHostPanel.Margin = new Thickness(left, 66, right, 86);
+        SecondaryPagesHostPanel.Margin = new Thickness(18, 66, Vm.RightDockOpen ? 304 : 62, 86);
+    }
+
+    private void UpdateSettingsTabHighlights()
+    {
+        if (Vm == null) return;
+        SettingsTabGeneralBtn.Classes.Set("active", Vm.ActiveSettingsTab == SettingsTab.General);
+        SettingsTabSystemBtn.Classes.Set("active", Vm.ActiveSettingsTab == SettingsTab.System);
+        SettingsTabUpdatesBtn.Classes.Set("active", Vm.ActiveSettingsTab == SettingsTab.Updates);
     }
 
     private void UpdateToolButtonHighlights()
@@ -353,6 +401,8 @@ public partial class MainWindow : Window
 
         surface.AnnotationCommitted += ann =>
         {
+            if (string.IsNullOrWhiteSpace(ann.Author) || ann.Author == "MinPDF User")
+                ann.Author = Vm.DefaultAuthor;
             tab.AddAnnotation(ann);
             RefreshPageOverlaysInPlace();
             Vm.NotifyInspectorVisibility();
@@ -487,7 +537,7 @@ public partial class MainWindow : Window
         double stageH = Math.Max(320, WorkspaceStageRoot.Bounds.Height);
         double barW = 420;
         double x = Math.Clamp(translated.Value.X - barW * 0.5, 16, Math.Max(16, stageW - barW - 16));
-        double y = Math.Clamp(translated.Value.Y - 46, 10, Math.Max(10, stageH - 80));
+        double y = Math.Clamp(translated.Value.Y - 46, 58, Math.Max(58, stageH - 80));
         QuickSelectionBar.Margin = new Thickness(x, y, 0, 0);
     }
 
@@ -834,6 +884,7 @@ public partial class MainWindow : Window
         if (Vm != null) Vm.UnsavedConfirmOpen = false;
         _pendingCloseTab = null;
         _pendingWindowClose = false;
+        _pendingUpdateInstallerPath = null;
     }
 
     private void OnUnsavedDiscardClick(object? sender, RoutedEventArgs e)
@@ -842,8 +893,7 @@ public partial class MainWindow : Window
         Vm.UnsavedConfirmOpen = false;
         if (_pendingWindowClose)
         {
-            _allowCloseWithoutPrompt = true;
-            Close();
+            LaunchPendingUpdateAndClose();
         }
         else if (_pendingCloseTab != null)
         {
@@ -866,8 +916,7 @@ public partial class MainWindow : Window
                     Vm.ActiveTab = tab;
                     if (!await SavePdfInteractiveAsync(saveAs: false)) return;
                 }
-                _allowCloseWithoutPrompt = true;
-                Close();
+                LaunchPendingUpdateAndClose();
             }
             else if (_pendingCloseTab != null)
             {
@@ -900,6 +949,7 @@ public partial class MainWindow : Window
                     Vm.CommandPaletteOpen = false;
                     Vm.ShortcutsModalOpen = false;
                     Vm.ToolsModalOpen = false;
+                    if (!Vm.IsDownloadingUpdate) Vm.SettingsModalOpen = false;
                     Vm.CancelPasswordUnlock();
                     Vm.UnsavedConfirmOpen = false;
                     e.Handled = true;
@@ -966,6 +1016,14 @@ public partial class MainWindow : Window
             {
                 Vm.ShortcutsModalOpen = !Vm.ShortcutsModalOpen;
                 if (Vm.ShortcutsModalOpen) Dispatcher.UIThread.Post(() => ShortcutsSearchBox.Focus());
+                e.Handled = true;
+                return;
+            }
+
+            if (mod && e.Key == Key.OemComma)
+            {
+                Vm.SettingsModalOpen = !Vm.SettingsModalOpen;
+                UpdateSettingsTabHighlights();
                 e.Handled = true;
                 return;
             }
@@ -1359,6 +1417,17 @@ public partial class MainWindow : Window
     }
 
     private void OnOpenToolsModalClick(object? sender, RoutedEventArgs e) { if (Vm != null) Vm.ToolsModalOpen = true; }
+    private void OnOpenSettingsClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm == null) return;
+        Vm.SettingsModalOpen = true;
+        UpdateSettingsTabHighlights();
+    }
+    private void OnSettingsTabClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm != null && sender is Button b && b.Tag is string name && Enum.TryParse<SettingsTab>(name, out var tab))
+            Vm.ActiveSettingsTab = tab;
+    }
     private void OnOpenShortcutsClick(object? sender, RoutedEventArgs e)
     {
         if (Vm == null) return;
@@ -1583,6 +1652,7 @@ public partial class MainWindow : Window
         Vm.CommandPaletteOpen = false;
         Vm.ShortcutsModalOpen = false;
         Vm.ToolsModalOpen = false;
+        if (!Vm.IsDownloadingUpdate) Vm.SettingsModalOpen = false;
     }
 
     private void OnSwallowModalClick(object? sender, PointerPressedEventArgs e) => e.Handled = true;
@@ -1592,6 +1662,7 @@ public partial class MainWindow : Window
         Vm.CommandPaletteOpen = false;
         Vm.ShortcutsModalOpen = false;
         Vm.ToolsModalOpen = false;
+        if (!Vm.IsDownloadingUpdate) Vm.SettingsModalOpen = false;
     }
 
     private async Task ExecutePaletteCommandAsync(string id)
@@ -1611,6 +1682,8 @@ public partial class MainWindow : Window
             case "present": LaunchPresentation(); break;
             case "security": Vm.RightDockOpen = true; Vm.RightDockTab = RightDockTab.Security; break;
             case "tools": Vm.ToolsModalOpen = true; break;
+            case "settings": Vm.ActiveSettingsTab = SettingsTab.General; Vm.SettingsModalOpen = true; UpdateSettingsTabHighlights(); break;
+            case "updates": Vm.ActiveSettingsTab = SettingsTab.Updates; Vm.SettingsModalOpen = true; UpdateSettingsTabHighlights(); await Vm.CheckForUpdatesAsync(); break;
             case "shortcuts": Vm.ShortcutsModalOpen = true; break;
         }
     }

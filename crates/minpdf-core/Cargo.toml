@@ -1,6 +1,6 @@
 [package]
 name = "minpdf-core"
-version = "2.1.0"
+version = "2.1.1"
 edition = "2021"
 description = "MinPDF shared native Rust PDF engine (lopdf + ISO 32000 Annots + AES-256 + Incremental Signatures + Redaction + C-FFI)"
 

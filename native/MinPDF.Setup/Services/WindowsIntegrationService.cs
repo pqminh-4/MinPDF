@@ -40,7 +40,7 @@ public static class WindowsIntegrationService
             return plus > 0 ? infoVer[..plus] : infoVer;
         }
         var v = Assembly.GetExecutingAssembly().GetName().Version;
-        return v != null ? $"{v.Major}.{v.Minor}.{Math.Max(0, v.Build)}" : "2.1.0";
+        return v != null ? $"{v.Major}.{v.Minor}.{Math.Max(0, v.Build)}" : "2.1.1";
     }
 
     public static ExistingInstallInfo? DetectExistingInstall()
