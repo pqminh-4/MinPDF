@@ -19,8 +19,12 @@
   </ItemGroup>
 
   <Target Name="CopyPdfiumForTests" AfterTargets="Build">
+    <PropertyGroup>
+      <_PinnedPdfium>$(NuGetPackageRoot)bblanchon.pdfium.win32\161.0.8206\runtimes\win-x64\native\pdfium.dll</_PinnedPdfium>
+    </PropertyGroup>
     <ItemGroup>
-      <_PdfiumWin64 Include="$(NuGetPackageRoot)bblanchon.pdfium.win32\**\runtimes\win-x64\native\pdfium.dll" />
+      <_PdfiumWin64 Include="$(_PinnedPdfium)" Condition="Exists('$(_PinnedPdfium)')" />
+      <_PdfiumWin64 Include="$(NuGetPackageRoot)bblanchon.pdfium.win32\**\runtimes\win-x64\native\pdfium.dll" Condition="!Exists('$(_PinnedPdfium)')" />
     </ItemGroup>
     <Copy SourceFiles="@(_PdfiumWin64)" DestinationFolder="$(OutputPath)" SkipUnchangedFiles="true" Condition="'@(_PdfiumWin64)' != ''" />
   </Target>

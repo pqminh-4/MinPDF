@@ -48,6 +48,9 @@ public partial class SetupViewModel : ObservableObject
     {
         _cli = cli;
 
+        _isVietnamese = cli.IsVietnamese ?? true;
+        _isDarkTheme = cli.IsDarkTheme ?? true;
+
         if (cli.Uninstall)
         {
             _screen = SetupScreenState.UninstallConfirm;
@@ -147,6 +150,12 @@ public partial class SetupViewModel : ObservableObject
     public string ErrorTitle => L("ErrorTitle");
     public string RetryActionText => L("RetryAction");
     public string CloseActionText => L("CloseAction");
+    public string TipThemeText => L("TipTheme");
+    public string TipLangText => L("TipLang");
+    public string TipMinimizeText => L("TipMinimize");
+    public string TipCloseText => L("TipClose");
+
+    public bool IsBusy => Screen is SetupScreenState.Installing or SetupScreenState.Uninstalling;
 
     private string L(string key) => LocalizationService.Get(key, IsVietnamese);
 
@@ -209,7 +218,8 @@ public partial class SetupViewModel : ObservableObject
             nameof(UninstallTitle), nameof(UninstallSubtitle), nameof(UninstallKeepLocationLabel),
             nameof(UninstallRemoveDataText), nameof(UninstallActionText), nameof(CancelActionText),
             nameof(UninstallingHeading), nameof(UninstallDoneTitle), nameof(UninstallDoneSubtitle),
-            nameof(ErrorTitle), nameof(RetryActionText), nameof(CloseActionText)
+            nameof(ErrorTitle), nameof(RetryActionText), nameof(CloseActionText),
+            nameof(TipThemeText), nameof(TipLangText), nameof(TipMinimizeText), nameof(TipCloseText)
         })
         {
             OnPropertyChanged(prop);
@@ -257,23 +267,37 @@ public partial class SetupViewModel : ObservableObject
         InstallDir = InstallDir.Trim(),
         Scope = Scope,
         CreateDesktopShortcut = CreateDesktopShortcut,
-        CreateStartMenuShortcut = true,
+        CreateStartMenuShortcut = _cli.CreateStartMenuShortcut ?? true,
         RegisterPdfAssociation = RegisterPdfAssociation,
         RegisterExplorerContextMenu = RegisterExplorerContextMenu,
-        RegisterAppsAndFeatures = true
+        RegisterAppsAndFeatures = _cli.RegisterAppsAndFeatures ?? true,
+        IsVietnamese = IsVietnamese
     };
 
     [RelayCommand]
     public async Task StartInstallAsync()
     {
         var opts = BuildInstallOptions();
+        var (valid, err) = InstallEngineService.ValidateTargetDirectory(opts.InstallDir, opts.PayloadDir);
+        if (!valid)
+        {
+            ErrorMessage = err ?? "Invalid install directory.";
+            Screen = SetupScreenState.Error;
+            return;
+        }
 
-        // Automatically elevate via Windows UAC if installing for All Users or into a protected folder
+        // Automatically elevate via Windows UAC if installing for All Users or into a protected folder.
+        // Signal ExitElevationHandoff (99) so SFX stub keeps temp payload alive until elevated child finishes!
         if (InstallEngineService.RequiresElevation(opts.Scope, opts.InstallDir))
         {
-            bool launched = InstallEngineService.TryRelaunchElevated(opts);
+            var (launched, exitCode) = InstallEngineService.TryRelaunchElevated(
+                opts,
+                isDarkTheme: IsDarkTheme,
+                silent: false,
+                waitForExit: false);
             if (launched)
             {
+                Program.PendingExitCode = exitCode; // 99 -> SFX stub leaves payload for elevated child
                 RequestCloseWindow?.Invoke();
                 return;
             }
@@ -317,11 +341,21 @@ public partial class SetupViewModel : ObservableObject
     public async Task StartUninstallAsync()
     {
         // If running directly from inside the install folder, hand off to a self-deleting temp copy first
-        if (!_cli.UninstallFromTemp &&
-            InstallEngineService.TrySpawnTempUninstallerIfNeeded(InstallDir, Scope, RemoveUserDataOnUninstall, silent: false))
+        if (!_cli.UninstallFromTemp)
         {
-            RequestCloseWindow?.Invoke();
-            return;
+            var (handedOff, cancelled, _) = InstallEngineService.TrySpawnTempUninstallerIfNeeded(
+                InstallDir, Scope, RemoveUserDataOnUninstall, silent: false, IsVietnamese, IsDarkTheme);
+            if (cancelled)
+            {
+                ErrorMessage = L("UacCancelled");
+                Screen = SetupScreenState.Error;
+                return;
+            }
+            if (handedOff)
+            {
+                RequestCloseWindow?.Invoke();
+                return;
+            }
         }
 
         Screen = SetupScreenState.Uninstalling;
@@ -398,11 +432,22 @@ public partial class SetupViewModel : ObservableObject
         Screen = _cli.Uninstall ? SetupScreenState.UninstallConfirm : SetupScreenState.Express;
     }
 
+    public void CancelIfBusy()
+    {
+        try { _cts?.Cancel(); } catch { }
+    }
+
+    public void OnWindowClosingCleanup()
+    {
+        if (_cli.UninstallFromTemp || _cli.Elevated)
+            InstallEngineService.ScheduleTempSelfCleanupIfTemp();
+    }
+
     [RelayCommand]
     public void CloseWindow()
     {
-        if (Screen == SetupScreenState.UninstallCompleted)
-            InstallEngineService.ScheduleTempSelfCleanupIfTemp();
+        if (IsBusy) return;
+        OnWindowClosingCleanup();
         RequestCloseWindow?.Invoke();
     }
 }

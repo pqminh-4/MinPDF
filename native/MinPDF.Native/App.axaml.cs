@@ -2,7 +2,6 @@ using System;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
-using System.Linq;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
@@ -28,31 +27,61 @@ public partial class App : Application
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             var vm = new WorkspaceViewModel();
-            var win = new MainWindow
-            {
-                DataContext = vm
-            };
+            var win = new MainWindow { DataContext = vm };
             desktop.MainWindow = win;
 
+            // Listen for files forwarded from secondary Explorer double-click launches
+            Program.IpcService?.StartListening(paths =>
+            {
+                Dispatcher.UIThread.Post(async () =>
+                {
+                    try
+                    {
+                        if (win.WindowState == WindowState.Minimized)
+                            win.WindowState = WindowState.Normal;
+                        win.Activate();
+                        foreach (var p in paths)
+                        {
+                            if (!string.IsNullOrWhiteSpace(p) &&
+                                p.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase) &&
+                                File.Exists(p))
+                            {
+                                await vm.OpenFileFromPathAsync(p);
+                            }
+                        }
+                    }
+                    catch (Exception ex) { vm.ShowToast(ex.Message); }
+                });
+            });
+
+#if DEBUG
             int capIdx = Array.IndexOf(Program.StartupArgs, "--capture-preview");
             if (capIdx >= 0 && capIdx + 1 < Program.StartupArgs.Length)
             {
                 string outDir = Program.StartupArgs[capIdx + 1];
                 win.Opened += async (_, _) => await RunVisualVerificationCaptureAsync(desktop, win, vm, outDir);
+                base.OnFrameworkInitializationCompleted();
+                return;
             }
-            else if (Program.StartupArgs.Length > 0)
+#endif
+
+            if (Program.StartupArgs.Length > 0)
             {
                 win.Opened += async (_, _) =>
                 {
-                    foreach (var arg in Program.StartupArgs)
+                    try
                     {
-                        if (!string.IsNullOrWhiteSpace(arg) &&
-                            arg.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase) &&
-                            File.Exists(arg))
+                        foreach (var arg in Program.StartupArgs)
                         {
-                            await vm.OpenFileFromPathAsync(arg);
+                            if (!string.IsNullOrWhiteSpace(arg) &&
+                                arg.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase) &&
+                                File.Exists(arg))
+                            {
+                                await vm.OpenFileFromPathAsync(arg);
+                            }
                         }
                     }
+                    catch (Exception ex) { vm.ShowToast(ex.Message); }
                 };
             }
         }
@@ -60,6 +89,7 @@ public partial class App : Application
         base.OnFrameworkInitializationCompleted();
     }
 
+#if DEBUG
     private static async Task RunVisualVerificationCaptureAsync(
         IClassicDesktopStyleApplicationLifetime desktop,
         MainWindow win,
@@ -72,11 +102,9 @@ public partial class App : Application
             await Task.Delay(500);
             SaveWindowSnapshot(win, Path.Combine(outDir, "native_01_welcome_dark.png"));
 
-            // Open 3-page Vietnamese interactive sample PDF (Smoked Glass Dark + Read Overview)
             vm.OpenSampleDocument();
             await Task.Delay(1200);
 
-            // Measure real reader memory footprint BEFORE allocating 4x RenderTargetBitmap screenshots
             GC.Collect();
             GC.WaitForPendingFinalizers();
             using var proc = Process.GetCurrentProcess();
@@ -87,7 +115,6 @@ public partial class App : Application
 
             SaveWindowSnapshot(win, Path.Combine(outDir, "native_02_reader_smoked_dark.png"));
 
-            // Switch to Highlight + add sample Highlight & Note + Smart Dark Obsidian Paper
             vm.SelectTool(ActiveTool.Highlight);
             vm.ActiveTab?.AddAnnotation(new PdfAnnotationItem
             {
@@ -111,7 +138,6 @@ public partial class App : Application
             await Task.Delay(1200);
             SaveWindowSnapshot(win, Path.Combine(outDir, "native_03_annotate_obsidian.png"));
 
-            // Companion Light Silver Spatial Glass Mode + Live Unicode Text Box
             vm.ToggleAppTheme();
             vm.SelectTool(ActiveTool.AddText);
             vm.ActiveTab?.AddTextEdit(new PdfTextEditItem
@@ -151,4 +177,5 @@ public partial class App : Application
         rtb.Render(win);
         rtb.Save(path);
     }
+#endif
 }

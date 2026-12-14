@@ -24,6 +24,15 @@ public partial class SetupWindow : Window
 
         DataContextChanged += (_, _) => BindViewModel();
         Opened += (_, _) => UpdateScopeHighlights();
+        Closing += (_, e) =>
+        {
+            if (Vm?.IsBusy == true)
+            {
+                e.Cancel = true;
+                return;
+            }
+            Vm?.OnWindowClosingCleanup();
+        };
         AddHandler(KeyDownEvent, OnWindowKeyDown, RoutingStrategies.Tunnel);
     }
 

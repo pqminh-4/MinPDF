@@ -11,14 +11,14 @@ public static class LocalizationService
     private static readonly Dictionary<string, (string Vi, string En)> Table = new()
     {
         ["AppTitle"] = ("MinPDF Studio", "MinPDF Studio"),
-        ["VersionBadge"] = ("v2.0.0  •  Windows x64 Native", "v2.0.0  •  Windows x64 Native"),
+        ["VersionBadge"] = ("v2.1.0  •  Windows x64 Native", "v2.1.0  •  Windows x64 Native"),
         ["SubtitleExpress"] = ("Trình đọc & chỉnh sửa PDF tốc độ 120fps, bảo mật 100% ngoại tuyến", "120fps Native PDF Reader & Pro Editor, 100% private offline"),
         ["ChipPdfium"] = ("PDFium 120fps", "PDFium 120fps"),
         ["ChipRust"] = ("Rust Core", "Rust Core"),
         ["ChipOffline"] = ("100% Cục bộ", "100% Offline"),
 
         ["InstallNow"] = ("Cài đặt ngay", "Install Now"),
-        ["UpgradeNow"] = ("Cập nhật lên v2.0.0", "Update to v2.0.0"),
+        ["UpgradeNow"] = ("Cập nhật lên v2.1.0", "Update to v2.1.0"),
         ["UpgradeBanner"] = ("Đã phát hiện MinPDF v{0} — Sẵn sàng nâng cấp mượt, giữ nguyên cài đặt", "Detected MinPDF v{0} — Ready for seamless upgrade, keeping settings"),
         ["CustomizeShow"] = ("Tùy chỉnh cài đặt", "Customize Install"),
         ["CustomizeHide"] = ("Thu gọn tùy chỉnh", "Hide Options"),
@@ -45,8 +45,8 @@ public static class LocalizationService
         ["StepVerify"] = ("Đang xác thực toàn vẹn tệp cài đặt...", "Verifying installed files..."),
 
         ["DoneTitle"] = ("Cài đặt hoàn tất!", "Installation Complete!"),
-        ["DoneSubtitle"] = ("MinPDF Studio 2.0.0 đã sẵn sàng hoạt động trên máy của bạn.", "MinPDF Studio 2.0.0 is ready to use on your PC."),
-        ["DoneUpgradeSubtitle"] = ("Đã cập nhật mượt mà lên MinPDF Studio 2.0.0, giữ nguyên toàn bộ cài đặt cũ.", "Successfully updated to MinPDF Studio 2.0.0 while keeping all your preferences."),
+        ["DoneSubtitle"] = ("MinPDF Studio 2.1.0 đã sẵn sàng hoạt động trên máy của bạn.", "MinPDF Studio 2.1.0 is ready to use on your PC."),
+        ["DoneUpgradeSubtitle"] = ("Đã cập nhật mượt mà lên MinPDF Studio 2.1.0, giữ nguyên toàn bộ cài đặt cũ.", "Successfully updated to MinPDF Studio 2.1.0 while keeping all your preferences."),
         ["SummaryPath"] = ("Vị trí cài đặt", "Installed to"),
         ["SummaryIntegrations"] = ("Đã tích hợp", "Integrated"),
         ["LaunchAfterFinish"] = ("Khởi chạy MinPDF Studio ngay sau khi đóng", "Launch MinPDF Studio when closing"),
@@ -57,7 +57,7 @@ public static class LocalizationService
         ["UninstallTitle"] = ("Gỡ cài đặt MinPDF Studio", "Uninstall MinPDF Studio"),
         ["UninstallSubtitle"] = ("Thao tác này sẽ gỡ ứng dụng, lối tắt và các mục đăng ký .pdf khỏi Windows.", "This will remove the application, shortcuts, and .pdf registrations from Windows."),
         ["UninstallKeepLocation"] = ("Thư mục sẽ gỡ bỏ", "Directory to remove"),
-        ["UninstallRemoveData"] = ("Xóa luôn cài đặt cá nhân & danh sách tài liệu gần đây (%APPDATA%\\MinPDF)", "Also delete personal settings & recent files list (%APPDATA%\\MinPDF)"),
+        ["UninstallRemoveData"] = ("Xóa luôn cài đặt cá nhân & danh sách tài liệu gần đây (%LOCALAPPDATA%\\MinPDF)", "Also delete personal settings & recent files list (%LOCALAPPDATA%\\MinPDF)"),
         ["UninstallAction"] = ("Gỡ cài đặt", "Uninstall"),
         ["CancelAction"] = ("Hủy", "Cancel"),
         ["UninstallingTitle"] = ("Đang gỡ cài đặt MinPDF Studio", "Uninstalling MinPDF Studio"),
@@ -76,6 +76,10 @@ public static class LocalizationService
         ["TagDesktop"] = ("Desktop", "Desktop"),
         ["TagPdfAssoc"] = (".pdf", ".pdf"),
         ["TagContextMenu"] = ("Chuột phải", "Context Menu"),
+        ["TipTheme"] = ("Đổi giao diện Sáng / Tối", "Toggle Light / Dark theme"),
+        ["TipLang"] = ("Đổi ngôn ngữ Tiếng Việt / English", "Switch Vietnamese / English"),
+        ["TipMinimize"] = ("Thu nhỏ", "Minimize"),
+        ["TipClose"] = ("Đóng", "Close"),
     };
 
     public static IEnumerable<string> AllKeys => Table.Keys;

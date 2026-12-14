@@ -32,11 +32,19 @@ public partial class App : Application
             };
             desktop.MainWindow = win;
 
+            if (!vm.IsDarkTheme)
+            {
+                RequestedThemeVariant = Avalonia.Styling.ThemeVariant.Light;
+            }
+
+#if DEBUG
             if (!string.IsNullOrWhiteSpace(cli.CapturePreviewDir))
             {
                 win.Opened += async (_, _) => await RunVisualVerificationCaptureAsync(desktop, win, vm, cli.CapturePreviewDir!);
             }
-            else if (cli.Elevated && !cli.Uninstall)
+            else
+#endif
+            if (cli.Elevated && !cli.Uninstall)
             {
                 // Auto-resume installation immediately after UAC elevation handoff!
                 win.Opened += async (_, _) => await vm.StartInstallAsync();
@@ -51,6 +59,7 @@ public partial class App : Application
         base.OnFrameworkInitializationCompleted();
     }
 
+#if DEBUG
     private static async Task RunVisualVerificationCaptureAsync(
         IClassicDesktopStyleApplicationLifetime desktop,
         SetupWindow win,
@@ -108,4 +117,5 @@ public partial class App : Application
         rtb.Render(win);
         rtb.Save(path);
     }
+#endif
 }

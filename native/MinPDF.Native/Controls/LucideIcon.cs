@@ -32,6 +32,18 @@ public enum LucideIconKind
     Stamp,
     Eraser,
     Crop,
+    Circle,
+    MinusLine,
+    Squiggly,
+    EyeOff,
+    Ruler,
+    Lock,
+    Unlock,
+    FileSignature,
+    Scissors,
+    Printer,
+    FileOutput,
+    Columns,
 
     // Top Chrome & Window Controls
     Undo,
@@ -333,6 +345,72 @@ public sealed class LucideIcon : Control
         {
             "M 6.5 2.5 V 16 A 1.5 1.5 0 0 0 8 17.5 H 21.5",
             "M 17.5 21.5 V 8 A 1.5 1.5 0 0 0 16 6.5 H 2.5"
+        },
+        LucideIconKind.Circle => new[]
+        {
+            "M 12 3.5 A 8.5 8.5 0 1 0 12 20.5 A 8.5 8.5 0 1 0 12 3.5 Z"
+        },
+        LucideIconKind.MinusLine => new[]
+        {
+            "M 4.5 19.5 L 19.5 4.5"
+        },
+        LucideIconKind.Squiggly => new[]
+        {
+            "M 3 14 Q 5.25 10 7.5 14 T 12 14 T 16.5 14 T 21 14"
+        },
+        LucideIconKind.EyeOff => new[]
+        {
+            "M 3 3 L 21 21",
+            "M 10.6 10.6 A 2 2 0 0 0 13.4 13.4",
+            "M 9.9 4.2 A 9.1 9.1 0 0 1 12 4 C 17 4 20.5 8 21.5 12 A 11.4 11.4 0 0 1 18.8 16.2",
+            "M 6.6 6.6 A 11.5 11.5 0 0 0 2.5 12 C 3.5 16 7 20 12 20 A 9.4 9.4 0 0 0 15.8 19.2"
+        },
+        LucideIconKind.Ruler => new[]
+        {
+            "M 3.5 15.5 L 15.5 3.5 L 20.5 8.5 L 8.5 20.5 Z",
+            "M 13 6 L 15 8",
+            "M 10 9 L 12 11",
+            "M 7 12 L 9 14"
+        },
+        LucideIconKind.Lock => new[]
+        {
+            "M 5 11 A 2 2 0 0 1 7 9 H 17 A 2 2 0 0 1 19 11 V 19 A 2 2 0 0 1 17 21 H 7 A 2 2 0 0 1 5 19 Z",
+            "M 8 9 V 6.5 A 4 4 0 0 1 16 6.5 V 9"
+        },
+        LucideIconKind.Unlock => new[]
+        {
+            "M 5 11 A 2 2 0 0 1 7 9 H 17 A 2 2 0 0 1 19 11 V 19 A 2 2 0 0 1 17 21 H 7 A 2 2 0 0 1 5 19 Z",
+            "M 8 9 V 6.5 A 4 4 0 0 1 15.7 5"
+        },
+        LucideIconKind.FileSignature => new[]
+        {
+            "M 14 3 H 6.5 A 2 2 0 0 0 4.5 5 V 19 A 2 2 0 0 0 6.5 21 H 17.5 A 2 2 0 0 0 19.5 19 V 8.5 Z",
+            "M 14 3 V 8.5 H 19.5",
+            "M 8 16.5 C 9.2 14.5 10.5 14.5 11.2 16 C 12 17.2 13 15 14.2 15.5 L 16 16.5"
+        },
+        LucideIconKind.Scissors => new[]
+        {
+            "M 6 6 A 2.5 2.5 0 1 0 6 11 A 2.5 2.5 0 1 0 6 6 Z",
+            "M 6 13 A 2.5 2.5 0 1 0 6 18 A 2.5 2.5 0 1 0 6 13 Z",
+            "M 20 5 L 8.2 14.2",
+            "M 8.2 9.8 L 20 19"
+        },
+        LucideIconKind.Printer => new[]
+        {
+            "M 6 9 V 3.5 H 18 V 9",
+            "M 6 18 H 4.5 A 1.5 1.5 0 0 1 3 16.5 V 11 A 2 2 0 0 1 5 9 H 19 A 2 2 0 0 1 21 11 V 16.5 A 1.5 1.5 0 0 1 19.5 18 H 18",
+            "M 6 14 H 18 V 20.5 H 6 Z"
+        },
+        LucideIconKind.FileOutput => new[]
+        {
+            "M 14 3 H 6.5 A 2 2 0 0 0 4.5 5 V 19 A 2 2 0 0 0 6.5 21 H 17.5 A 2 2 0 0 0 19.5 19 V 13",
+            "M 13 11 L 20.5 3.5",
+            "M 15 3.5 H 20.5 V 9"
+        },
+        LucideIconKind.Columns => new[]
+        {
+            "M 3.5 5.5 A 2 2 0 0 1 5.5 3.5 H 18.5 A 2 2 0 0 1 20.5 5.5 V 18.5 A 2 2 0 0 1 18.5 20.5 H 5.5 A 2 2 0 0 1 3.5 18.5 Z",
+            "M 12 3.5 V 20.5"
         },
 
         // 2. Top Chrome & Window Controls

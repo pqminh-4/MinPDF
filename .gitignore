@@ -3,6 +3,7 @@ node_modules/
 dist/
 dist-ssr/
 dist-native/
+target/
 src-tauri/target/
 crates/*/target/
 native/*/bin/

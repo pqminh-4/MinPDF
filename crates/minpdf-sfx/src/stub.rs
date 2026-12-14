@@ -2,78 +2,151 @@
 
 use minpdf_sfx::format::{read_footer, verify_and_extract};
 use std::env;
-use std::fs;
-use std::path::PathBuf;
-use std::process::{Command, ExitCode};
+use std::ffi::OsString;
+use std::fs::{self, OpenOptions};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::{SystemTime, UNIX_EPOCH};
 
-fn main() -> ExitCode {
-    match run() {
-        Ok(code) => ExitCode::from(code),
+/// Exit code returned by `MinPDF.Setup.exe` if it handed off to an elevated UAC child asynchronously
+/// without waiting, signaling the stub NOT to delete the temp payload dir prematurely.
+const EXIT_ELEVATION_HANDOFF: i32 = 99;
+
+fn main() {
+    let user_args: Vec<OsString> = env::args_os().skip(1).collect();
+    let is_silent = user_args.iter().any(|a| {
+        let s = a.to_string_lossy();
+        s.eq_ignore_ascii_case("--silent")
+            || s.eq_ignore_ascii_case("/s")
+            || s.eq_ignore_ascii_case("/silent")
+            || s.eq_ignore_ascii_case("-s")
+    });
+
+    match run(&user_args) {
+        Ok(code) => std::process::exit(code),
         Err(msg) => {
-            show_error_dialog("MinPDF Studio Setup", &msg);
-            ExitCode::from(1)
+            log_error(&msg);
+            if !is_silent {
+                show_error_dialog("MinPDF Studio Setup", &msg);
+            }
+            std::process::exit(1);
         }
     }
 }
 
-fn run() -> Result<u8, String> {
-    let self_exe = env::current_exe().map_err(|e| format!("Không thể xác định đường dẫn bộ cài: {e}"))?;
-    let footer = read_footer(&self_exe)
-        .map_err(|e| format!("Tệp cài đặt bị hỏng hoặc chưa hoàn tất tải xuống.\n\nChi tiết: {e}"))?;
+/// Creates a fresh, non-predictable, exclusively-owned temp directory per run
+/// to defeat pre-planted directory junctions, DLL hijacking, and double-click races.
+fn create_exclusive_temp_dir(short_hash: &str) -> Result<PathBuf, String> {
+    let base_temp = env::temp_dir();
+    let pid = std::process::id();
+    let mut seed = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos() as u64)
+        .unwrap_or(0x9E37_79B9_7F4A_7C15)
+        ^ ((pid as u64) << 32);
 
-    let temp_root = env::temp_dir().join(format!("MinPDF-Setup-{}", footer.short_hex()));
-    let ready_marker = temp_root.join(".ready");
+    for _ in 0..32 {
+        // Simple SplitMix64 step for unique per-run nonce
+        seed = seed.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = seed;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^= z >> 31;
+
+        let candidate = base_temp.join(format!("MinPDF-Setup-{short_hash}-{pid}-{z:08x}"));
+        match fs::create_dir(&candidate) {
+            Ok(()) => return Ok(candidate),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => {
+                return Err(format!(
+                    "Unable to create temporary installer directory ({}): {e}",
+                    candidate.display()
+                ));
+            }
+        }
+    }
+
+    Err("Failed to allocate unique temporary extraction folder after 32 attempts".to_string())
+}
+
+fn run(user_args: &[OsString]) -> Result<i32, String> {
+    let self_exe = env::current_exe()
+        .map_err(|e| format!("Unable to locate installer executable path: {e}"))?;
+    let footer = read_footer(&self_exe).map_err(|e| {
+        format!(
+            "Installer package is corrupted or incomplete download.\nTệp cài đặt bị hỏng hoặc chưa hoàn tất tải xuống.\n\nDetail: {e}"
+        )
+    })?;
+
+    let temp_root = create_exclusive_temp_dir(&footer.short_hex())?;
     let setup_exe = temp_root.join("MinPDF.Setup.exe");
 
-    // Reuse cached extraction instantly (~10ms) if same SHA-256 payload is already unpacked and intact
-    let already_ready = ready_marker.is_file()
-        && setup_exe.is_file()
-        && fs::read_to_string(&ready_marker)
-            .map(|s| s.trim() == footer.full_hex())
-            .unwrap_or(false);
-
-    if !already_ready {
+    if let Err(e) = verify_and_extract(&self_exe, &footer, &temp_root) {
         let _ = fs::remove_dir_all(&temp_root);
-        verify_and_extract(&self_exe, &footer, &temp_root).map_err(|e| {
-            format!(
-                "Không thể giải nén gói cài đặt MinPDF Studio (kiểm tra SHA-256 thất bại).\nVui lòng tải lại tệp cài đặt.\n\nChi tiết: {e}"
-            )
-        })?;
-        fs::write(&ready_marker, footer.full_hex())
-            .map_err(|e| format!("Không thể ghi tệp tạm thời: {e}"))?;
+        return Err(format!(
+            "Installer SHA-256 verification or extraction failed. Please download again.\nKhông thể giải nén gói cài đặt MinPDF Studio (xác thực SHA-256 thất bại).\n\nDetail: {e}"
+        ));
     }
 
     if !setup_exe.is_file() {
+        let _ = fs::remove_dir_all(&temp_root);
         return Err(format!(
-            "Thiếu tệp khởi chạy giao diện cài đặt ({}).",
+            "Missing installer entry binary ({}).",
             setup_exe.display()
         ));
     }
 
-    let user_args: Vec<String> = env::args().skip(1).collect();
     let mut cmd = Command::new(&setup_exe);
     cmd.arg("--payload-dir")
         .arg(&temp_root)
         .arg("--source-exe")
         .arg(&self_exe)
-        .args(&user_args);
+        .args(user_args);
 
-    let status = cmd
-        .status()
-        .map_err(|e| format!("Không thể khởi chạy giao diện cài đặt MinPDF: {e}"))?;
+    let status = match cmd.status() {
+        Ok(s) => s,
+        Err(e) => {
+            let _ = fs::remove_dir_all(&temp_root);
+            return Err(format!("Failed to launch MinPDF Setup UI: {e}"));
+        }
+    };
 
-    // Best-effort cleanup of temp folder after Setup closes (if an elevated child still holds it,
-    // remove_dir_all quietly yields and the elevated child cleans up upon exit).
-    let keep_temp = user_args.iter().any(|a| a.eq_ignore_ascii_case("--keep-temp"));
-    if !keep_temp {
+    let exit_code = status.code().unwrap_or(1);
+    let keep_temp = user_args
+        .iter()
+        .any(|a| a.to_string_lossy().eq_ignore_ascii_case("--keep-temp"));
+
+    // Preserve temp payload if user passed --keep-temp OR setup signaled async UAC handoff (code 99)
+    if !keep_temp && exit_code != EXIT_ELEVATION_HANDOFF {
         cleanup_temp_best_effort(&temp_root);
     }
 
-    Ok(status.code().unwrap_or(0).clamp(0, 255) as u8)
+    Ok(if exit_code == EXIT_ELEVATION_HANDOFF {
+        0
+    } else {
+        exit_code
+    })
 }
 
-fn cleanup_temp_best_effort(dir: &PathBuf) {
-    let _ = fs::remove_dir_all(dir);
+fn cleanup_temp_best_effort(dir: &Path) {
+    for _ in 0..5 {
+        if fs::remove_dir_all(dir).is_ok() || !dir.exists() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(120));
+    }
+}
+
+fn log_error(message: &str) {
+    let log_path = env::temp_dir().join("MinPDF-Setup.log");
+    if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(log_path) {
+        let ts = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let _ = writeln!(f, "[{ts}] ERROR: {message}");
+    }
 }
 
 #[cfg(windows)]
@@ -82,8 +155,16 @@ fn show_error_dialog(title: &str, message: &str) {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK};
 
-    let wide_title: Vec<u16> = OsStr::new(title).encode_wide().chain(Some(0)).collect();
-    let wide_msg: Vec<u16> = OsStr::new(message).encode_wide().chain(Some(0)).collect();
+    let clean_title = title.replace('\0', " ");
+    let clean_msg = message.replace('\0', " ");
+    let wide_title: Vec<u16> = OsStr::new(&clean_title)
+        .encode_wide()
+        .chain(Some(0))
+        .collect();
+    let wide_msg: Vec<u16> = OsStr::new(&clean_msg)
+        .encode_wide()
+        .chain(Some(0))
+        .collect();
     unsafe {
         MessageBoxW(
             std::ptr::null_mut(),

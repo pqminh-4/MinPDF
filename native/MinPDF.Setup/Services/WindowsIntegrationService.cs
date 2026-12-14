@@ -1,41 +1,62 @@
 using System;
 using System.IO;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Text;
+using System.Threading;
 using Microsoft.Win32;
 using MinPDF.Setup.Models;
 
 namespace MinPDF.Setup.Services;
 
 /// <summary>
-/// Pure .NET + Win32 COM/Registry Windows OS integration service (zero third-party NuGet bloat):
-/// - Start Menu &amp; Desktop .lnk shortcuts via IShellLinkW + IPersistFile
-/// - Windows Apps &amp; Features Uninstall entry pointing to our Smoked Liquid Glass MinPDF-Uninstall.exe
-/// - .pdf File Association (MinPDF.Document ProgID, OpenWithProgids, RegisteredApplications, Capabilities)
-/// - File Explorer right-click context menu ("Mở bằng MinPDF")
-/// - Instant Explorer shell icon refresh via SHChangeNotify(SHCNE_ASSOCCHANGED)
+/// Pure .NET + Win32 COM/Registry Windows OS integration service:
+/// - STA-safe Start Menu &amp; Desktop .lnk shortcuts via IShellLinkW + IPersistFile
+/// - Windows Apps &amp; Features Uninstall entry with explicit `--scope` preservation
+/// - App Paths\MinPDF.exe registration &amp; .pdf File Association (ProgID, OpenWithProgids REG_NONE, DefaultIcon, Capabilities)
+/// - Localized File Explorer right-click context menu &amp; legacy Tauri v1.x detection
 /// </summary>
 [SupportedOSPlatform("windows")]
 public static class WindowsIntegrationService
 {
     public const string ProductName = "MinPDF Studio";
-    public const string ProductVersion = "2.0.0";
+    public static string ProductVersion { get; } = ResolveAssemblyVersion();
     public const string Publisher = "MinPDF Studio";
     public const string UninstallKeyName = "MinPDFNative";
     public const string ProgId = "MinPDF.Document";
     private const string UninstallSubKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\" + UninstallKeyName;
+    private const string AppPathsSubKey = @"Software\Microsoft\Windows\CurrentVersion\App Paths\MinPDF.exe";
     private const string ContextMenuSubKey = @"Software\Classes\SystemFileAssociations\.pdf\shell\OpenWithMinPDF";
     private const string CapabilitiesSubKey = @"Software\MinPDF\Capabilities";
+
+    private static string ResolveAssemblyVersion()
+    {
+        var infoVer = Assembly.GetExecutingAssembly()
+            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+        if (!string.IsNullOrWhiteSpace(infoVer))
+        {
+            int plus = infoVer.IndexOf('+');
+            return plus > 0 ? infoVer[..plus] : infoVer;
+        }
+        var v = Assembly.GetExecutingAssembly().GetName().Version;
+        return v != null ? $"{v.Major}.{v.Minor}.{Math.Max(0, v.Build)}" : "2.1.0";
+    }
 
     public static ExistingInstallInfo? DetectExistingInstall()
     {
         if (!OperatingSystem.IsWindows()) return null;
 
-        // Check Per-User first, then Per-Machine
+        // Check Native 2.0 installs first (Per-User then Per-Machine)
         var userInfo = TryReadUninstallEntry(Registry.CurrentUser, InstallScope.CurrentUser);
         if (userInfo != null) return userInfo;
-        return TryReadUninstallEntry(Registry.LocalMachine, InstallScope.AllUsers);
+        var machineInfo = TryReadUninstallEntry(Registry.LocalMachine, InstallScope.AllUsers);
+        if (machineInfo != null) return machineInfo;
+
+        // Also detect legacy Tauri v1.x installations so upgrade banner warns/guides user cleanly
+        var legacyUser = TryDetectLegacyTauriInstall(Registry.CurrentUser, InstallScope.CurrentUser);
+        if (legacyUser != null) return legacyUser;
+        return TryDetectLegacyTauriInstall(Registry.LocalMachine, InstallScope.AllUsers);
     }
 
     private static ExistingInstallInfo? TryReadUninstallEntry(RegistryKey root, InstallScope scope)
@@ -45,14 +66,15 @@ public static class WindowsIntegrationService
             using var key = root.OpenSubKey(UninstallSubKeyPath);
             if (key == null) return null;
             string loc = key.GetValue("InstallLocation") as string ?? string.Empty;
-            string ver = key.GetValue("DisplayVersion") as string ?? "2.0.0";
+            string ver = key.GetValue("DisplayVersion") as string ?? ProductVersion;
             if (string.IsNullOrWhiteSpace(loc)) return null;
             if (!File.Exists(Path.Combine(loc, "MinPDF.exe"))) return null;
             return new ExistingInstallInfo
             {
                 Version = ver,
                 InstallLocation = loc,
-                Scope = scope
+                Scope = scope,
+                IsLegacyTauri = false
             };
         }
         catch
@@ -61,49 +83,106 @@ public static class WindowsIntegrationService
         }
     }
 
+    private static ExistingInstallInfo? TryDetectLegacyTauriInstall(RegistryKey root, InstallScope scope)
+    {
+        try
+        {
+            using var uninstRoot = root.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall");
+            if (uninstRoot == null) return null;
+            foreach (var subName in uninstRoot.GetSubKeyNames())
+            {
+                if (subName.Equals(UninstallKeyName, StringComparison.OrdinalIgnoreCase)) continue;
+                using var sub = uninstRoot.OpenSubKey(subName);
+                if (sub == null) continue;
+                string disp = sub.GetValue("DisplayName") as string ?? string.Empty;
+                string pub = sub.GetValue("Publisher") as string ?? string.Empty;
+                if (disp.StartsWith("MinPDF", StringComparison.OrdinalIgnoreCase) ||
+                    pub.Equals(Publisher, StringComparison.OrdinalIgnoreCase))
+                {
+                    string loc = sub.GetValue("InstallLocation") as string ?? string.Empty;
+                    string ver = sub.GetValue("DisplayVersion") as string ?? "1.2.0";
+                    if (!string.IsNullOrWhiteSpace(loc) && Directory.Exists(loc))
+                    {
+                        return new ExistingInstallInfo
+                        {
+                            Version = ver,
+                            InstallLocation = loc,
+                            Scope = scope,
+                            IsLegacyTauri = true
+                        };
+                    }
+                }
+            }
+        }
+        catch { }
+        return null;
+    }
+
     public static void RegisterInstallation(InstallOptions opts, long totalInstalledBytes)
     {
         if (!OperatingSystem.IsWindows()) return;
 
         string exePath = Path.Combine(opts.InstallDir, "MinPDF.exe");
         string uninstallExe = Path.Combine(opts.InstallDir, "MinPDF-Uninstall.exe");
+        string scopeArg = opts.Scope == InstallScope.AllUsers ? "machine" : "user";
         var root = opts.Scope == InstallScope.AllUsers ? Registry.LocalMachine : Registry.CurrentUser;
 
-        // 1. Start Menu Shortcut
+        string shortcutDesc = opts.IsVietnamese
+            ? "MinPDF Studio — Trình đọc & chỉnh sửa PDF Native"
+            : "MinPDF Studio — Native PDF Reader & Pro Editor";
+        string progFriendly = opts.IsVietnamese
+            ? "Tài liệu PDF (MinPDF Studio)"
+            : "PDF Document (MinPDF Studio)";
+        string contextMenuLabel = opts.IsVietnamese
+            ? "Mở bằng MinPDF"
+            : "Open with MinPDF";
+
+        // 1. Start Menu Shortcut (create or remove cleanly if unchecked on upgrade)
+        string startDir = opts.Scope == InstallScope.AllUsers
+            ? Environment.GetFolderPath(Environment.SpecialFolder.CommonPrograms)
+            : Environment.GetFolderPath(Environment.SpecialFolder.Programs);
+        string appFolder = Path.Combine(startDir, ProductName);
         if (opts.CreateStartMenuShortcut)
         {
-            string startDir = opts.Scope == InstallScope.AllUsers
-                ? Environment.GetFolderPath(Environment.SpecialFolder.CommonPrograms)
-                : Environment.GetFolderPath(Environment.SpecialFolder.Programs);
-            string appFolder = Path.Combine(startDir, ProductName);
             Directory.CreateDirectory(appFolder);
-            CreateShortcut(
+            CreateShortcutStaSafe(
                 Path.Combine(appFolder, "MinPDF.lnk"),
                 exePath,
                 opts.InstallDir,
-                "MinPDF Studio — Trình đọc & chỉnh sửa PDF Native",
+                shortcutDesc,
                 exePath);
         }
+        else
+        {
+            TryDeleteDir(appFolder);
+        }
 
-        // 2. Desktop Shortcut
+        // 2. Desktop Shortcut (create or remove cleanly if unchecked on upgrade)
+        string desktopDir = opts.Scope == InstallScope.AllUsers
+            ? Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory)
+            : Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+        string desktopLnk = Path.Combine(desktopDir, "MinPDF.lnk");
         if (opts.CreateDesktopShortcut)
         {
-            string desktopDir = opts.Scope == InstallScope.AllUsers
-                ? Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory)
-                : Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
-            CreateShortcut(
-                Path.Combine(desktopDir, "MinPDF.lnk"),
-                exePath,
-                opts.InstallDir,
-                "MinPDF Studio — Trình đọc & chỉnh sửa PDF Native",
-                exePath);
+            CreateShortcutStaSafe(desktopLnk, exePath, opts.InstallDir, shortcutDesc, exePath);
+        }
+        else
+        {
+            TryDeleteFile(desktopLnk);
         }
 
-        // 3. Windows Apps & Features Uninstall Registry Entry
+        // 3. App Paths\MinPDF.exe (enables Win+R "MinPDF" and ShellExecute discovery)
+        using (var appPathKey = root.CreateSubKey(AppPathsSubKey, writable: true))
+        {
+            appPathKey.SetValue(string.Empty, exePath);
+            appPathKey.SetValue("Path", opts.InstallDir);
+        }
+
+        // 4. Windows Apps & Features Uninstall Registry Entry (explicitly embeds --scope!)
         if (opts.RegisterAppsAndFeatures)
         {
             using var key = root.CreateSubKey(UninstallSubKeyPath, writable: true);
-            key.SetValue("DisplayName", $"{ProductName} {ProductVersion}");
+            key.SetValue("DisplayName", ProductName);
             key.SetValue("DisplayVersion", ProductVersion);
             key.SetValue("Publisher", Publisher);
             key.SetValue("DisplayIcon", $"\"{exePath}\",0");
@@ -112,17 +191,17 @@ public static class WindowsIntegrationService
             key.SetValue("EstimatedSize", (int)Math.Max(1024, totalInstalledBytes / 1024), RegistryValueKind.DWord);
             key.SetValue("NoModify", 1, RegistryValueKind.DWord);
             key.SetValue("NoRepair", 1, RegistryValueKind.DWord);
-            key.SetValue("UninstallString", $"\"{uninstallExe}\" --uninstall");
-            key.SetValue("QuietUninstallString", $"\"{uninstallExe}\" --uninstall --silent");
-            key.SetValue("InstallScope", opts.Scope == InstallScope.AllUsers ? "machine" : "user");
+            key.SetValue("UninstallString", $"\"{uninstallExe}\" --uninstall --scope {scopeArg}");
+            key.SetValue("QuietUninstallString", $"\"{uninstallExe}\" --uninstall --scope {scopeArg} --silent");
+            key.SetValue("InstallScope", scopeArg);
         }
 
-        // 4. .pdf File Association (ProgID, OpenWithProgids, Capabilities, RegisteredApplications)
+        // 5. .pdf File Association (ProgID, OpenWithProgids REG_NONE, Applications + DefaultIcon, Capabilities)
         if (opts.RegisterPdfAssociation)
         {
             using (var progKey = root.CreateSubKey($@"Software\Classes\{ProgId}", writable: true))
             {
-                progKey.SetValue(string.Empty, "Tài liệu PDF (MinPDF Studio)");
+                progKey.SetValue(string.Empty, progFriendly);
                 progKey.SetValue("FriendlyTypeName", "MinPDF Studio PDF Document");
                 using var iconKey = progKey.CreateSubKey("DefaultIcon", writable: true);
                 iconKey.SetValue(string.Empty, $"\"{exePath}\",0");
@@ -132,12 +211,14 @@ public static class WindowsIntegrationService
 
             using (var openWithKey = root.CreateSubKey(@"Software\Classes\.pdf\OpenWithProgids", writable: true))
             {
-                openWithKey.SetValue(ProgId, string.Empty, RegistryValueKind.String);
+                openWithKey.SetValue(ProgId, Array.Empty<byte>(), RegistryValueKind.None);
             }
 
             using (var appKey = root.CreateSubKey(@"Software\Classes\Applications\MinPDF.exe", writable: true))
             {
                 appKey.SetValue("FriendlyAppName", ProductName);
+                using var appIcon = appKey.CreateSubKey("DefaultIcon", writable: true);
+                appIcon.SetValue(string.Empty, $"\"{exePath}\",0");
                 using var supp = appKey.CreateSubKey("SupportedTypes", writable: true);
                 supp.SetValue(".pdf", string.Empty);
                 using var cmd = appKey.CreateSubKey(@"shell\open\command", writable: true);
@@ -157,18 +238,47 @@ public static class WindowsIntegrationService
                 regApps.SetValue(ProductName, CapabilitiesSubKey);
             }
         }
+        else
+        {
+            UnregisterPdfAssociationKeys(root);
+        }
 
-        // 5. Explorer Right-Click Context Menu on .pdf files
+        // 6. Explorer Right-Click Context Menu on .pdf files
         if (opts.RegisterExplorerContextMenu)
         {
             using var ctxKey = root.CreateSubKey(ContextMenuSubKey, writable: true);
-            ctxKey.SetValue(string.Empty, "Mở bằng MinPDF");
+            ctxKey.SetValue(string.Empty, contextMenuLabel);
             ctxKey.SetValue("Icon", $"\"{exePath}\",0");
             using var cmdKey = ctxKey.CreateSubKey("command", writable: true);
             cmdKey.SetValue(string.Empty, $"\"{exePath}\" \"%1\"");
         }
+        else
+        {
+            TryDeleteSubKeyTree(root, ContextMenuSubKey);
+        }
 
         NotifyShellAssociationsChanged();
+    }
+
+    private static void UnregisterPdfAssociationKeys(RegistryKey root)
+    {
+        TryDeleteSubKeyTree(root, $@"Software\Classes\{ProgId}");
+        TryDeleteSubKeyTree(root, @"Software\Classes\Applications\MinPDF.exe");
+        TryDeleteSubKeyTree(root, @"Software\MinPDF");
+
+        try
+        {
+            using var openWith = root.OpenSubKey(@"Software\Classes\.pdf\OpenWithProgids", writable: true);
+            openWith?.DeleteValue(ProgId, throwOnMissingValue: false);
+        }
+        catch { }
+
+        try
+        {
+            using var regApps = root.OpenSubKey(@"Software\RegisteredApplications", writable: true);
+            regApps?.DeleteValue(ProductName, throwOnMissingValue: false);
+        }
+        catch { }
     }
 
     public static void UnregisterInstallation(InstallScope scope)
@@ -191,26 +301,41 @@ public static class WindowsIntegrationService
 
         // 2. Clean Registry keys safely
         TryDeleteSubKeyTree(root, UninstallSubKeyPath);
-        TryDeleteSubKeyTree(root, $@"Software\Classes\{ProgId}");
-        TryDeleteSubKeyTree(root, @"Software\Classes\Applications\MinPDF.exe");
+        TryDeleteSubKeyTree(root, AppPathsSubKey);
         TryDeleteSubKeyTree(root, ContextMenuSubKey);
-        TryDeleteSubKeyTree(root, @"Software\MinPDF");
-
-        try
-        {
-            using var openWith = root.OpenSubKey(@"Software\Classes\.pdf\OpenWithProgids", writable: true);
-            openWith?.DeleteValue(ProgId, throwOnMissingValue: false);
-        }
-        catch { }
-
-        try
-        {
-            using var regApps = root.OpenSubKey(@"Software\RegisteredApplications", writable: true);
-            regApps?.DeleteValue(ProductName, throwOnMissingValue: false);
-        }
-        catch { }
+        UnregisterPdfAssociationKeys(root);
 
         NotifyShellAssociationsChanged();
+    }
+
+    /// <summary>
+    /// Ensures COM ShellLinkCoClass is invoked on an STA thread (safe even when called from Task.Run MTA threads).
+    /// </summary>
+    public static void CreateShortcutStaSafe(string shortcutPath, string targetExe, string workingDir, string description, string iconLocation)
+    {
+        if (Thread.CurrentThread.GetApartmentState() == ApartmentState.STA)
+        {
+            CreateShortcut(shortcutPath, targetExe, workingDir, description, iconLocation);
+            return;
+        }
+
+        Exception? threadEx = null;
+        var sta = new Thread(() =>
+        {
+            try
+            {
+                CreateShortcut(shortcutPath, targetExe, workingDir, description, iconLocation);
+            }
+            catch (Exception ex)
+            {
+                threadEx = ex;
+            }
+        });
+        sta.SetApartmentState(ApartmentState.STA);
+        sta.Start();
+        sta.Join();
+        if (threadEx != null)
+            throw threadEx;
     }
 
     public static void CreateShortcut(string shortcutPath, string targetExe, string workingDir, string description, string iconLocation)
@@ -251,7 +376,6 @@ public static class WindowsIntegrationService
     {
         try
         {
-            // SHCNE_ASSOCCHANGED = 0x08000000, SHCNF_IDLIST = 0x0000
             SHChangeNotify(0x08000000, 0x0000, IntPtr.Zero, IntPtr.Zero);
         }
         catch { }

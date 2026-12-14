@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.Versioning;
 using System.Threading.Tasks;
 using MinPDF.Native.Controls;
 using MinPDF.Native.Models;
@@ -11,6 +12,8 @@ using MinPDF.Setup.Models;
 using MinPDF.Setup.Services;
 using MinPDF.Setup.ViewModels;
 using Xunit;
+
+[assembly: SupportedOSPlatform("windows")]
 
 namespace MinPDF.Native.Tests;
 
@@ -47,7 +50,7 @@ public class MinPdfNativeTests
     [Fact]
     public void RustCoreFfi_MergesCompressesUpdatesMetadata_AndStampsVectorOverlays()
     {
-        Assert.Equal("2.0.0", RustPdfBridge.GetCoreVersion());
+        Assert.Equal("2.1.0", RustPdfBridge.GetCoreVersion());
 
         byte[] sample = SkiaPdfOverlayService.GenerateInteractiveSamplePdf();
 
@@ -293,10 +296,331 @@ public class MinPdfNativeTests
             Assert.False(File.Exists(Path.Combine(installDir, "MinPDF.Setup.exe")));
             Assert.False(File.Exists(Path.Combine(installDir, ".ready")));
             Assert.False(File.Exists(Path.Combine(installDir, "debug.pdb")));
+            Assert.True(File.Exists(Path.Combine(installDir, InstallEngineService.ManifestFileName)));
+
+            // Place an unrelated user file in the same install folder and confirm manifest-safe uninstall preserves it!
+            string userFile = Path.Combine(installDir, "my_important_contract.pdf");
+            await File.WriteAllTextAsync(userFile, "user-owned-data");
+            await InstallEngineService.RunUninstallAsync(installDir, InstallScope.CurrentUser, removeUserData: false, null, default);
+            Assert.False(File.Exists(Path.Combine(installDir, "MinPDF.exe")));
+            Assert.True(File.Exists(userFile), "Manifest-based uninstall MUST NEVER delete unrelated user files!");
         }
         finally
         {
             if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
         }
+    }
+
+    [Fact]
+    public void Aes256Encryption_DecryptsAndRendersInPdfium_AndSupportsDecryption()
+    {
+        byte[] sample = SkiaPdfOverlayService.GenerateInteractiveSamplePdf();
+        const string userPwd = "MinPDF@2026!VN";
+        const string ownerPwd = "Owner#2026";
+
+        byte[] encrypted = RustPdfBridge.EncryptPdf(sample, new PdfEncryptOptionsDto
+        {
+            UserPassword = userPwd,
+            OwnerPassword = ownerPwd,
+            Permissions = new PdfPermissionsDto { Print = true, Copy = false, Modify = false, Annotate = true }
+        });
+
+        var info = RustPdfBridge.InspectEncryption(encrypted);
+        Assert.True(info.IsEncrypted);
+        Assert.Equal(5, info.Version);
+        Assert.Equal(6, info.Revision);
+        Assert.Equal(256, info.KeyBits);
+        Assert.True(info.Permissions.Print);
+        Assert.False(info.Permissions.Copy);
+        Assert.False(info.Permissions.Modify);
+
+        // PDFium must require password and reject wrong password
+        var (noPwdHandle, needsPwd1, _) = PdfiumNative.PdfiumDocumentHandle.Load(encrypted, null);
+        Assert.Null(noPwdHandle);
+        Assert.True(needsPwd1);
+
+        var (wrongHandle, needsPwd2, _) = PdfiumNative.PdfiumDocumentHandle.Load(encrypted, "wrong-password");
+        Assert.Null(wrongHandle);
+        Assert.True(needsPwd2);
+
+        // PDFium must open & extract text with correct AES-256 password!
+        var (okHandle, needsPwd3, err) = PdfiumNative.PdfiumDocumentHandle.Load(encrypted, userPwd);
+        Assert.Null(err);
+        Assert.False(needsPwd3);
+        Assert.NotNull(okHandle);
+        using (okHandle!)
+        {
+            Assert.Equal(3, okHandle.PageCount);
+            Assert.Contains("MINPDF-2026-VN-0891", okHandle.ExtractPageText(0));
+        }
+
+        // Decrypt back to plaintext PDF
+        byte[] decrypted = RustPdfBridge.DecryptPdf(encrypted, userPwd);
+        var plainInfo = RustPdfBridge.InspectEncryption(decrypted);
+        Assert.False(plainInfo.IsEncrypted);
+        var (plainHandle, plainNeedsPwd, plainErr) = PdfiumNative.PdfiumDocumentHandle.Load(decrypted, null);
+        Assert.Null(plainErr);
+        Assert.False(plainNeedsPwd);
+        Assert.NotNull(plainHandle);
+        plainHandle!.Dispose();
+    }
+
+    [Fact]
+    public void InteractiveAnnots_RoundtripEditReplyAndDelete_PreserveIso32000Annots()
+    {
+        byte[] sample = SkiaPdfOverlayService.GenerateInteractiveSamplePdf();
+        var visiblePages = new List<PageDescriptorItem>
+        {
+            new() { SourcePage = 1, WidthPt = 595.28, HeightPt = 841.89 },
+            new() { SourcePage = 2, WidthPt = 595.28, HeightPt = 841.89 },
+            new() { SourcePage = 3, WidthPt = 595.28, HeightPt = 841.89 }
+        };
+
+        var initialAnns = new List<PdfAnnotationItem>
+        {
+            new()
+            {
+                PageNumber = 1,
+                Kind = AnnotationKind.Highlight,
+                ColorHex = "#F59E0B",
+                Opacity = 0.42,
+                QuadRects = new List<NormalizedRect> { new(0.10, 0.20, 0.45, 0.03) },
+                Text = "Điều khoản quan trọng"
+            },
+            new()
+            {
+                PageNumber = 1,
+                Kind = AnnotationKind.Note,
+                ColorHex = "#FDE68A",
+                Opacity = 0.95,
+                Rect = new NormalizedRect(0.65, 0.25, 0.22, 0.08),
+                Text = "Cần rà soát lại phần thanh toán",
+                Author = "Nguyễn An",
+                Replies = new List<AnnotationReplyItem>
+                {
+                    new() { Author = "Trần Bình", Text = "Đã xác nhận số liệu!" },
+                    new() { Author = "Lê Chi", Text = "Đồng ý phê duyệt." }
+                }
+            },
+            new()
+            {
+                PageNumber = 2,
+                Kind = AnnotationKind.Rect,
+                ColorHex = "#3B82F6",
+                FillColorHex = "#93C5FD",
+                StrokeWidth = 2.5,
+                Opacity = 0.85,
+                Rect = new NormalizedRect(0.15, 0.30, 0.35, 0.15)
+            },
+            new()
+            {
+                PageNumber = 2,
+                Kind = AnnotationKind.Arrow,
+                ColorHex = "#F43F5E",
+                StrokeWidth = 2.0,
+                Points = new List<NormalizedPoint> { new(0.1, 0.5), new(0.4, 0.6) }
+            },
+            new()
+            {
+                PageNumber = 3,
+                Kind = AnnotationKind.Ink,
+                ColorHex = "#10B981",
+                StrokeWidth = 3.0,
+                Points = new List<NormalizedPoint> { new(0.2, 0.2), new(0.3, 0.25), new(0.4, 0.22) }
+            },
+            new()
+            {
+                PageNumber = 3,
+                Kind = AnnotationKind.Stamp,
+                ColorHex = "#10B981",
+                Rect = new NormalizedRect(0.55, 0.70, 0.30, 0.08),
+                Text = "APPROVED"
+            }
+        };
+
+        byte[] saved = RustPdfBridge.ApplyEditsAndOverlays(sample, visiblePages, initialAnns, Array.Empty<PdfTextEditItem>());
+        var reloaded = RustPdfBridge.ReadInteractiveAnnotations(saved, visiblePages);
+        Assert.Equal(6, reloaded.Count);
+
+        var note = reloaded.Single(a => a.Kind == AnnotationKind.Note);
+        Assert.Equal("Cần rà soát lại phần thanh toán", note.Text);
+        Assert.Equal(2, note.Replies.Count);
+        Assert.NotNull(note.NativeObjNum);
+
+        var hl = reloaded.Single(a => a.Kind == AnnotationKind.Highlight);
+        Assert.NotNull(hl.NativeObjNum);
+
+        // Edit note + add 3rd reply + delete Highlight permanently!
+        note.Text = "Đã hoàn tất rà soát!";
+        note.Replies.Add(new AnnotationReplyItem { Author = "Giám đốc", Text = "Ký duyệt ngay" });
+        note.IsModified = true;
+        reloaded.Remove(hl);
+
+        byte[] saved2 = RustPdfBridge.ApplyEditsAndOverlays(
+            saved, visiblePages, reloaded, Array.Empty<PdfTextEditItem>(),
+            deletedNativeAnnotIds: new[] { hl.NativeObjNum!.Value });
+
+        var reloaded2 = RustPdfBridge.ReadInteractiveAnnotations(saved2, visiblePages);
+        Assert.Equal(5, reloaded2.Count);
+        Assert.DoesNotContain(reloaded2, a => a.Kind == AnnotationKind.Highlight);
+        var updatedNote = reloaded2.Single(a => a.Kind == AnnotationKind.Note);
+        Assert.Equal("Đã hoàn tất rà soát!", updatedNote.Text);
+        Assert.Equal(3, updatedNote.Replies.Count);
+    }
+
+    [Fact]
+    public void DigitalSignature_IncrementalMultiSign_PreservesPriorSignaturesAndDetectsTampering()
+    {
+        byte[] sample = SkiaPdfOverlayService.GenerateInteractiveSamplePdf();
+
+        byte[] p12Alice = DigitalSignatureService.GenerateSelfSignedPkcs12("Nguyễn Alice", "MinPDF Corp", "alice@minpdf.local", "pwdA");
+        byte[] p12Bob = DigitalSignatureService.GenerateSelfSignedPkcs12("Trần Bob", "Partner LLC", "bob@partner.local", "pwdB");
+
+        // 1st Incremental Signature
+        byte[] signed1 = DigitalSignatureService.SignPdfIncremental(sample, p12Alice, "pwdA", new PdfSignatureRequestDto
+        {
+            SignerName = "Nguyễn Alice",
+            Reason = "Ký duyệt lần 1",
+            Location = "Hà Nội",
+            PageNumber = 1,
+            VisibleRect = new[] { 0.58, 0.84, 0.36, 0.095 }
+        });
+
+        var v1 = DigitalSignatureService.VerifyPdfSignatures(signed1);
+        Assert.Single(v1);
+        Assert.True(v1[0].DocumentIntact);
+        Assert.True(v1[0].CoversWholeDocument);
+        Assert.True(v1[0].CertificateDateValid);
+        Assert.True(v1[0].IsSelfSigned);
+
+        // 2nd Incremental Signature on top of signed1 -> MUST preserve 1st signature integrity!
+        byte[] signed2 = DigitalSignatureService.SignPdfIncremental(signed1, p12Bob, "pwdB", new PdfSignatureRequestDto
+        {
+            SignerName = "Trần Bob",
+            Reason = "Đối tác ký xác nhận",
+            Location = "TP.HCM",
+            PageNumber = 1,
+            VisibleRect = new[] { 0.58, 0.72, 0.36, 0.095 }
+        });
+
+        var v2 = DigitalSignatureService.VerifyPdfSignatures(signed2);
+        Assert.Equal(2, v2.Count);
+        Assert.All(v2, s => Assert.True(s.DocumentIntact, $"Signature {s.FieldName} should remain cryptographically intact!"));
+        Assert.Contains(v2, s => !s.CoversWholeDocument); // 1st sig covers revision 1
+        Assert.Contains(v2, s => s.CoversWholeDocument);  // 2nd sig covers final revision
+
+        // Tamper 1 byte in early PDF body -> MUST break cryptographic verification!
+        byte[] tampered = (byte[])signed2.Clone();
+        tampered[25] ^= 0xFF;
+        var vTampered = DigitalSignatureService.VerifyPdfSignatures(tampered);
+        Assert.Contains(vTampered, s => !s.DocumentIntact);
+    }
+
+    [Fact]
+    public void TrueRedaction_PurgesTextFromEncryptedPdf_AndPreservesPassword()
+    {
+        byte[] sample = SkiaPdfOverlayService.GenerateInteractiveSamplePdf();
+        const string pwd = "Secret#Redact2026";
+        byte[] encrypted = RustPdfBridge.EncryptPdf(sample, new PdfEncryptOptionsDto
+        {
+            UserPassword = pwd,
+            OwnerPassword = pwd
+        });
+
+        byte[] redacted = RustPdfBridge.RedactPdf(encrypted, new PdfRedactionRequestDto
+        {
+            ScrubMetadata = true,
+            DrawRedactionBoxes = true,
+            Password = pwd,
+            Regions = new List<PdfRedactionRegionDto>
+            {
+                new()
+                {
+                    PageNumber = 1,
+                    X = 0.0, Y = 0.0, Width = 1.0, Height = 1.0,
+                    IsNormalized = true,
+                    FillColorHex = "#000000",
+                    OverlayText = "[REDACTED]"
+                }
+            }
+        });
+
+        Assert.True(RustPdfBridge.InspectEncryption(redacted).IsEncrypted);
+        var (handle, _, err) = PdfiumNative.PdfiumDocumentHandle.Load(redacted, pwd);
+        Assert.Null(err);
+        Assert.NotNull(handle);
+        using (handle!)
+        {
+            string p1Text = handle.ExtractPageText(0);
+            Assert.DoesNotContain("MINPDF-2026-VN-0891", p1Text);
+        }
+    }
+
+    [Fact]
+    public async Task WorkspaceViewModel_PreservesUnsavedEditsOnCompress_AndHandlesPageUidAndExport()
+    {
+        var vm = new WorkspaceViewModel();
+        vm.OpenSampleDocument();
+        var tab = vm.ActiveTab!;
+
+        // Add annotation anchored to Page 2, then insert blank page after Page 1 -> annotation MUST follow Page 2 -> Page 3!
+        tab.AddAnnotation(new PdfAnnotationItem
+        {
+            PageNumber = 2,
+            Kind = AnnotationKind.Note,
+            Rect = new NormalizedRect(0.2, 0.2, 0.25, 0.08),
+            Text = "Ghi chú neo vào trang 2"
+        });
+        vm.InsertBlankPageAfterCurrent();
+        Assert.Equal(4, tab.VisiblePageCount);
+        Assert.Equal(3, tab.Annotations.Single().PageNumber);
+
+        // Compress MUST serialize pending edits first (never discard user annotations!) and reset Undo stack
+        await vm.CompressActiveAsync("lossless");
+        Assert.False(tab.CanUndo);
+        Assert.Equal(4, tab.VisiblePageCount);
+        Assert.Single(tab.Annotations);
+        Assert.Equal("Ghi chú neo vào trang 2", tab.Annotations[0].Text);
+
+        // Verify Regex search, Page range parsing, and Export (PNG + Markdown)
+        var parsedRange = WorkspaceViewModel.ParsePageRanges("1-2, 4", 4);
+        Assert.Equal(new uint[] { 1, 2, 4 }, parsedRange);
+
+        var regexMatches = tab.PdfHandle.SearchDocument(@"MINPDF-\d{4}-VN-\d{4}", tab.GetVisiblePages(), false, useRegex: true);
+        Assert.NotEmpty(regexMatches);
+
+        byte[] png = SkiaPdfOverlayService.ExportPageToImage(
+            tab.PdfHandle, tab.GetVisiblePages()[0], 0, PaperTheme.Original,
+            Array.Empty<PdfAnnotationItem>(), Array.Empty<PdfTextEditItem>(), dpi: 96, asJpeg: false);
+        Assert.True(png.Length > 1000 && png[0] == 0x89 && png[1] == 0x50); // PNG signature
+
+        string md = SkiaPdfOverlayService.ExportDocumentText(tab.PdfHandle, tab.GetVisiblePages(), Array.Empty<PdfTextEditItem>(), "md");
+        Assert.Contains("## Page 1", md);
+        Assert.Contains("MINPDF", md);
+
+        vm.DisposeAllTabs();
+    }
+
+    [Fact]
+    public void SetupEngine_BlocksUnsafeTargetDirectories_AndParsesExtendedCliArgs()
+    {
+        Assert.False(InstallEngineService.ValidateTargetDirectory(@"C:\", null).IsValid);
+        Assert.False(InstallEngineService.ValidateTargetDirectory(Environment.GetFolderPath(Environment.SpecialFolder.Windows), null).IsValid);
+        Assert.False(InstallEngineService.ValidateTargetDirectory(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), null).IsValid);
+        Assert.False(InstallEngineService.ValidateTargetDirectory(@"C:\Temp\Stage", @"C:\Temp\Stage").IsValid);
+        Assert.True(InstallEngineService.ValidateTargetDirectory(@"D:\Apps\MinPDF", @"C:\Temp\Stage").IsValid);
+
+        // Verify Quote handles trailing backslash safely (Windows CommandLineToArgvW rule)
+        Assert.Equal(@"""D:\My Folder\\""", InstallEngineService.Quote(@"D:\My Folder\"));
+
+        // Verify --key=value, /D=..., and --no-shortcuts leaving RegisterAppsAndFeatures intact
+        var parsed = SetupCliArgs.Parse(new[] { "--scope=machine", "/D=D:\\Custom Apps\\MinPDF", "--no-shortcuts", "--lang=en" });
+        Assert.Equal(InstallScope.AllUsers, parsed.Scope);
+        Assert.Equal(@"D:\Custom Apps\MinPDF", parsed.InstallDir);
+        Assert.True(parsed.NoShortcuts);
+        Assert.False(parsed.CreateDesktopShortcut);
+        Assert.False(parsed.CreateStartMenuShortcut);
+        Assert.True(parsed.RegisterAppsAndFeatures ?? true);
+        Assert.Equal(false, parsed.IsVietnamese);
     }
 }

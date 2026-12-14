@@ -1,29 +1,32 @@
 using System;
-using System.IO;
+using System.Runtime.Versioning;
 using System.Threading.Tasks;
 using Avalonia;
 using MinPDF.Setup.Models;
 using MinPDF.Setup.Services;
+
+[assembly: SupportedOSPlatform("windows")]
 
 namespace MinPDF.Setup;
 
 internal static class Program
 {
     public static SetupCliArgs ParsedArgs { get; private set; } = new();
+    public static int PendingExitCode { get; set; }
 
     [STAThread]
     public static int Main(string[] args)
     {
         ParsedArgs = SetupCliArgs.Parse(args);
 
-        // Headless --silent mode (for enterprise deployment & future Auto-Updater)
+        // Headless --silent mode (enterprise deployment / Winget / Auto-Updater)
         if (ParsedArgs.Silent)
         {
             return RunSilentHeadlessAsync(ParsedArgs).GetAwaiter().GetResult();
         }
 
         BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
-        return 0;
+        return PendingExitCode;
     }
 
     private static async Task<int> RunSilentHeadlessAsync(SetupCliArgs cli)
@@ -35,10 +38,17 @@ internal static class Program
                 string target = cli.InstallDir ?? InstallEngineService.ResolveUninstallDirFromSelf();
                 if (string.IsNullOrWhiteSpace(target)) return 1;
                 var scope = cli.Scope ?? InstallEngineService.InferScopeFromPath(target);
-                if (!cli.UninstallFromTemp &&
-                    InstallEngineService.TrySpawnTempUninstallerIfNeeded(target, scope, cli.RemoveUserData, silent: true))
+                if (!cli.UninstallFromTemp)
                 {
-                    return 0;
+                    var (handedOff, cancelled, exitCode) = InstallEngineService.TrySpawnTempUninstallerIfNeeded(
+                        target,
+                        scope,
+                        cli.RemoveUserData,
+                        silent: true,
+                        isVietnamese: cli.IsVietnamese ?? true,
+                        isDarkTheme: cli.IsDarkTheme ?? true);
+                    if (cancelled) return 1223;
+                    if (handedOff) return exitCode;
                 }
                 await InstallEngineService.RunUninstallAsync(target, scope, cli.RemoveUserData, null, default);
                 InstallEngineService.ScheduleTempSelfCleanupIfTemp();
@@ -57,11 +67,22 @@ internal static class Program
                     InstallDir = target,
                     Scope = scope,
                     CreateDesktopShortcut = !cli.NoShortcuts && (cli.CreateDesktopShortcut ?? true),
-                    CreateStartMenuShortcut = !cli.NoShortcuts,
+                    CreateStartMenuShortcut = !cli.NoShortcuts && (cli.CreateStartMenuShortcut ?? true),
                     RegisterPdfAssociation = !cli.NoAssoc && (cli.RegisterPdfAssociation ?? true),
                     RegisterExplorerContextMenu = !cli.NoAssoc && (cli.RegisterExplorerContextMenu ?? true),
-                    RegisterAppsAndFeatures = !cli.NoShortcuts
+                    RegisterAppsAndFeatures = cli.RegisterAppsAndFeatures ?? true,
+                    IsVietnamese = cli.IsVietnamese ?? true
                 };
+
+                if (InstallEngineService.RequiresElevation(opts.Scope, opts.InstallDir))
+                {
+                    var (launched, exitCode) = InstallEngineService.TryRelaunchElevated(
+                        opts,
+                        isDarkTheme: cli.IsDarkTheme ?? true,
+                        silent: true,
+                        waitForExit: true);
+                    return launched ? exitCode : 740; // ERROR_ELEVATION_REQUIRED
+                }
 
                 await InstallEngineService.RunInstallAsync(opts, null, default);
                 return 0;

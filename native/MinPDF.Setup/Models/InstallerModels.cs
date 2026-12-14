@@ -29,6 +29,7 @@ public sealed class InstallOptions
     public bool RegisterPdfAssociation { get; set; } = true;
     public bool RegisterExplorerContextMenu { get; set; } = true;
     public bool RegisterAppsAndFeatures { get; set; } = true;
+    public bool IsVietnamese { get; set; } = true;
 }
 
 public sealed class ExistingInstallInfo
@@ -36,6 +37,7 @@ public sealed class ExistingInstallInfo
     public string Version { get; init; } = string.Empty;
     public string InstallLocation { get; init; } = string.Empty;
     public InstallScope Scope { get; init; } = InstallScope.CurrentUser;
+    public bool IsLegacyTauri { get; init; }
 }
 
 public sealed record InstallProgressReport(
@@ -58,8 +60,12 @@ public sealed class SetupCliArgs
     public bool NoShortcuts { get; set; }
     public bool NoAssoc { get; set; }
     public bool? CreateDesktopShortcut { get; set; }
+    public bool? CreateStartMenuShortcut { get; set; }
     public bool? RegisterPdfAssociation { get; set; }
     public bool? RegisterExplorerContextMenu { get; set; }
+    public bool? RegisterAppsAndFeatures { get; set; }
+    public bool? IsVietnamese { get; set; }
+    public bool? IsDarkTheme { get; set; }
     public string? CapturePreviewDir { get; set; }
 
     public static SetupCliArgs Parse(string[] args)
@@ -67,9 +73,24 @@ public sealed class SetupCliArgs
         var result = new SetupCliArgs();
         for (int i = 0; i < args.Length; i++)
         {
-            string a = args[i].Trim();
-            string low = a.ToLowerInvariant();
-            string? NextVal() => (i + 1 < args.Length) ? args[++i] : null;
+            string raw = args[i].Trim();
+            if (string.IsNullOrEmpty(raw)) continue;
+
+            string key = raw;
+            string? inlineVal = null;
+            int eqIdx = raw.IndexOf('=');
+            if (eqIdx > 0)
+            {
+                key = raw[..eqIdx];
+                inlineVal = raw[(eqIdx + 1)..].Trim('"');
+            }
+
+            string low = key.ToLowerInvariant();
+            string? NextVal()
+            {
+                if (inlineVal != null) return inlineVal;
+                return (i + 1 < args.Length) ? args[++i] : null;
+            }
 
             switch (low)
             {
@@ -81,6 +102,7 @@ public sealed class SetupCliArgs
                     break;
                 case "--install-dir":
                 case "/d":
+                case "-d":
                     result.InstallDir = NextVal();
                     break;
                 case "--scope":
@@ -90,6 +112,7 @@ public sealed class SetupCliArgs
                     break;
                 case "--silent":
                 case "/s":
+                case "/silent":
                 case "-s":
                     result.Silent = true;
                     break;
@@ -109,18 +132,36 @@ public sealed class SetupCliArgs
                     break;
                 case "--no-shortcuts":
                     result.NoShortcuts = true;
+                    result.CreateDesktopShortcut = false;
+                    result.CreateStartMenuShortcut = false;
                     break;
                 case "--no-assoc":
                     result.NoAssoc = true;
+                    result.RegisterPdfAssociation = false;
+                    result.RegisterExplorerContextMenu = false;
                     break;
                 case "--desktop":
                     result.CreateDesktopShortcut = ParseBool(NextVal(), true);
+                    break;
+                case "--start-menu":
+                    result.CreateStartMenuShortcut = ParseBool(NextVal(), true);
                     break;
                 case "--assoc":
                     result.RegisterPdfAssociation = ParseBool(NextVal(), true);
                     break;
                 case "--context-menu":
                     result.RegisterExplorerContextMenu = ParseBool(NextVal(), true);
+                    break;
+                case "--arp":
+                    result.RegisterAppsAndFeatures = ParseBool(NextVal(), true);
+                    break;
+                case "--lang":
+                    var lang = NextVal()?.Trim().ToLowerInvariant();
+                    if (lang is "en" or "english") result.IsVietnamese = false;
+                    else if (lang is "vi" or "vn" or "vietnamese") result.IsVietnamese = true;
+                    break;
+                case "--dark":
+                    result.IsDarkTheme = ParseBool(NextVal(), true);
                     break;
                 case "--capture-preview":
                     result.CapturePreviewDir = NextVal();

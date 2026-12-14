@@ -1,19 +1,34 @@
 use minpdf_sfx::format::pack_sfx;
 use std::env;
+use std::ffi::OsString;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
-    let args: Vec<String> = env::args().collect();
+    let args: Vec<OsString> = env::args_os().collect();
     if args.len() < 4 {
-        eprintln!("Usage: minpdf_sfx_pack <stub.exe> <stage_dir> <output_setup.exe> [zstd_level=19]");
+        eprintln!(
+            "Usage: minpdf_sfx_pack <stub.exe> <stage_dir> <output_setup.exe> [zstd_level=19]"
+        );
         return ExitCode::from(2);
     }
 
     let stub_path = PathBuf::from(&args[1]);
     let stage_dir = PathBuf::from(&args[2]);
     let output_path = PathBuf::from(&args[3]);
-    let level: i32 = args.get(4).and_then(|s| s.parse().ok()).unwrap_or(19);
+    let level: i32 = match args.get(4) {
+        None => 19,
+        Some(raw) => match raw.to_string_lossy().parse::<i32>() {
+            Ok(v) if (1..=22).contains(&v) => v,
+            _ => {
+                eprintln!(
+                    "ERROR: invalid zstd_level '{}' (expected integer 1..=22)",
+                    raw.to_string_lossy()
+                );
+                return ExitCode::from(2);
+            }
+        },
+    };
 
     match pack_sfx(&stub_path, &stage_dir, &output_path, level) {
         Ok((footer, raw_bytes, total_bytes)) => {

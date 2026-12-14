@@ -11,7 +11,7 @@
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
     <AssemblyName>MinPDF</AssemblyName>
     <RootNamespace>MinPDF.Native</RootNamespace>
-    <Version>2.0.0</Version>
+    <Version>2.1.0</Version>
     <Product>MinPDF Studio Native</Product>
   </PropertyGroup>
 
@@ -23,6 +23,7 @@
     <PackageReference Include="Avalonia.Skia" Version="11.3.23" />
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.0" />
     <PackageReference Include="bblanchon.PDFium.Win32" Version="161.0.8206" />
+    <PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.16" />
   </ItemGroup>
 
   <!-- Reuse official MinPDF 3D Logo & Vietnamese Unicode Fonts directly from repo -->
@@ -37,22 +38,34 @@
     <AvaloniaResource Include="..\..\public\fonts\mono-regular.ttf" Link="Assets\Fonts\mono-regular.ttf" />
   </ItemGroup>
 
-  <!-- Bundle native Rust minpdf_core.dll alongside executable -->
+  <!-- Bundle native Rust minpdf_core.dll alongside executable (supports Cargo workspace root or crate-local target) -->
   <ItemGroup>
+    <None Include="..\..\target\release\minpdf_core.dll"
+          Condition="Exists('..\..\target\release\minpdf_core.dll')"
+          Link="minpdf_core.dll"
+          CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\target\debug\minpdf_core.dll"
+          Condition="!Exists('..\..\target\release\minpdf_core.dll') And Exists('..\..\target\debug\minpdf_core.dll')"
+          Link="minpdf_core.dll"
+          CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\crates\minpdf-core\target\release\minpdf_core.dll"
-          Condition="Exists('..\..\crates\minpdf-core\target\release\minpdf_core.dll')"
+          Condition="!Exists('..\..\target\release\minpdf_core.dll') And !Exists('..\..\target\debug\minpdf_core.dll') And Exists('..\..\crates\minpdf-core\target\release\minpdf_core.dll')"
           Link="minpdf_core.dll"
           CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\crates\minpdf-core\target\debug\minpdf_core.dll"
-          Condition="!Exists('..\..\crates\minpdf-core\target\release\minpdf_core.dll') And Exists('..\..\crates\minpdf-core\target\debug\minpdf_core.dll')"
+          Condition="!Exists('..\..\target\release\minpdf_core.dll') And !Exists('..\..\target\debug\minpdf_core.dll') And !Exists('..\..\crates\minpdf-core\target\release\minpdf_core.dll') And Exists('..\..\crates\minpdf-core\target\debug\minpdf_core.dll')"
           Link="minpdf_core.dll"
           CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
-  <!-- Ensure x64 pdfium.dll from bblanchon.PDFium.Win32 is copied cleanly next to MinPDF.exe -->
+  <!-- Ensure x64 pdfium.dll from exact pinned bblanchon.PDFium.Win32 version is copied cleanly next to MinPDF.exe -->
   <Target Name="CopyPdfiumNativeDll" AfterTargets="Build">
+    <PropertyGroup>
+      <_PinnedPdfium>$(NuGetPackageRoot)bblanchon.pdfium.win32\161.0.8206\runtimes\win-x64\native\pdfium.dll</_PinnedPdfium>
+    </PropertyGroup>
     <ItemGroup>
-      <_PdfiumWin64 Include="$(NuGetPackageRoot)bblanchon.pdfium.win32\**\runtimes\win-x64\native\pdfium.dll" />
+      <_PdfiumWin64 Include="$(_PinnedPdfium)" Condition="Exists('$(_PinnedPdfium)')" />
+      <_PdfiumWin64 Include="$(NuGetPackageRoot)bblanchon.pdfium.win32\**\runtimes\win-x64\native\pdfium.dll" Condition="!Exists('$(_PinnedPdfium)')" />
     </ItemGroup>
     <Copy SourceFiles="@(_PdfiumWin64)" DestinationFolder="$(OutputPath)" SkipUnchangedFiles="true" Condition="'@(_PdfiumWin64)' != ''" />
   </Target>

@@ -4,6 +4,7 @@ using System.Collections.ObjectModel;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Styling;
@@ -26,8 +27,12 @@ public partial class WorkspaceViewModel : ObservableObject
     public ObservableCollection<DocumentTabViewModel> Tabs { get; } = new();
     public ObservableCollection<RecentDocumentEntry> RecentFiles { get; } = new();
     public ObservableCollection<ShortcutRowItem> FilteredShortcuts { get; } = new();
+    public ObservableCollection<CommandPaletteItem> FilteredCommands { get; } = new();
 
     [ObservableProperty] private DocumentTabViewModel? _activeTab;
+    [ObservableProperty] private DocumentTabViewModel? _secondaryTab;
+    [ObservableProperty] private bool _splitViewEnabled;
+
     [ObservableProperty] private WorkspaceMode _mode = WorkspaceMode.View;
     [ObservableProperty] private ActiveTool _activeTool = ActiveTool.Select;
     [ObservableProperty] private PaperTheme _paperTheme = PaperTheme.Original;
@@ -42,6 +47,7 @@ public partial class WorkspaceViewModel : ObservableObject
 
     // Active Tool Style Settings
     [ObservableProperty] private string _strokeColor = "#60A5FA";
+    [ObservableProperty] private string _fillColor = "transparent";
     [ObservableProperty] private double _strokeWidth = 2.5;
     [ObservableProperty] private double _toolOpacity = 0.85;
     [ObservableProperty] private bool _toolDashed;
@@ -52,30 +58,144 @@ public partial class WorkspaceViewModel : ObservableObject
     [ObservableProperty] private bool _textUnderline;
     [ObservableProperty] private string _textAlign = "left";
     [ObservableProperty] private string _textColor = "#111827";
+    [ObservableProperty] private string _textBackgroundColor = "transparent";
+    [ObservableProperty] private string _newNoteReplyText = string.Empty;
 
-    // Search State
+    // Search State (now supports Regex!)
     [ObservableProperty] private string _searchQuery = string.Empty;
     [ObservableProperty] private bool _searchCaseSensitive;
+    [ObservableProperty] private bool _searchUseRegex;
     [ObservableProperty] private int _activeSearchMatchIndex;
 
-    // Overlays / Modals
+    // Security / Encryption / Redaction / Digital Signature State
+    [ObservableProperty] private string _encryptUserPassword = string.Empty;
+    [ObservableProperty] private string _encryptOwnerPassword = string.Empty;
+    [ObservableProperty] private bool _permPrint = true;
+    [ObservableProperty] private bool _permCopy = true;
+    [ObservableProperty] private bool _permModify = true;
+    [ObservableProperty] private bool _permAnnotate = true;
+
+    [ObservableProperty] private string _signSignerName = Environment.UserName;
+    [ObservableProperty] private string _signReason = "Phê duyệt tài liệu / Document Approved";
+    [ObservableProperty] private string _signLocation = "Việt Nam";
+    [ObservableProperty] private string _signP12Password = string.Empty;
+    [ObservableProperty] private string _signP12Label = string.Empty;
+    public byte[]? LoadedP12Bytes { get; set; }
+
+    // Password Unlock Modal State
+    [ObservableProperty] private bool _passwordModalOpen;
+    [ObservableProperty] private string _unlockPasswordInput = string.Empty;
+    [ObservableProperty] private string _unlockErrorMessage = string.Empty;
+    public PendingEncryptedPdfRequest? PendingEncryptedPdf { get; private set; }
+
+    // Unsaved-Changes Confirmation Modal State
+    [ObservableProperty] private bool _unsavedConfirmOpen;
+    [ObservableProperty] private string _unsavedConfirmMessage = string.Empty;
+
+    // Overlays / Modals & Studio Tools
     [ObservableProperty] private bool _commandPaletteOpen;
     [ObservableProperty] private string _commandQuery = string.Empty;
     [ObservableProperty] private bool _shortcutsModalOpen;
     [ObservableProperty] private string _shortcutFilter = string.Empty;
     [ObservableProperty] private bool _toolsModalOpen;
-    [ObservableProperty] private string _activeToolModalTab = "compress"; // compress | metadata | merge
+    [ObservableProperty] private string _splitPagesInput = "1";
     [ObservableProperty] private PdfMetadataDto _editingMetadata = new();
+
+    // Watermark & Header/Footer Editing
+    [ObservableProperty] private bool _watermarkEnabled;
+    [ObservableProperty] private string _watermarkText = "BẢN NHÁP / CONFIDENTIAL";
+    [ObservableProperty] private double _watermarkOpacity = 0.22;
+    [ObservableProperty] private bool _headerFooterEnabled;
+    [ObservableProperty] private string _footerCenterTemplate = "Trang {page} / {total}";
+    [ObservableProperty] private string _batesPrefix = "DOC-";
 
     // Toast notification
     [ObservableProperty] private string _toastMessage = string.Empty;
     [ObservableProperty] private bool _toastVisible;
     private int _toastNonce;
 
+    /// <summary>Guard preventing inspector selection sync from mutating model / marking IsDirty / rebuilding pages.</summary>
+    public bool IsSyncingInspector { get; set; }
+
     public bool HasActiveDocument => ActiveTab != null;
     public bool ShowWelcomeHub => ActiveTab == null;
+    public bool HasOpenModal => CommandPaletteOpen || ShortcutsModalOpen || ToolsModalOpen || PasswordModalOpen || UnsavedConfirmOpen;
     public string LanguageBadge => IsVietnamese ? "VI" : "EN";
     public string CoreVersionBadge { get; }
+    public string LayoutModeLabel => ViewLayout switch
+    {
+        ViewLayoutMode.Single => IsVietnamese ? "1 Trang" : "Single",
+        ViewLayoutMode.Spread => IsVietnamese ? "2 Trang" : "Spread",
+        _ => IsVietnamese ? "Cuộn dọc" : "Scroll"
+    };
+
+    // Localized live bindings (100% reactive VI/EN!)
+    public string LSave => L("Save");
+    public string LOpenPdf => L("OpenPdf");
+    public string LSamplePdf => L("SamplePdf");
+    public string LMergePdf => L("MergePdf");
+    public string LDropHeadline => L("DropHeadline");
+    public string LDropSub => L("DropSub");
+    public string LStudioTasks => L("StudioTasks");
+    public string LRecentFiles => L("RecentFiles");
+    public string LRecentEmpty => L("RecentEmpty");
+    public string LPropsTab => L("PropsTab");
+    public string LSearchTab => L("SearchTab");
+    public string LSecurityTab => L("SecurityTab");
+    public string LPageCount => L("PageCount");
+    public string LFileSize => L("FileSize");
+    public string LPaperFilter => L("PaperFilter");
+    public string LPaperOriginal => L("PaperOriginal");
+    public string LStartPresent => L("StartPresent");
+    public string LOpenStudioTools => L("OpenStudioTools");
+    public string LPrintDoc => L("PrintDoc");
+    public string LStrokeHeader => L("StrokeHeader");
+    public string LFillColorLabel => L("FillColorLabel");
+    public string LThicknessLabel => L("ThicknessLabel");
+    public string LOpacityLabel => L("OpacityLabel");
+    public string LDashedLabel => L("DashedLabel");
+    public string LSelectedAnnotText => L("SelectedAnnotText");
+    public string LRepliesLabel => L("RepliesLabel");
+    public string LAddReplyBtn => L("AddReplyBtn");
+    public string LDeleteSelected => L("DeleteSelected");
+    public string LTypographyHeader => L("TypographyHeader");
+    public string LFontSizeLabel => L("FontSizeLabel");
+    public string LAlignLabel => L("AlignLabel");
+    public string LTextContentLabel => L("TextContentLabel");
+    public string LSearchWatermark => L("SearchWatermark");
+    public string LCaseSensitive => L("CaseSensitive");
+    public string LRegexMode => L("RegexMode");
+    public string LSearchBtn => L("SearchBtn");
+    public string LSearchMatchesSuffix => L("SearchMatchesSuffix");
+    public string LSecurityTitle => L("SecurityTitle");
+    public string LEncryptHeader => L("EncryptHeader");
+    public string LEncryptBtn => L("EncryptBtn");
+    public string LDecryptBtn => L("DecryptBtn");
+    public string LRedactHeader => L("RedactHeader");
+    public string LScanPiiBtn => L("ScanPiiBtn");
+    public string LApplyRedactBtn => L("ApplyRedactBtn");
+    public string LSigHeader => L("SigHeader");
+    public string LSignQuickBtn => L("SignQuickBtn");
+    public string LVerifySigBtn => L("VerifySigBtn");
+    public string LInsertBlankPage => L("InsertBlankPage");
+    public string LAddBookmark => L("AddBookmark");
+    public string LHighlight => L("Highlight");
+    public string LUnderline => L("Underline");
+    public string LStrike => L("Strike");
+    public string LCopy => L("Copy");
+    public string LRedact => L("Redact");
+    public string LToolsModalTitle => L("ToolsModalTitle");
+    public string LToolsModalSub => L("ToolsModalSub");
+    public string LShortcutsTitle => L("ShortcutsTitle");
+    public string LPasswordTitle => L("PasswordTitle");
+    public string LPasswordPrompt => L("PasswordPrompt");
+    public string LUnlockBtn => L("UnlockBtn");
+    public string LCancelBtn => L("CancelBtn");
+    public string LUnsavedPromptTitle => L("UnsavedPromptTitle");
+    public string LSaveAndClose => L("SaveAndClose");
+    public string LDiscardChanges => L("DiscardChanges");
+
+    private string L(string key) => NativeLocalizationService.Get(key, IsVietnamese);
 
     // Strictly Contextual Inspector visibility flags
     public bool ShowReadOverview =>
@@ -87,10 +207,21 @@ public partial class WorkspaceViewModel : ObservableObject
     public bool ShowStrokeInspector =>
         ActiveTab != null &&
         RightDockTab == RightDockTab.Properties &&
-        (ActiveTool is ActiveTool.Highlight or ActiveTool.Underline or ActiveTool.Strikethrough
+        (ActiveTool is ActiveTool.Highlight or ActiveTool.Underline or ActiveTool.Strikethrough or ActiveTool.Squiggly
             or ActiveTool.Ink or ActiveTool.Rect or ActiveTool.Ellipse or ActiveTool.Arrow
-            or ActiveTool.Line or ActiveTool.Note or ActiveTool.Stamp
+            or ActiveTool.Line or ActiveTool.Note or ActiveTool.Stamp or ActiveTool.Redact
+            or ActiveTool.MeasureDistance or ActiveTool.MeasureArea
             || ActiveTab.Annotations.Any(a => a.Id == ActiveTab.SelectedItemId));
+
+    public bool ShowSelectedAnnotationTextEditor =>
+        ActiveTab != null &&
+        ActiveTab.Annotations.FirstOrDefault(a => a.Id == ActiveTab.SelectedItemId) is { Kind: AnnotationKind.Note or AnnotationKind.Stamp or AnnotationKind.Redact };
+
+    public bool ShowSelectedNoteReplies =>
+        ActiveTab != null &&
+        ActiveTab.Annotations.FirstOrDefault(a => a.Id == ActiveTab.SelectedItemId) is { Kind: AnnotationKind.Note };
+
+    public ObservableCollection<AnnotationReplyItem> SelectedNoteReplies { get; } = new();
 
     public bool ShowTypographyInspector =>
         ActiveTab != null &&
@@ -104,6 +235,7 @@ public partial class WorkspaceViewModel : ObservableObject
         ActiveTool.Highlight => IsVietnamese ? "Đánh dấu sáng" : "Highlight",
         ActiveTool.Underline => IsVietnamese ? "Gạch chân" : "Underline",
         ActiveTool.Strikethrough => IsVietnamese ? "Gạch ngang" : "Strikethrough",
+        ActiveTool.Squiggly => IsVietnamese ? "Gạch sóng" : "Squiggly",
         ActiveTool.Ink => IsVietnamese ? "Bút vẽ tay" : "Ink Pen",
         ActiveTool.Eraser => IsVietnamese ? "Cục tẩy" : "Eraser",
         ActiveTool.Rect => IsVietnamese ? "Hình chữ nhật" : "Rectangle",
@@ -114,6 +246,9 @@ public partial class WorkspaceViewModel : ObservableObject
         ActiveTool.Stamp => IsVietnamese ? "Con dấu" : "Stamp",
         ActiveTool.AddText => IsVietnamese ? "Thêm văn bản" : "Add Text",
         ActiveTool.Crop => IsVietnamese ? "Cắt lề trang" : "Crop Page",
+        ActiveTool.Redact => IsVietnamese ? "Che xóa mật" : "Redact",
+        ActiveTool.MeasureDistance => IsVietnamese ? "Đo khoảng cách" : "Measure Distance",
+        ActiveTool.MeasureArea => IsVietnamese ? "Đo diện tích" : "Measure Area",
         _ => ActiveTool.ToString()
     };
 
@@ -127,26 +262,48 @@ public partial class WorkspaceViewModel : ObservableObject
 
     public event Action<int>? JumpToPageRequested;
     public event Action<string>? FitZoomRequested;
+    /// <summary>Rebuilds page layout/viewport (only on tab switch, zoom, layout, theme, page add/delete/rotate).</summary>
     public event Action? PagesRefreshRequested;
+    /// <summary>Fast 0ms overlay-only repaint (never re-renders PDFium bitmaps!).</summary>
+    public event Action? OverlayRefreshRequested;
     public event Action? PresentationRequested;
+    public event Action? PrintRequested;
 
     public WorkspaceViewModel()
     {
-        string ver = "2.0.0";
+        string ver = "2.1.0";
         try { ver = RustPdfBridge.GetCoreVersion(); } catch { }
         CoreVersionBadge = $"Native Skia • Rust Core v{ver}";
         LoadRecentFiles();
         RefreshShortcutList();
+        RefreshCommandPaletteList();
     }
 
     partial void OnActiveTabChanged(DocumentTabViewModel? value)
     {
+        foreach (var t in Tabs)
+            t.IsActive = ReferenceEquals(t, value);
+
         OnPropertyChanged(nameof(HasActiveDocument));
         OnPropertyChanged(nameof(ShowWelcomeHub));
         NotifyInspectorVisibility();
+
         if (value != null)
         {
-            try { EditingMetadata = RustPdfBridge.ReadMetadata(value.RawBytes); } catch { }
+            try { EditingMetadata = RustPdfBridge.ReadMetadata(value.RawBytes, value.Password); }
+            catch { EditingMetadata = new PdfMetadataDto(); }
+            WatermarkEnabled = value.Watermark.Enabled;
+            WatermarkText = value.Watermark.Text;
+            WatermarkOpacity = value.Watermark.Opacity;
+            HeaderFooterEnabled = value.HeaderFooter.Enabled;
+            FooterCenterTemplate = value.HeaderFooter.FooterCenter;
+            BatesPrefix = value.HeaderFooter.BatesPrefix;
+            SplitPagesInput = value.VisiblePageCount > 1 ? $"1-{Math.Min(2, value.VisiblePageCount)}" : "1";
+        }
+        else
+        {
+            SplitViewEnabled = false;
+            SecondaryTab = null;
         }
         PagesRefreshRequested?.Invoke();
     }
@@ -158,6 +315,12 @@ public partial class WorkspaceViewModel : ObservableObject
     }
 
     partial void OnRightDockTabChanged(RightDockTab value) => NotifyInspectorVisibility();
+    partial void OnViewLayoutChanged(ViewLayoutMode value)
+    {
+        OnPropertyChanged(nameof(LayoutModeLabel));
+        PagesRefreshRequested?.Invoke();
+    }
+
     partial void OnPaperThemeChanged(PaperTheme value)
     {
         OnPropertyChanged(nameof(PaperThemeLabel));
@@ -169,16 +332,55 @@ public partial class WorkspaceViewModel : ObservableObject
         OnPropertyChanged(nameof(LanguageBadge));
         OnPropertyChanged(nameof(ActiveToolDisplayName));
         OnPropertyChanged(nameof(PaperThemeLabel));
+        OnPropertyChanged(nameof(LayoutModeLabel));
+        NotifyAllLocalizedProperties();
         RefreshShortcutList();
+        RefreshCommandPaletteList();
     }
 
     partial void OnShortcutFilterChanged(string value) => RefreshShortcutList();
+    partial void OnCommandQueryChanged(string value) => RefreshCommandPaletteList();
+
+    private void NotifyAllLocalizedProperties()
+    {
+        foreach (var prop in new[]
+        {
+            nameof(LSave), nameof(LOpenPdf), nameof(LSamplePdf), nameof(LMergePdf), nameof(LDropHeadline),
+            nameof(LDropSub), nameof(LStudioTasks), nameof(LRecentFiles), nameof(LRecentEmpty), nameof(LPropsTab),
+            nameof(LSearchTab), nameof(LSecurityTab), nameof(LPageCount), nameof(LFileSize), nameof(LPaperFilter),
+            nameof(LPaperOriginal), nameof(LStartPresent), nameof(LOpenStudioTools), nameof(LPrintDoc),
+            nameof(LStrokeHeader), nameof(LFillColorLabel), nameof(LThicknessLabel), nameof(LOpacityLabel),
+            nameof(LDashedLabel), nameof(LSelectedAnnotText), nameof(LRepliesLabel), nameof(LAddReplyBtn),
+            nameof(LDeleteSelected), nameof(LTypographyHeader), nameof(LFontSizeLabel), nameof(LAlignLabel),
+            nameof(LTextContentLabel), nameof(LSearchWatermark), nameof(LCaseSensitive), nameof(LRegexMode),
+            nameof(LSearchBtn), nameof(LSearchMatchesSuffix), nameof(LSecurityTitle), nameof(LEncryptHeader),
+            nameof(LEncryptBtn), nameof(LDecryptBtn), nameof(LRedactHeader), nameof(LScanPiiBtn),
+            nameof(LApplyRedactBtn), nameof(LSigHeader), nameof(LSignQuickBtn), nameof(LVerifySigBtn),
+            nameof(LInsertBlankPage), nameof(LAddBookmark), nameof(LHighlight), nameof(LUnderline), nameof(LStrike),
+            nameof(LCopy), nameof(LRedact), nameof(LToolsModalTitle), nameof(LToolsModalSub), nameof(LShortcutsTitle),
+            nameof(LPasswordTitle), nameof(LPasswordPrompt), nameof(LUnlockBtn), nameof(LCancelBtn),
+            nameof(LUnsavedPromptTitle), nameof(LSaveAndClose), nameof(LDiscardChanges)
+        })
+        {
+            OnPropertyChanged(prop);
+        }
+    }
 
     public void NotifyInspectorVisibility()
     {
         OnPropertyChanged(nameof(ShowReadOverview));
         OnPropertyChanged(nameof(ShowStrokeInspector));
         OnPropertyChanged(nameof(ShowTypographyInspector));
+        OnPropertyChanged(nameof(ShowSelectedAnnotationTextEditor));
+        OnPropertyChanged(nameof(ShowSelectedNoteReplies));
+
+        SelectedNoteReplies.Clear();
+        var ann = ActiveTab?.Annotations.FirstOrDefault(a => a.Id == ActiveTab.SelectedItemId);
+        if (ann != null)
+        {
+            foreach (var r in ann.Replies)
+                SelectedNoteReplies.Add(r);
+        }
     }
 
     public async void ShowToast(string message)
@@ -186,7 +388,7 @@ public partial class WorkspaceViewModel : ObservableObject
         int nonce = ++_toastNonce;
         ToastMessage = message;
         ToastVisible = true;
-        await Task.Delay(2600);
+        await Task.Delay(3000);
         if (nonce == _toastNonce) ToastVisible = false;
     }
 
@@ -205,6 +407,41 @@ public partial class WorkspaceViewModel : ObservableObject
 
     [RelayCommand]
     public void ToggleLanguage() => IsVietnamese = !IsVietnamese;
+
+    [RelayCommand]
+    public void CycleViewLayout()
+    {
+        ViewLayout = ViewLayout switch
+        {
+            ViewLayoutMode.Continuous => ViewLayoutMode.Single,
+            ViewLayoutMode.Single => ViewLayoutMode.Spread,
+            _ => ViewLayoutMode.Continuous
+        };
+        ShowToast(IsVietnamese ? $"Bố cục trang: {LayoutModeLabel}" : $"Page Layout: {LayoutModeLabel}");
+    }
+
+    [RelayCommand]
+    public void ToggleSplitView()
+    {
+        if (Tabs.Count < 2)
+        {
+            SplitViewEnabled = false;
+            SecondaryTab = null;
+            ShowToast(IsVietnamese ? "Mở ít nhất 2 tab PDF để bật Split-View so sánh" : "Open at least 2 PDF tabs to enable Split-View");
+            return;
+        }
+        SplitViewEnabled = !SplitViewEnabled;
+        if (SplitViewEnabled)
+        {
+            SecondaryTab = Tabs.FirstOrDefault(t => !ReferenceEquals(t, ActiveTab));
+            ShowToast(IsVietnamese ? "Đã bật chế độ so sánh 2 tài liệu (Split-View)" : "Split-View Comparison enabled");
+        }
+        else
+        {
+            SecondaryTab = null;
+        }
+        PagesRefreshRequested?.Invoke();
+    }
 
     [RelayCommand]
     public void SetPaperThemeMode(string themeName)
@@ -231,9 +468,10 @@ public partial class WorkspaceViewModel : ObservableObject
     public void SelectTool(ActiveTool tool)
     {
         ActiveTool = tool;
-        if (tool is ActiveTool.Highlight or ActiveTool.Underline or ActiveTool.Strikethrough
+        if (tool is ActiveTool.Highlight or ActiveTool.Underline or ActiveTool.Strikethrough or ActiveTool.Squiggly
             or ActiveTool.Ink or ActiveTool.Eraser or ActiveTool.Rect or ActiveTool.Ellipse
-            or ActiveTool.Arrow or ActiveTool.Line or ActiveTool.Note or ActiveTool.Stamp)
+            or ActiveTool.Arrow or ActiveTool.Line or ActiveTool.Note or ActiveTool.Stamp
+            or ActiveTool.MeasureDistance or ActiveTool.MeasureArea)
         {
             Mode = WorkspaceMode.Annotate;
         }
@@ -241,7 +479,11 @@ public partial class WorkspaceViewModel : ObservableObject
         {
             Mode = WorkspaceMode.Edit;
         }
-        else if (tool is ActiveTool.Select or ActiveTool.Hand)
+        else if (tool == ActiveTool.Redact)
+        {
+            Mode = WorkspaceMode.Security;
+        }
+        else
         {
             Mode = WorkspaceMode.View;
         }
@@ -258,22 +500,29 @@ public partial class WorkspaceViewModel : ObservableObject
 
     public async Task<bool> OpenFileFromPathAsync(string filePath, string? password = null)
     {
-        if (!File.Exists(filePath))
+        try
         {
-            ShowToast(IsVietnamese ? "Không tìm thấy tệp PDF" : "PDF file not found");
+            if (!File.Exists(filePath))
+            {
+                ShowToast(IsVietnamese ? "Không tìm thấy tệp PDF" : "PDF file not found");
+                return false;
+            }
+
+            var existing = Tabs.FirstOrDefault(t => string.Equals(t.FilePath, filePath, StringComparison.OrdinalIgnoreCase));
+            if (existing != null)
+            {
+                ActiveTab = existing;
+                return true;
+            }
+
+            var bytes = await File.ReadAllBytesAsync(filePath);
+            return OpenFromBytes(Path.GetFileName(filePath), filePath, bytes, password);
+        }
+        catch (Exception ex)
+        {
+            ShowToast(IsVietnamese ? $"Không thể đọc tệp PDF: {ex.Message}" : $"Failed to read PDF: {ex.Message}");
             return false;
         }
-
-        // Focus existing tab if already open
-        var existing = Tabs.FirstOrDefault(t => string.Equals(t.FilePath, filePath, StringComparison.OrdinalIgnoreCase));
-        if (existing != null)
-        {
-            ActiveTab = existing;
-            return true;
-        }
-
-        var bytes = await File.ReadAllBytesAsync(filePath);
-        return OpenFromBytes(Path.GetFileName(filePath), filePath, bytes, password);
     }
 
     public bool OpenFromBytes(string name, string? filePath, byte[] bytes, string? password = null)
@@ -281,13 +530,27 @@ public partial class WorkspaceViewModel : ObservableObject
         var (handle, needsPwd, error) = PdfiumNative.PdfiumDocumentHandle.Load(bytes, password);
         if (handle == null)
         {
-            ShowToast(needsPwd
-                ? (IsVietnamese ? "Tệp PDF này được bảo vệ bằng mật khẩu" : "This PDF is password protected")
-                : (error ?? "Cannot open PDF"));
+            if (needsPwd)
+            {
+                PendingEncryptedPdf = new PendingEncryptedPdfRequest
+                {
+                    Name = name,
+                    FilePath = filePath,
+                    Bytes = bytes
+                };
+                UnlockErrorMessage = password != null
+                    ? (IsVietnamese ? "Mật khẩu không chính xác. Vui lòng thử lại." : "Incorrect password. Please try again.")
+                    : string.Empty;
+                UnlockPasswordInput = string.Empty;
+                PasswordModalOpen = true;
+                return false;
+            }
+
+            ShowToast(error ?? "Cannot open PDF");
             return false;
         }
 
-        var tab = new DocumentTabViewModel(name, filePath, handle);
+        var tab = new DocumentTabViewModel(name, filePath, handle, password);
         Tabs.Add(tab);
         ActiveTab = tab;
 
@@ -299,16 +562,60 @@ public partial class WorkspaceViewModel : ObservableObject
     }
 
     [RelayCommand]
+    public void SubmitPasswordUnlock()
+    {
+        if (PendingEncryptedPdf == null) return;
+        var req = PendingEncryptedPdf;
+        string pwd = UnlockPasswordInput;
+        if (OpenFromBytes(req.Name, req.FilePath, req.Bytes, pwd))
+        {
+            PendingEncryptedPdf = null;
+            UnlockPasswordInput = string.Empty;
+            UnlockErrorMessage = string.Empty;
+            PasswordModalOpen = false;
+            ShowToast(IsVietnamese ? $"Đã mở khóa: {req.Name}" : $"Unlocked: {req.Name}");
+        }
+    }
+
+    [RelayCommand]
+    public void CancelPasswordUnlock()
+    {
+        PendingEncryptedPdf = null;
+        UnlockPasswordInput = string.Empty;
+        UnlockErrorMessage = string.Empty;
+        PasswordModalOpen = false;
+    }
+
+    [RelayCommand]
     public void CloseTab(DocumentTabViewModel? tab)
     {
         if (tab == null) return;
         int idx = Tabs.IndexOf(tab);
         Tabs.Remove(tab);
+        if (ReferenceEquals(SecondaryTab, tab))
+        {
+            SecondaryTab = Tabs.FirstOrDefault(t => !ReferenceEquals(t, ActiveTab));
+            if (SecondaryTab == null) SplitViewEnabled = false;
+        }
         tab.Dispose();
-        if (ActiveTab == tab)
+        if (ReferenceEquals(ActiveTab, tab))
         {
             ActiveTab = Tabs.Count > 0 ? Tabs[Math.Clamp(idx, 0, Tabs.Count - 1)] : null;
         }
+        if (SplitViewEnabled && (Tabs.Count < 2 || ReferenceEquals(ActiveTab, SecondaryTab)))
+        {
+            SecondaryTab = Tabs.FirstOrDefault(t => !ReferenceEquals(t, ActiveTab));
+            if (SecondaryTab == null) SplitViewEnabled = false;
+        }
+    }
+
+    public void DisposeAllTabs()
+    {
+        foreach (var t in Tabs.ToList())
+            t.Dispose();
+        Tabs.Clear();
+        ActiveTab = null;
+        SecondaryTab = null;
     }
 
     [RelayCommand]
@@ -376,7 +683,10 @@ public partial class WorkspaceViewModel : ObservableObject
         if (ActiveTab == null) return;
         int clamped = Math.Clamp(page, 1, ActiveTab.VisiblePageCount);
         ActiveTab.UpdateCurrentPageHighlight(clamped);
-        JumpToPageRequested?.Invoke(clamped);
+        if (ViewLayout != ViewLayoutMode.Continuous)
+            PagesRefreshRequested?.Invoke();
+        else
+            JumpToPageRequested?.Invoke(clamped);
     }
 
     [RelayCommand]
@@ -406,34 +716,40 @@ public partial class WorkspaceViewModel : ObservableObject
     }
 
     [RelayCommand]
+    public void RequestPrint()
+    {
+        if (ActiveTab != null) PrintRequested?.Invoke();
+    }
+
+    [RelayCommand]
     public async Task RunSearchAsync()
     {
         if (ActiveTab == null) return;
-        ActiveTab.SearchMatches.Clear();
+        var tab = ActiveTab;
+        tab.SearchMatches.Clear();
         ActiveSearchMatchIndex = 0;
 
         if (string.IsNullOrWhiteSpace(SearchQuery))
         {
-            PagesRefreshRequested?.Invoke();
+            OverlayRefreshRequested?.Invoke();
             return;
         }
 
-        var tab = ActiveTab;
         var q = SearchQuery;
         var cs = SearchCaseSensitive;
+        var rx = SearchUseRegex;
         var visible = tab.GetVisiblePages();
+        int viewRot = tab.ViewRotationDelta;
 
-        var matches = await Task.Run(() => tab.PdfHandle.SearchDocument(q, visible, cs));
+        var matches = await Task.Run(() => tab.PdfHandle.SearchDocument(q, visible, cs, rx, viewRot));
+        if (!ReferenceEquals(ActiveTab, tab)) return; // Guard against tab switch race
+
         foreach (var m in matches) tab.SearchMatches.Add(m);
         if (matches.Count > 0)
-        {
             JumpToPage(matches[0].PageNumber);
-        }
         else
-        {
             ShowToast(IsVietnamese ? "Không tìm thấy kết quả phù hợp" : "No matches found");
-        }
-        PagesRefreshRequested?.Invoke();
+        OverlayRefreshRequested?.Invoke();
     }
 
     public void CycleSearchMatch(int delta)
@@ -442,6 +758,7 @@ public partial class WorkspaceViewModel : ObservableObject
         int len = ActiveTab.SearchMatches.Count;
         ActiveSearchMatchIndex = (ActiveSearchMatchIndex + delta + len) % len;
         JumpToPage(ActiveTab.SearchMatches[ActiveSearchMatchIndex].PageNumber);
+        OverlayRefreshRequested?.Invoke();
     }
 
     public async Task<bool> SaveActiveDocumentAsync(string? saveAsPath = null)
@@ -453,26 +770,18 @@ public partial class WorkspaceViewModel : ObservableObject
         try
         {
             var tab = ActiveTab;
-            byte[] finalBytes = await Task.Run(() =>
-            {
-                var visible = tab.GetVisiblePages();
-                bool needsRewrite = tab.IsDirty || tab.Annotations.Count > 0 || tab.TextEdits.Count > 0;
-                return needsRewrite
-                    ? RustPdfBridge.ApplyEditsAndOverlays(tab.RawBytes, visible, tab.Annotations.ToList(), tab.TextEdits.ToList())
-                    : tab.RawBytes;
-            });
-
+            byte[] finalBytes = await Task.Run(() => tab.SerializeCurrentBytes());
             await Task.Run(() => RustPdfBridge.SaveAtomic(targetPath, finalBytes));
             tab.FilePath = targetPath;
             tab.Name = Path.GetFileName(targetPath);
             tab.ReloadFromSerializedBytes(finalBytes, markClean: true);
             PagesRefreshRequested?.Invoke();
-            ShowToast(IsVietnamese ? $"Đã lưu nguyên vẹn: {tab.Name}" : $"Saved cleanly: {tab.Name}");
+            ShowToast(IsVietnamese ? $"Đã lưu chuẩn ISO 32000: {tab.Name}" : $"Saved (ISO 32000): {tab.Name}");
             return true;
         }
         catch (Exception ex)
         {
-            ShowToast($"Lỗi lưu PDF: {ex.Message}");
+            ShowToast(IsVietnamese ? $"Lỗi lưu PDF: {ex.Message}" : $"Save failed: {ex.Message}");
             return false;
         }
     }
@@ -482,17 +791,20 @@ public partial class WorkspaceViewModel : ObservableObject
     {
         if (ActiveTab == null) return;
         var tab = ActiveTab;
-        long before = tab.RawBytes.LongLength;
         try
         {
-            byte[] compressed = await Task.Run(() => RustPdfBridge.CompressPdf(tab.RawBytes, preset));
+            // ALWAYS bake unsaved edits/annotations first so Compress NEVER destroys user work!
+            byte[] prepared = await Task.Run(() => tab.SerializeCurrentBytes());
+            long before = prepared.LongLength;
+            byte[] compressed = await Task.Run(() => RustPdfBridge.CompressPdf(prepared, preset, tab.Password));
             tab.ReloadFromSerializedBytes(compressed, markClean: false);
             PagesRefreshRequested?.Invoke();
-            long saved = Math.Max(0, before - compressed.LongLength);
-            double pct = before > 0 ? (saved * 100.0 / before) : 0;
+            long delta = before - compressed.LongLength;
+            double pct = before > 0 ? (delta * 100.0 / before) : 0;
+            string sign = delta >= 0 ? $"-{pct:0.#}%" : $"+{Math.Abs(pct):0.#}%";
             ShowToast(IsVietnamese
-                ? $"Nén xong ({preset}): {DocumentTabViewModel.FormatSize(before)} → {DocumentTabViewModel.FormatSize(compressed.LongLength)} (-{pct:0.#}%)"
-                : $"Compressed ({preset}): {DocumentTabViewModel.FormatSize(before)} → {DocumentTabViewModel.FormatSize(compressed.LongLength)} (-{pct:0.#}%)");
+                ? $"Nén xong ({preset}): {DocumentTabViewModel.FormatSize(before)} → {DocumentTabViewModel.FormatSize(compressed.LongLength)} ({sign})"
+                : $"Compressed ({preset}): {DocumentTabViewModel.FormatSize(before)} → {DocumentTabViewModel.FormatSize(compressed.LongLength)} ({sign})");
         }
         catch (Exception ex)
         {
@@ -508,7 +820,8 @@ public partial class WorkspaceViewModel : ObservableObject
         var meta = EditingMetadata;
         try
         {
-            byte[] updated = await Task.Run(() => RustPdfBridge.UpdateMetadata(tab.RawBytes, meta));
+            byte[] prepared = await Task.Run(() => tab.SerializeCurrentBytes());
+            byte[] updated = await Task.Run(() => RustPdfBridge.UpdateMetadata(prepared, meta, tab.Password));
             tab.ReloadFromSerializedBytes(updated, markClean: false);
             ShowToast(IsVietnamese ? "Đã cập nhật Metadata Unicode (Ctrl+S để ghi ra đĩa)" : "Updated Metadata (Ctrl+S to save)");
         }
@@ -525,16 +838,293 @@ public partial class WorkspaceViewModel : ObservableObject
         var tab = ActiveTab;
         try
         {
-            byte[] scrubbed = await Task.Run(() => RustPdfBridge.ScrubMetadata(tab.RawBytes));
+            byte[] prepared = await Task.Run(() => tab.SerializeCurrentBytes());
+            byte[] scrubbed = await Task.Run(() => RustPdfBridge.ScrubMetadata(prepared, tab.Password));
             tab.ReloadFromSerializedBytes(scrubbed, markClean: false);
             EditingMetadata = new PdfMetadataDto();
-            ShowToast(IsVietnamese ? "Đã xóa sạch mọi Metadata ẩn!" : "All hidden metadata scrubbed!");
+            ShowToast(IsVietnamese ? "Đã xóa sạch mọi Metadata & dấu vết ẩn!" : "All hidden metadata & fingerprints scrubbed!");
         }
         catch (Exception ex)
         {
             ShowToast(ex.Message);
         }
     }
+
+    [RelayCommand]
+    public async Task ExtractPagesFromInputAsync()
+    {
+        if (ActiveTab == null) return;
+        var tab = ActiveTab;
+        var pages = ParsePageRanges(SplitPagesInput, tab.VisiblePageCount);
+        if (pages.Count == 0)
+        {
+            ShowToast(IsVietnamese ? "Dải trang không hợp lệ (VD: 1-3, 5)" : "Invalid page range (e.g. 1-3, 5)");
+            return;
+        }
+        try
+        {
+            byte[] prepared = await Task.Run(() => tab.SerializeCurrentBytes());
+            byte[] extracted = await Task.Run(() => RustPdfBridge.ExtractPages(prepared, pages, tab.Password));
+            string stem = Path.GetFileNameWithoutExtension(tab.Name);
+            OpenFromBytes($"{stem}_Pages_{SplitPagesInput.Replace(' ', '_')}.pdf", null, extracted, tab.Password);
+            ToolsModalOpen = false;
+            ShowToast(IsVietnamese ? $"Đã tách {pages.Count} trang sang tab mới" : $"Extracted {pages.Count} page(s) into new tab");
+        }
+        catch (Exception ex)
+        {
+            ShowToast(ex.Message);
+        }
+    }
+
+    [RelayCommand]
+    public void ApplyLayoutSettingsToTab()
+    {
+        if (ActiveTab == null) return;
+        ActiveTab.Watermark = new WatermarkConfig
+        {
+            Enabled = WatermarkEnabled,
+            Text = WatermarkText,
+            Opacity = WatermarkOpacity
+        };
+        ActiveTab.HeaderFooter = new HeaderFooterConfig
+        {
+            Enabled = HeaderFooterEnabled,
+            FooterCenter = FooterCenterTemplate,
+            FooterRight = string.IsNullOrWhiteSpace(BatesPrefix) ? string.Empty : "{bates}",
+            BatesPrefix = BatesPrefix
+        };
+        ActiveTab.IsDirty = true;
+        ActiveTab.OverlayRevision++;
+        OverlayRefreshRequested?.Invoke();
+        ShowToast(IsVietnamese ? "Đã áp dụng Watermark / Header-Footer (Ctrl+S để lưu)" : "Applied Watermark / Header-Footer (Ctrl+S to save)");
+    }
+
+    // ==================== AES-256 ENCRYPTION / DECRYPTION ====================
+
+    [RelayCommand]
+    public async Task EncryptActiveAsync()
+    {
+        if (ActiveTab == null) return;
+        if (string.IsNullOrWhiteSpace(EncryptUserPassword) && string.IsNullOrWhiteSpace(EncryptOwnerPassword))
+        {
+            ShowToast(IsVietnamese ? "Hãy nhập mật khẩu mở tệp hoặc mật khẩu chủ sở hữu" : "Enter a user or owner password");
+            return;
+        }
+        var tab = ActiveTab;
+        var opts = new PdfEncryptOptionsDto
+        {
+            UserPassword = EncryptUserPassword,
+            OwnerPassword = string.IsNullOrEmpty(EncryptOwnerPassword) ? EncryptUserPassword : EncryptOwnerPassword,
+            CurrentPassword = tab.Password,
+            Permissions = new PdfPermissionsDto
+            {
+                Print = PermPrint,
+                HighResPrint = PermPrint,
+                Copy = PermCopy,
+                Modify = PermModify,
+                Annotate = PermAnnotate
+            }
+        };
+        try
+        {
+            byte[] prepared = await Task.Run(() => tab.SerializeCurrentBytes());
+            byte[] encrypted = await Task.Run(() => RustPdfBridge.EncryptPdf(prepared, opts));
+            string activePwd = !string.IsNullOrEmpty(opts.UserPassword) ? opts.UserPassword : opts.OwnerPassword;
+            tab.ReloadFromSerializedBytes(encrypted, markClean: false, passwordOverride: activePwd);
+            EncryptUserPassword = string.Empty;
+            EncryptOwnerPassword = string.Empty;
+            PagesRefreshRequested?.Invoke();
+            ShowToast(IsVietnamese ? "Đã mã hóa AES-256 (ISO 32000-2) — Nhấn Ctrl+S để ghi ra đĩa" : "Encrypted with AES-256 (Ctrl+S to save)");
+        }
+        catch (Exception ex)
+        {
+            ShowToast(ex.Message);
+        }
+    }
+
+    [RelayCommand]
+    public async Task DecryptActiveAsync()
+    {
+        if (ActiveTab == null) return;
+        var tab = ActiveTab;
+        try
+        {
+            byte[] prepared = await Task.Run(() => tab.SerializeCurrentBytes());
+            byte[] plain = await Task.Run(() => RustPdfBridge.DecryptPdf(prepared, tab.Password));
+            tab.ReloadFromSerializedBytes(plain, markClean: false, passwordOverride: string.Empty);
+            PagesRefreshRequested?.Invoke();
+            ShowToast(IsVietnamese ? "Đã gỡ bỏ mật khẩu bảo vệ (Ctrl+S để lưu)" : "Password protection removed (Ctrl+S to save)");
+        }
+        catch (Exception ex)
+        {
+            ShowToast(ex.Message);
+        }
+    }
+
+    // ==================== TRUE REDACTION + PII AUTO-SCAN ====================
+
+    [RelayCommand]
+    public async Task ScanPiiForRedactionAsync()
+    {
+        if (ActiveTab == null) return;
+        var tab = ActiveTab;
+        var visible = tab.GetVisiblePages();
+        int viewRot = tab.ViewRotationDelta;
+
+        // Scans Email, Vietnamese Phone numbers, 12-digit CCCD, and 16-digit Payment Cards
+        const string piiPattern = @"([A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,})|(\b(?:\+84|0)(?:3|5|7|8|9)\d[\s.\-]?\d{3}[\s.\-]?\d{3,4}\b)|(\b\d{12}\b)|(\b(?:\d{4}[\s\-]?){3}\d{4}\b)";
+        var matches = await Task.Run(() => tab.PdfHandle.SearchDocument(piiPattern, visible, caseSensitive: false, useRegex: true, viewRotationDelta: viewRot));
+        if (matches.Count == 0)
+        {
+            ShowToast(IsVietnamese ? "Không phát hiện Email / SĐT / CCCD / Thẻ trong tài liệu" : "No PII (Email/Phone/ID/Card) detected");
+            return;
+        }
+
+        tab.PushUndoCheckpoint();
+        int added = 0;
+        foreach (var m in matches)
+        {
+            string uid = tab.ResolvePageUid(m.PageNumber);
+            foreach (var r in m.Rects)
+            {
+                tab.Annotations.Add(new PdfAnnotationItem
+                {
+                    PageUid = uid,
+                    PageNumber = m.PageNumber,
+                    Kind = AnnotationKind.Redact,
+                    ColorHex = "#000000",
+                    Opacity = 1.0,
+                    Rect = r,
+                    Text = "[REDACTED]"
+                });
+                added++;
+            }
+        }
+        tab.IsDirty = true;
+        tab.OverlayRevision++;
+        OnPropertyChanged(nameof(ActiveTab));
+        OverlayRefreshRequested?.Invoke();
+        ShowToast(IsVietnamese ? $"Đã đánh dấu {added} vùng dữ liệu mật (Email/SĐT/CCCD)" : $"Marked {added} sensitive PII region(s) for redaction");
+    }
+
+    [RelayCommand]
+    public async Task ApplyRedactionsPermanentlyAsync()
+    {
+        if (ActiveTab == null) return;
+        var tab = ActiveTab;
+        tab.SyncPageNumbersFromUids();
+        var redactMarks = tab.Annotations.Where(a => a.Kind == AnnotationKind.Redact && a.Rect != null).ToList();
+        if (redactMarks.Count == 0)
+        {
+            ShowToast(IsVietnamese ? "Chưa có vùng che xóa nào — hãy dùng công cụ Redact hoặc Quét PII" : "No redaction regions marked");
+            return;
+        }
+
+        try
+        {
+            byte[] prepared = await Task.Run(() => tab.SerializeCurrentBytes());
+            var req = new PdfRedactionRequestDto
+            {
+                ScrubMetadata = true,
+                DrawRedactionBoxes = true,
+                Password = tab.Password,
+                Regions = redactMarks.Select(m => new PdfRedactionRegionDto
+                {
+                    PageNumber = (uint)m.PageNumber,
+                    X = m.Rect!.X,
+                    Y = m.Rect.Y,
+                    Width = m.Rect.Width,
+                    Height = m.Rect.Height,
+                    IsNormalized = true,
+                    FillColorHex = "#000000",
+                    OverlayText = string.IsNullOrWhiteSpace(m.Text) ? "[REDACTED]" : m.Text
+                }).ToList()
+            };
+            byte[] redacted = await Task.Run(() => RustPdfBridge.RedactPdf(prepared, req));
+            tab.ReloadFromSerializedBytes(redacted, markClean: false);
+            PagesRefreshRequested?.Invoke();
+            ShowToast(IsVietnamese
+                ? $"Đã che xóa vĩnh viễn {redactMarks.Count} vùng dữ liệu mật (Ctrl+S để lưu)"
+                : $"Permanently purged {redactMarks.Count} redacted region(s) (Ctrl+S to save)");
+        }
+        catch (Exception ex)
+        {
+            ShowToast(ex.Message);
+        }
+    }
+
+    // ==================== DIGITAL SIGNATURES (INCREMENTAL UPDATE) ====================
+
+    [RelayCommand]
+    public async Task SignActiveIncrementalAsync()
+    {
+        if (ActiveTab == null) return;
+        var tab = ActiveTab;
+        try
+        {
+            byte[] p12Bytes;
+            string p12Pwd;
+            if (LoadedP12Bytes != null && LoadedP12Bytes.Length > 0)
+            {
+                p12Bytes = LoadedP12Bytes;
+                p12Pwd = SignP12Password;
+            }
+            else
+            {
+                p12Pwd = string.IsNullOrEmpty(SignP12Password) ? "minpdf-auto-key" : SignP12Password;
+                p12Bytes = await Task.Run(() => DigitalSignatureService.GenerateSelfSignedPkcs12(
+                    string.IsNullOrWhiteSpace(SignSignerName) ? Environment.UserName : SignSignerName,
+                    "MinPDF Studio",
+                    string.Empty,
+                    p12Pwd));
+            }
+
+            // If user made edits prior to signing, bake them first; if clean, sign existing bytes incrementally to preserve prior signatures!
+            byte[] baseBytes = tab.IsDirty ? await Task.Run(() => tab.SerializeCurrentBytes()) : tab.RawBytes;
+            if (tab.IsEncrypted)
+            {
+                ShowToast(IsVietnamese ? "Hãy gỡ mã hóa trước khi ký Incremental Update (sau đó có thể khóa lại)" : "Decrypt PDF before incremental signing");
+                return;
+            }
+
+            // Offset subsequent signature seals slightly upward so multiple signatures don't overlap
+            int existingCount = tab.Signatures.Count;
+            double sealY = Math.Max(0.06, 0.84 - existingCount * 0.11);
+            var req = new PdfSignatureRequestDto
+            {
+                SignerName = string.IsNullOrWhiteSpace(SignSignerName) ? Environment.UserName : SignSignerName,
+                Reason = SignReason,
+                Location = SignLocation,
+                PageNumber = (uint)tab.CurrentPage,
+                VisibleRect = new[] { 0.58, sealY, 0.36, 0.095 }
+            };
+
+            byte[] signed = await Task.Run(() => DigitalSignatureService.SignPdfIncremental(baseBytes, p12Bytes, p12Pwd, req));
+            tab.ReloadFromSerializedBytes(signed, markClean: false);
+            PagesRefreshRequested?.Invoke();
+            ShowToast(IsVietnamese
+                ? $"Đã ký số Incremental Update (#{tab.Signatures.Count}) — Bảo toàn các chữ ký cũ!"
+                : $"Signed via Incremental Update (#{tab.Signatures.Count}) — Prior signatures preserved!");
+        }
+        catch (Exception ex)
+        {
+            ShowToast(IsVietnamese ? $"Lỗi ký số: {ex.Message}" : $"Signing failed: {ex.Message}");
+        }
+    }
+
+    [RelayCommand]
+    public void VerifyActiveSignatures()
+    {
+        if (ActiveTab == null) return;
+        ActiveTab.RefreshSignaturesSync();
+        int count = ActiveTab.Signatures.Count;
+        int intact = ActiveTab.Signatures.Count(s => s.DocumentIntact);
+        ShowToast(count == 0
+            ? (IsVietnamese ? "Tài liệu chưa có chữ ký số" : "Document contains no digital signatures")
+            : (IsVietnamese ? $"Đã xác thực {intact}/{count} chữ ký số nguyên vẹn" : $"Verified {intact}/{count} intact signature(s)"));
+    }
+
+    // ==================== MERGE & PAGE ORGANIZATION ====================
 
     public async Task MergeExternalFilesAsync(IReadOnlyList<string> paths)
     {
@@ -550,7 +1140,7 @@ public partial class WorkspaceViewModel : ObservableObject
             byte[] merged = await Task.Run(() => RustPdfBridge.MergePdfs(buffers));
             OpenFromBytes($"Merged_{paths.Count}_Files.pdf", null, merged);
             ToolsModalOpen = false;
-            ShowToast(IsVietnamese ? $"Đã gộp thành công {paths.Count} tệp PDF bằng Rust lopdf!" : $"Merged {paths.Count} PDFs via Rust lopdf!");
+            ShowToast(IsVietnamese ? $"Đã gộp thành công {paths.Count} tệp PDF bằng Rust!" : $"Merged {paths.Count} PDFs via Rust!");
         }
         catch (Exception ex)
         {
@@ -570,6 +1160,48 @@ public partial class WorkspaceViewModel : ObservableObject
         PagesRefreshRequested?.Invoke();
     }
 
+    public void MoveLogicalPage(int logicalPageNumber, int delta)
+    {
+        if (ActiveTab == null) return;
+        var vis = ActiveTab.GetVisiblePages();
+        int curVisIdx = logicalPageNumber - 1;
+        int targetVisIdx = curVisIdx + delta;
+        if (curVisIdx < 0 || curVisIdx >= vis.Count || targetVisIdx < 0 || targetVisIdx >= vis.Count) return;
+
+        ActiveTab.PushUndoCheckpoint();
+        int idxA = ActiveTab.Pages.IndexOf(vis[curVisIdx]);
+        int idxB = ActiveTab.Pages.IndexOf(vis[targetVisIdx]);
+        (ActiveTab.Pages[idxA], ActiveTab.Pages[idxB]) = (ActiveTab.Pages[idxB], ActiveTab.Pages[idxA]);
+        ActiveTab.SyncPageNumbersFromUids();
+        ActiveTab.IsDirty = true;
+        ActiveTab.UpdateCurrentPageHighlight(targetVisIdx + 1);
+        ActiveTab.RebuildThumbnails();
+        PagesRefreshRequested?.Invoke();
+    }
+
+    public void DuplicateLogicalPage(int logicalPageNumber)
+    {
+        if (ActiveTab == null) return;
+        var vis = ActiveTab.GetVisiblePages();
+        if (logicalPageNumber < 1 || logicalPageNumber > vis.Count) return;
+
+        ActiveTab.PushUndoCheckpoint();
+        var src = vis[logicalPageNumber - 1];
+        int insertAt = ActiveTab.Pages.IndexOf(src) + 1;
+        ActiveTab.Pages.Insert(insertAt, new PageDescriptorItem
+        {
+            SourcePage = src.SourcePage,
+            RotationDelta = src.RotationDelta,
+            WidthPt = src.WidthPt,
+            HeightPt = src.HeightPt,
+            CropMargins = src.CropMargins?.ToArray()
+        });
+        ActiveTab.SyncPageNumbersFromUids();
+        ActiveTab.IsDirty = true;
+        ActiveTab.RebuildThumbnails();
+        PagesRefreshRequested?.Invoke();
+    }
+
     public void DeleteLogicalPage(int logicalPageNumber)
     {
         if (ActiveTab == null) return;
@@ -577,6 +1209,7 @@ public partial class WorkspaceViewModel : ObservableObject
         if (vis.Count <= 1 || logicalPageNumber < 1 || logicalPageNumber > vis.Count) return;
         ActiveTab.PushUndoCheckpoint();
         vis[logicalPageNumber - 1].Deleted = true;
+        ActiveTab.SyncPageNumbersFromUids();
         ActiveTab.IsDirty = true;
         ActiveTab.UpdateCurrentPageHighlight(Math.Min(ActiveTab.CurrentPage, ActiveTab.VisiblePageCount));
         ActiveTab.RebuildThumbnails();
@@ -590,6 +1223,7 @@ public partial class WorkspaceViewModel : ObservableObject
         var vis = ActiveTab.GetVisiblePages();
         int idxInAll = vis.Count > 0 ? ActiveTab.Pages.IndexOf(vis[Math.Clamp(ActiveTab.CurrentPage - 1, 0, vis.Count - 1)]) + 1 : ActiveTab.Pages.Count;
         ActiveTab.Pages.Insert(idxInAll, new PageDescriptorItem { SourcePage = null, WidthPt = 595.28, HeightPt = 841.89 });
+        ActiveTab.SyncPageNumbersFromUids();
         ActiveTab.IsDirty = true;
         ActiveTab.RebuildThumbnails();
         PagesRefreshRequested?.Invoke();
@@ -604,6 +1238,29 @@ public partial class WorkspaceViewModel : ObservableObject
         ShowToast(IsVietnamese ? $"Đã gắn dấu trang {ActiveTab.CurrentPage}" : $"Bookmarked page {ActiveTab.CurrentPage}");
     }
 
+    [RelayCommand]
+    public void AddReplyToSelectedNote()
+    {
+        if (ActiveTab == null || string.IsNullOrWhiteSpace(NewNoteReplyText)) return;
+        var ann = ActiveTab.Annotations.FirstOrDefault(a => a.Id == ActiveTab.SelectedItemId && a.Kind == AnnotationKind.Note);
+        if (ann == null) return;
+
+        ActiveTab.PushUndoCheckpoint();
+        var reply = new AnnotationReplyItem
+        {
+            Author = string.IsNullOrWhiteSpace(SignSignerName) ? Environment.UserName : SignSignerName,
+            Text = NewNoteReplyText.Trim(),
+            CreatedAt = DateTime.Now
+        };
+        ann.Replies.Add(reply);
+        ann.IsModified = true;
+        SelectedNoteReplies.Add(reply);
+        NewNoteReplyText = string.Empty;
+        ActiveTab.IsDirty = true;
+        ActiveTab.OverlayRevision++;
+        OverlayRefreshRequested?.Invoke();
+    }
+
     public void DeleteSelectedObject()
     {
         if (ActiveTab == null || string.IsNullOrEmpty(ActiveTab.SelectedItemId)) return;
@@ -611,27 +1268,53 @@ public partial class WorkspaceViewModel : ObservableObject
         if (ActiveTab.Annotations.Any(a => a.Id == id)) ActiveTab.RemoveAnnotation(id);
         else if (ActiveTab.TextEdits.Any(t => t.Id == id)) ActiveTab.RemoveTextEdit(id);
         NotifyInspectorVisibility();
-        PagesRefreshRequested?.Invoke();
+        OverlayRefreshRequested?.Invoke();
     }
 
-    public void ApplyStyleToSelected()
+    /// <summary>
+    /// Updates the currently selected annotation/text edit and triggers an instant 0ms overlay repaint
+    /// (NEVER destroys or re-renders PDFium bitmaps, and strictly ignored during Inspector sync!).
+    /// </summary>
+    public void ApplyStyleToSelected(bool pushUndo = false)
     {
-        if (ActiveTab == null || string.IsNullOrEmpty(ActiveTab.SelectedItemId)) return;
+        if (IsSyncingInspector || ActiveTab == null || string.IsNullOrEmpty(ActiveTab.SelectedItemId)) return;
         var ann = ActiveTab.Annotations.FirstOrDefault(a => a.Id == ActiveTab.SelectedItemId);
         if (ann != null)
         {
+            bool changed = ann.ColorHex != StrokeColor ||
+                           ann.FillColorHex != (FillColor == "transparent" ? null : FillColor) ||
+                           Math.Abs(ann.StrokeWidth - StrokeWidth) > 0.01 ||
+                           Math.Abs(ann.Opacity - ToolOpacity) > 0.01 ||
+                           ann.Dashed != ToolDashed;
+            if (!changed) return;
+
+            if (pushUndo) ActiveTab.PushUndoCheckpoint();
             ann.ColorHex = StrokeColor;
+            ann.FillColorHex = FillColor == "transparent" ? null : FillColor;
             ann.StrokeWidth = StrokeWidth;
             ann.Opacity = ToolOpacity;
             ann.Dashed = ToolDashed;
+            ann.IsModified = true;
             ActiveTab.IsDirty = true;
             ActiveTab.OverlayRevision++;
-            PagesRefreshRequested?.Invoke();
+            OverlayRefreshRequested?.Invoke();
             return;
         }
         var txt = ActiveTab.TextEdits.FirstOrDefault(t => t.Id == ActiveTab.SelectedItemId);
         if (txt != null)
         {
+            bool changed = txt.FontFamily != TextFontFamily ||
+                           Math.Abs(txt.FontSize - TextFontSize) > 0.01 ||
+                           txt.Bold != TextBold ||
+                           txt.Italic != TextItalic ||
+                           txt.Underline != TextUnderline ||
+                           txt.Align != TextAlign ||
+                           txt.ColorHex != TextColor ||
+                           txt.BackgroundHex != TextBackgroundColor ||
+                           Math.Abs(txt.Opacity - ToolOpacity) > 0.01;
+            if (!changed) return;
+
+            if (pushUndo) ActiveTab.PushUndoCheckpoint();
             txt.FontFamily = TextFontFamily;
             txt.FontSize = TextFontSize;
             txt.Bold = TextBold;
@@ -639,11 +1322,40 @@ public partial class WorkspaceViewModel : ObservableObject
             txt.Underline = TextUnderline;
             txt.Align = TextAlign;
             txt.ColorHex = TextColor;
+            txt.BackgroundHex = TextBackgroundColor;
             txt.Opacity = ToolOpacity;
             ActiveTab.IsDirty = true;
             ActiveTab.OverlayRevision++;
-            PagesRefreshRequested?.Invoke();
+            OverlayRefreshRequested?.Invoke();
         }
+    }
+
+    public static List<uint> ParsePageRanges(string input, int maxPages)
+    {
+        var list = new List<uint>();
+        if (string.IsNullOrWhiteSpace(input) || maxPages <= 0) return list;
+        foreach (var part in input.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            int dash = part.IndexOf('-');
+            if (dash > 0)
+            {
+                if (int.TryParse(part[..dash], out int start) && int.TryParse(part[(dash + 1)..], out int end))
+                {
+                    if (start < 1 || end < 1 || start > maxPages || end > maxPages) return new List<uint>();
+                    int step = start <= end ? 1 : -1;
+                    for (int p = start; step > 0 ? p <= end : p >= end; p += step)
+                        list.Add((uint)p);
+                }
+                else return new List<uint>();
+            }
+            else if (int.TryParse(part, out int single))
+            {
+                if (single < 1 || single > maxPages) return new List<uint>();
+                list.Add((uint)single);
+            }
+            else return new List<uint>();
+        }
+        return list;
     }
 
     private void RecordRecentFile(string path, string name, int pageCount, long sizeBytes)
@@ -685,39 +1397,77 @@ public partial class WorkspaceViewModel : ObservableObject
         catch { }
     }
 
+    private void RefreshCommandPaletteList()
+    {
+        var vi = IsVietnamese;
+        var all = new List<CommandPaletteItem>
+        {
+            new("open", vi ? "Mở tệp PDF" : "Open PDF File", "Ctrl+O", "open file pdf mo tep"),
+            new("sample", vi ? "Tạo tài liệu mẫu 3 trang" : "Create 3-Page Sample PDF", "", "sample demo mau"),
+            new("save", vi ? "Lưu tài liệu hiện tại (ISO 32000)" : "Save Active Document", "Ctrl+S", "save luu"),
+            new("saveAs", vi ? "Lưu thành bản sao mới..." : "Save As...", "Ctrl+Shift+S", "save as luu ban sao"),
+            new("print", vi ? "In tài liệu" : "Print Document", "Ctrl+P", "print in"),
+            new("darkPaper", vi ? "Bật/Tắt giấy tối Smart Obsidian" : "Toggle Smart Obsidian Dark Paper", "Ctrl+Shift+D", "dark obsidian paper giay toi"),
+            new("splitView", vi ? "Bật/Tắt Split-View so sánh 2 tài liệu" : "Toggle Split-View Comparison", "Ctrl+\\", "split view so sanh"),
+            new("layout", vi ? "Chuyển bố cục trang (Cuộn / 1 Trang / 2 Trang)" : "Cycle Page Layout (Scroll / Single / Spread)", "", "layout spread single bo cuc"),
+            new("present", vi ? "Trình chiếu toàn màn hình" : "Start Fullscreen Presentation", "F5", "present slideshow trinh chieu"),
+            new("security", vi ? "Mở Bảo mật: AES-256, Redaction & Chữ ký số" : "Open Security: AES-256, Redaction & Signatures", "Alt+P", "security encrypt redact sign bao mat ky so"),
+            new("tools", vi ? "Nén PDF, Gộp/Tách, Xuất tệp, Watermark & Metadata" : "Compress, Merge/Split, Export, Watermark & Metadata", "Alt+C", "compress merge split export watermark metadata nen gop tach"),
+            new("shortcuts", vi ? "Bảng Tra Cứu Phím Tắt" : "Keyboard Shortcuts Reference", "Ctrl+/ or ?", "shortcuts phim tat help")
+        };
+
+        string q = (CommandQuery ?? string.Empty).Trim();
+        FilteredCommands.Clear();
+        if (q.StartsWith(':')) return;
+        foreach (var cmd in all)
+        {
+            if (string.IsNullOrEmpty(q) ||
+                cmd.Label.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                cmd.Keywords.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                cmd.Shortcut.Contains(q, StringComparison.OrdinalIgnoreCase))
+            {
+                FilteredCommands.Add(cmd);
+            }
+        }
+    }
+
     private void RefreshShortcutList()
     {
         var vi = IsVietnamese;
         var all = new List<ShortcutRowItem>
         {
             new(vi ? "Tệp tin & Tab" : "Files & Tabs", vi ? "Mở tệp PDF" : "Open PDF", "Ctrl+O"),
-            new(vi ? "Tệp tin & Tab" : "Files & Tabs", vi ? "Lưu tài liệu (Rust Core)" : "Save Document", "Ctrl+S"),
+            new(vi ? "Tệp tin & Tab" : "Files & Tabs", vi ? "Lưu tài liệu (ISO 32000 /Annots)" : "Save Document", "Ctrl+S"),
             new(vi ? "Tệp tin & Tab" : "Files & Tabs", vi ? "Lưu thành bản sao mới" : "Save As...", "Ctrl+Shift+S"),
+            new(vi ? "Tệp tin & Tab" : "Files & Tabs", vi ? "In tài liệu" : "Print Document", "Ctrl+P"),
             new(vi ? "Tệp tin & Tab" : "Files & Tabs", vi ? "Đóng tab hiện tại" : "Close Tab", "Ctrl+W"),
             new(vi ? "Tệp tin & Tab" : "Files & Tabs", vi ? "Chuyển nhanh tab 1–9" : "Jump to Tab 1–9", "Ctrl+1..9"),
             new(vi ? "Tệp tin & Tab" : "Files & Tabs", vi ? "Mở Bảng Lệnh Nhanh" : "Command Palette", "Ctrl+K"),
-            new(vi ? "Tệp tin & Tab" : "Files & Tabs", vi ? "Mở Bảng Phím Tắt" : "Keyboard Shortcuts", "Ctrl+/ hoặc ?"),
+            new(vi ? "Tệp tin & Tab" : "Files & Tabs", vi ? "Mở Bảng Phím Tắt" : "Keyboard Shortcuts", "Ctrl+/ or ?"),
 
+            new(vi ? "Xem & Điều hướng" : "View & Navigation", vi ? "Sao chép văn bản đang chọn" : "Copy Selected Text", "Ctrl+C"),
             new(vi ? "Xem & Điều hướng" : "View & Navigation", vi ? "Phóng to / Thu nhỏ / 100%" : "Zoom In / Out / 100%", "Ctrl++ / - / 0"),
             new(vi ? "Xem & Điều hướng" : "View & Navigation", vi ? "Vừa chiều rộng / Vừa trang" : "Fit Width / Fit Page", "Ctrl+Shift+1 / 2"),
             new(vi ? "Xem & Điều hướng" : "View & Navigation", vi ? "Xoay góc nhìn Trái / Phải 90°" : "Rotate View Left / Right", "Ctrl+Shift+L / R"),
             new(vi ? "Xem & Điều hướng" : "View & Navigation", vi ? "Giấy tối thông minh Obsidian" : "Smart Dark Obsidian Paper", "Ctrl+Shift+D"),
-            new(vi ? "Xem & Điều hướng" : "View & Navigation", vi ? "Tìm kiếm văn bản / Kết quả kế" : "Search / Next Match", "Ctrl+F / F3"),
-            new(vi ? "Xem & Điều hướng" : "View & Navigation", vi ? "Trang trước / Trang sau" : "Previous / Next Page", "[ / ]  hoặc PgUp/Dn"),
+            new(vi ? "Xem & Điều hướng" : "View & Navigation", vi ? "Bật/Tắt Split-View so sánh" : "Toggle Split-View", "Ctrl+\\"),
+            new(vi ? "Xem & Điều hướng" : "View & Navigation", vi ? "Tìm kiếm (+Regex) / Kết quả kế" : "Search (+Regex) / Next Match", "Ctrl+F / F3"),
+            new(vi ? "Xem & Điều hướng" : "View & Navigation", vi ? "Trang trước / Trang sau" : "Previous / Next Page", "[ / ]  or PgUp/Dn"),
             new(vi ? "Xem & Điều hướng" : "View & Navigation", vi ? "Bắt đầu trình chiếu toàn màn hình" : "Fullscreen Presentation", "F5"),
             new(vi ? "Xem & Điều hướng" : "View & Navigation", vi ? "Ẩn/Hiện Ngăn Trái / Ngăn Phải" : "Toggle Left / Right Dock", "Ctrl+B / Ctrl+I"),
 
             new(vi ? "Công cụ 1 phím" : "Single-Key Tools", vi ? "Chọn chữ / Kéo trang" : "Select Text / Hand Pan", "V / H"),
-            new(vi ? "Công cụ 1 phím" : "Single-Key Tools", vi ? "Đánh dấu sáng / Gạch chân" : "Highlight / Underline", "M / U"),
+            new(vi ? "Công cụ 1 phím" : "Single-Key Tools", vi ? "Highlight / Gạch chân / Gạch ngang" : "Highlight / Underline / Strike", "M / U / X"),
             new(vi ? "Công cụ 1 phím" : "Single-Key Tools", vi ? "Bút vẽ tay / Cục tẩy" : "Freehand Ink / Eraser", "P / E"),
             new(vi ? "Công cụ 1 phím" : "Single-Key Tools", vi ? "Thêm hộp văn bản Tiếng Việt" : "Add Unicode Text Box", "T"),
             new(vi ? "Công cụ 1 phím" : "Single-Key Tools", vi ? "Hình chữ nhật / Elip / Mũi tên / Đường" : "Rect / Ellipse / Arrow / Line", "R / O / A / L"),
-            new(vi ? "Công cụ 1 phím" : "Single-Key Tools", vi ? "Ghi chú dán / Con dấu / Cắt lề" : "Sticky Note / Stamp / Crop", "N / S / C"),
+            new(vi ? "Công cụ 1 phím" : "Single-Key Tools", vi ? "Ghi chú / Con dấu / Cắt lề / Che xóa / Đo" : "Note / Stamp / Crop / Redact / Measure", "N / S / C / B / D"),
 
-            new(vi ? "Chỉnh sửa & Studio" : "Editing & Studios", vi ? "Hoàn tác / Làm lại" : "Undo / Redo", "Ctrl+Z / Ctrl+Y"),
-            new(vi ? "Chỉnh sửa & Studio" : "Editing & Studios", vi ? "Xóa đối tượng đang chọn" : "Delete Selected", "Del / Backspace"),
-            new(vi ? "Chỉnh sửa & Studio" : "Editing & Studios", vi ? "Gắn dấu trang nhanh" : "Quick Bookmark", "Alt+D"),
-            new(vi ? "Chỉnh sửa & Studio" : "Editing & Studios", vi ? "Mở Studio Nén / Gộp / Metadata" : "Open Compress / Merge / Meta", "Alt+C / Alt+M"),
+            new(vi ? "Chỉnh sửa & Bảo mật" : "Editing & Security", vi ? "Hoàn tác / Làm lại" : "Undo / Redo", "Ctrl+Z / Ctrl+Y"),
+            new(vi ? "Chỉnh sửa & Bảo mật" : "Editing & Security", vi ? "Xóa đối tượng đang chọn" : "Delete Selected", "Del / Backspace"),
+            new(vi ? "Chỉnh sửa & Bảo mật" : "Editing & Security", vi ? "Gắn dấu trang nhanh" : "Quick Bookmark", "Alt+D"),
+            new(vi ? "Chỉnh sửa & Bảo mật" : "Editing & Security", vi ? "Studio Nén / Gộp / Tách / Xuất / Layout" : "Studio Compress / Merge / Split / Export", "Alt+C / Alt+M"),
+            new(vi ? "Chỉnh sửa & Bảo mật" : "Editing & Security", vi ? "Bảo mật AES-256, Redaction & Chữ ký số" : "Security AES-256, Redact & Signatures", "Alt+P")
         };
 
         var q = ShortcutFilter.Trim();

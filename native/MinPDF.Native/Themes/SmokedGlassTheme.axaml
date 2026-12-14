@@ -139,7 +139,7 @@
     <Setter Property="MinHeight" Value="22" />
   </Style>
 
-  <!-- Color Swatch Orb -->
+  <!-- Color Swatch Orb (preserve swatch fill on hover instead of FluentTheme gray!) -->
   <Style Selector="Button.color-orb">
     <Setter Property="Width" Value="22" />
     <Setter Property="Height" Value="22" />
@@ -149,9 +149,56 @@
     <Setter Property="BorderBrush" Value="{DynamicResource HairlineBrush}" />
     <Setter Property="Cursor" Value="Hand" />
   </Style>
+  <Style Selector="Button.color-orb:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{TemplateBinding Background}" />
+    <Setter Property="BorderBrush" Value="#E2FFFFFF" />
+    <Setter Property="BorderThickness" Value="2" />
+  </Style>
   <Style Selector="Button.color-orb.selected">
     <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
     <Setter Property="BorderThickness" Value="2.5" />
+  </Style>
+
+  <!-- Active Document Tab Chip & Thumbnail Card -->
+  <Style Selector="Border.tab-chip">
+    <Setter Property="Background" Value="{DynamicResource GlassRecessedBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource HairlineBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="10" />
+    <Setter Property="Padding" Value="10,4" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Border.tab-chip.active">
+    <Setter Property="Background" Value="{DynamicResource GlassActiveBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+  </Style>
+
+  <Style Selector="Border.thumb-card">
+    <Setter Property="Background" Value="{DynamicResource GlassRecessedBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource HairlineBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="12" />
+    <Setter Property="Padding" Value="8" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Border.thumb-card.current">
+    <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+    <Setter Property="BorderThickness" Value="2" />
+    <Setter Property="Background" Value="{DynamicResource GlassActiveBrush}" />
+  </Style>
+
+  <!-- Danger CTA (Permanent Redact / Discard) -->
+  <Style Selector="Button.danger-btn">
+    <Setter Property="Background" Value="#DC2626" />
+    <Setter Property="Foreground" Value="#FFFFFF" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="CornerRadius" Value="12" />
+    <Setter Property="Padding" Value="14,8" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.danger-btn:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="#B91C1C" />
   </Style>
 
   <!-- Segmented Toggle Button (B / I / U — Translucent Glass, Zero Heavy Gray Chrome) -->

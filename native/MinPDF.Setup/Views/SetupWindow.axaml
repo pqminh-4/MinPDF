@@ -67,21 +67,21 @@
             <Border Classes="glass-capsule" Padding="3,2">
               <StackPanel Orientation="Horizontal" Spacing="1">
                 <Button Classes="ghost-btn pill" Width="26" Height="23" Padding="0"
-                        Command="{Binding ToggleThemeCommand}" ToolTip.Tip="Đổi giao diện Sáng / Tối">
+                        Command="{Binding ToggleThemeCommand}" ToolTip.Tip="{Binding TipThemeText}">
                   <controls:LucideIcon Kind="SunMoon" Size="13" />
                 </Button>
                 <Button Classes="ghost-btn pill" Height="23" Padding="8,0"
-                        Command="{Binding ToggleLanguageCommand}" ToolTip.Tip="Tiếng Việt / English">
+                        Command="{Binding ToggleLanguageCommand}" ToolTip.Tip="{Binding TipLangText}">
                   <TextBlock Text="{Binding LanguageBadge}" FontFamily="{DynamicResource MinPdfMono}"
                              FontSize="10.5" FontWeight="SemiBold" />
                 </Button>
               </StackPanel>
             </Border>
 
-            <Button Classes="win-ctrl" Click="OnMinimizeClick" ToolTip.Tip="Thu nhỏ">
+            <Button Classes="win-ctrl" Click="OnMinimizeClick" ToolTip.Tip="{Binding TipMinimizeText}">
               <controls:LucideIcon Kind="Minimize" Size="11" StrokeWidth="1.5" />
             </Button>
-            <Button Classes="win-ctrl close" Command="{Binding CloseWindowCommand}" ToolTip.Tip="Đóng">
+            <Button Classes="win-ctrl close" Command="{Binding CloseWindowCommand}" ToolTip.Tip="{Binding TipCloseText}">
               <controls:LucideIcon Kind="Close" Size="11.5" StrokeWidth="1.55" />
             </Button>
           </StackPanel>
