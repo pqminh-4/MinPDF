@@ -1,5 +1,0 @@
-<Solution>
-  <Project Path="MinPDF.Native.Tests/MinPDF.Native.Tests.csproj" />
-  <Project Path="MinPDF.Native/MinPDF.Native.csproj" />
-  <Project Path="MinPDF.Setup/MinPDF.Setup.csproj" />
-</Solution>

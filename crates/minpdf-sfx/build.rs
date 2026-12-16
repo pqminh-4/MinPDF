@@ -13,9 +13,9 @@ fn main() {
             res.set_icon(icon_path);
         }
         res.set("ProductName", "MinPDF Studio Installer");
-        res.set("FileDescription", &format!("MinPDF Studio {pkg_ver} Setup"));
-        res.set("CompanyName", "MinPDF Studio");
-        res.set("LegalCopyright", "Copyright (c) 2026 MinPDF Studio");
+        res.set("FileDescription", &format!("MinPDF Studio {pkg_ver} MinSetup Installer"));
+        res.set("CompanyName", "MinStudio · Quốc Minh");
+        res.set("LegalCopyright", "Copyright (c) 2026 MinStudio · Quốc Minh");
         res.set("FileVersion", &file_ver);
         res.set("ProductVersion", pkg_ver);
         res.set("OriginalFilename", &format!("MinPDF-{pkg_ver}-Setup.exe"));

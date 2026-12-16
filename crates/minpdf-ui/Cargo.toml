@@ -1,0 +1,10 @@
+[package]
+name = "minpdf-ui"
+version = "3.0.0"
+edition = "2021"
+description = "MinPDF Native 3.0 shared Iced 0.14 VisionOS Liquid Glass & Apple Porcelain Crystal design system"
+
+[dependencies]
+iced = { version = "0.14", features = ["wgpu", "canvas", "svg", "image", "advanced"] }
+bytemuck = { version = "1.19", features = ["derive"] }
+minstudio-ui = { path = "../../../MinDesign/crates/minstudio-ui" }

@@ -5,7 +5,9 @@ dist-ssr/
 dist-native/
 target/
 src-tauri/target/
+crates/target/
 crates/*/target/
+crates/vendor/
 native/*/bin/
 native/*/obj/
 *.local

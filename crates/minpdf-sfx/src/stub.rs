@@ -102,6 +102,8 @@ fn run(user_args: &[OsString]) -> Result<i32, String> {
         .arg(&temp_root)
         .arg("--source-exe")
         .arg(&self_exe)
+        .arg("--payload-sha256")
+        .arg(footer.short_hex())
         .args(user_args);
 
     let status = match cmd.status() {
