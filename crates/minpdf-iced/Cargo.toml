@@ -1,8 +1,8 @@
 [package]
 name = "minpdf-iced"
-version = "3.0.0"
+version = "3.1.0"
 edition = "2021"
-description = "MinPDF Studio Native 3.0 — 100% Pure Rust Iced 0.14 (wgpu) + Google PDFium + Rust Core"
+description = "MinPDF Studio Native 3.1 — 100% Pure Rust Iced 0.14 (wgpu) + Google PDFium + Rust Core"
 build = "build.rs"
 
 [[bin]]
@@ -21,6 +21,9 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 dirs = "5"
 tokio = { version = "1", features = ["rt-multi-thread", "time"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
+semver = "1.0"
+sha2 = "0.10"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = [

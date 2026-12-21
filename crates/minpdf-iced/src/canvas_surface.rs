@@ -1,4 +1,4 @@
-use crate::models::{ActiveTool, AnnotationItem, NormRect, TextEditItem};
+use crate::models::{ActiveTool, AnnotationItem, NormRect, QueuedRedaction, RedactionStatus, TextEditItem};
 use iced::mouse;
 use iced::widget::canvas::{self, Frame, Geometry, Path, Stroke, Text as CanvasText};
 use iced::{Color, Point, Rectangle, Renderer, Size, Theme};
@@ -12,6 +12,7 @@ pub enum CanvasAction {
     MoveItem { id: u64, dx: f32, dy: f32 },
     EraseAt { page: usize, x: f32, y: f32 },
     CropPage { page: usize, rect: NormRect },
+    QueueRedaction { page: usize, rect: NormRect },
     TextDragSelected { page: usize, start: [f32; 2], end: [f32; 2] },
 }
 
@@ -26,6 +27,7 @@ pub struct PdfOverlayCanvas<'a> {
     pub selected_id: Option<u64>,
     pub annotations: &'a [AnnotationItem],
     pub text_edits: &'a [TextEditItem],
+    pub redaction_queue: &'a [QueuedRedaction],
     pub search_rects: &'a [NormRect],
     pub selection_rects: &'a [NormRect],
 }
@@ -152,7 +154,8 @@ impl<'a> canvas::Program<CanvasAction> for PdfOverlayCanvas<'a> {
                     | ActiveTool::Underline
                     | ActiveTool::Rect
                     | ActiveTool::Arrow
-                    | ActiveTool::Crop => {
+                    | ActiveTool::Crop
+                    | ActiveTool::Redact => {
                         state.dragging = true;
                         Some(canvas::Action::capture())
                     }
@@ -305,6 +308,16 @@ impl<'a> canvas::Program<CanvasAction> for PdfOverlayCanvas<'a> {
                             Some(canvas::Action::capture())
                         }
                     }
+                    ActiveTool::Redact => {
+                        if w > 0.01 && h > 0.008 {
+                            Some(canvas::Action::publish(CanvasAction::QueueRedaction {
+                                page: self.page_number,
+                                rect: NormRect { x, y, w, h },
+                            }).and_capture())
+                        } else {
+                            Some(canvas::Action::capture())
+                        }
+                    }
                     _ => Some(canvas::Action::capture()),
                 }
             }
@@ -381,6 +394,36 @@ impl<'a> canvas::Program<CanvasAction> for PdfOverlayCanvas<'a> {
             });
         }
 
+        // 3b. Queued True PII Redaction regions (previewed cleanly before permanent stream purge)
+        for red in self.redaction_queue {
+            if red.page_number != self.page_number || red.status != RedactionStatus::Queued {
+                continue;
+            }
+            let rx = red.rect.x * w;
+            let ry = red.rect.y * h;
+            let rw = red.rect.w * w;
+            let rh = red.rect.h * h;
+            frame.fill_rectangle(
+                Point::new(rx, ry),
+                Size::new(rw, rh),
+                Color::from_rgba8(0x0B, 0x10, 0x1E, 0.78),
+            );
+            frame.stroke(
+                &Path::rectangle(Point::new(rx, ry), Size::new(rw, rh)),
+                Stroke::default()
+                    .with_color(Color::from_rgb8(0xF4, 0x3F, 0x5E))
+                    .with_width(1.6),
+            );
+            frame.fill_text(CanvasText {
+                content: red.label.clone(),
+                position: Point::new(rx + 4.0, ry + (rh * 0.25).min(6.0)),
+                color: Color::from_rgb8(0xFB, 0x71, 0x85),
+                size: iced::Pixels(10.5),
+                font: iced::Font::MONOSPACE,
+                ..CanvasText::default()
+            });
+        }
+
         // 4. Live text selection overlay
         for r in self.selection_rects {
             frame.fill_rectangle(
@@ -416,6 +459,18 @@ impl<'a> canvas::Program<CanvasAction> for PdfOverlayCanvas<'a> {
                     frame.stroke(
                         &Path::rectangle(Point::new(x, y), Size::new(rw, rh)),
                         Stroke::default().with_color(col).with_width(1.6),
+                    );
+                }
+                ActiveTool::Redact => {
+                    let red = Color::from_rgb8(0xF4, 0x3F, 0x5E);
+                    frame.fill_rectangle(
+                        Point::new(x, y),
+                        Size::new(rw, rh),
+                        Color::from_rgba8(0x0F, 0x17, 0x2A, 0.65),
+                    );
+                    frame.stroke(
+                        &Path::rectangle(Point::new(x, y), Size::new(rw, rh)),
+                        Stroke::default().with_color(red).with_width(1.8),
                     );
                 }
                 ActiveTool::Arrow => {

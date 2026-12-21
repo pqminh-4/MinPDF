@@ -68,6 +68,9 @@ pub enum IconKind {
     Sliders,
     Crosshair,
     ScreenDark,
+    FileText,
+    EyeOff,
+    Pin,
 }
 
 impl IconKind {
@@ -132,6 +135,9 @@ impl IconKind {
         Self::Sliders,
         Self::Crosshair,
         Self::ScreenDark,
+        Self::FileText,
+        Self::EyeOff,
+        Self::Pin,
     ];
 
     /// Clean 24x24 Lucide / Apple SF Symbols 1.65px open-stroke SVG markup.
@@ -376,6 +382,22 @@ impl IconKind {
                 "M12 17.5V21",
                 "M6.5 7l11 7",
             ],
+            Self::FileText => &[
+                "M14.5 3H6.5A2 2 0 0 0 4.5 5v14a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V8Z",
+                "M14 3v5h5.5",
+                "M8.5 13h7",
+                "M8.5 16.5h5",
+            ],
+            Self::EyeOff => &[
+                "M2.5 12s3.5-6.5 9.5-6.5c1.7 0 3.2.5 4.5 1.2",
+                "M21.5 12s-3.5 6.5-9.5 6.5c-1.7 0-3.2-.5-4.5-1.2",
+                "M9.8 9.8a3.2 3.2 0 0 0 4.4 4.4",
+                "M3.5 3.5l17 17",
+            ],
+            Self::Pin => &[
+                "M12 17v4.5",
+                "M8.5 4h7l-1 6 3 3v1.5h-11V13l3-3Z",
+            ],
         };
 
         let mut svg_str = String::from(
@@ -418,7 +440,7 @@ mod tests {
 
     #[test]
     fn all_60_lucide_svgs_are_well_formed() {
-        assert_eq!(IconKind::ALL.len(), 60);
+        assert_eq!(IconKind::ALL.len(), 63);
         for &k in IconKind::ALL {
             let xml = k.svg_markup();
             assert!(xml.starts_with("<svg ") && xml.ends_with("</svg>"), "bad svg for {k:?}");

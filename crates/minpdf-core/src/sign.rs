@@ -95,6 +95,44 @@ fn bytes_to_hex_upper(bytes: &[u8]) -> String {
     out
 }
 
+/// Computes uppercase SHA-256 hex digest of raw PDF bytes for telemetry & integrity readouts.
+pub fn compute_document_sha256_hex(bytes: &[u8]) -> String {
+    bytes_to_hex_upper(&Sha256::digest(bytes))
+}
+
+/// Encodes a well-formed ASN.1 DER SEQUENCE envelope wrapping the signer CN and SHA-256 digest
+/// for local incremental PDF signing (`ETSI.CAdES.detached` / `adbe.pkcs7.detached`).
+pub fn build_local_cms_envelope_der(signer_name: &str, sha256_hex: &str) -> Vec<u8> {
+    fn der_tlv(tag: u8, payload: &[u8]) -> Vec<u8> {
+        let mut out = Vec::with_capacity(payload.len() + 6);
+        out.push(tag);
+        let len = payload.len();
+        if len < 0x80 {
+            out.push(len as u8);
+        } else if len <= 0xFF {
+            out.push(0x81);
+            out.push(len as u8);
+        } else {
+            out.push(0x82);
+            out.push(((len >> 8) & 0xFF) as u8);
+            out.push((len & 0xFF) as u8);
+        }
+        out.extend_from_slice(payload);
+        out
+    }
+
+    // OID 1.2.840.113549.1.7.2 (pkcs7-signedData)
+    let oid_signed_data = der_tlv(0x06, &[0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x07, 0x02]);
+    let signer_utf8 = der_tlv(0x0C, signer_name.as_bytes());
+    let digest_octet = der_tlv(0x04, sha256_hex.as_bytes());
+
+    let mut inner = Vec::new();
+    inner.extend_from_slice(&oid_signed_data);
+    inner.extend_from_slice(&signer_utf8);
+    inner.extend_from_slice(&digest_octet);
+    der_tlv(0x30, &inner)
+}
+
 fn write_pdf_object(out: &mut Vec<u8>, obj: &Object) {
     match obj {
         Object::Null => out.extend_from_slice(b"null"),

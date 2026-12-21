@@ -7,14 +7,14 @@ fn main() {
             res.set_icon(icon_path);
         }
         res.set("ProductName", "MinPDF Studio Setup");
-        res.set("FileDescription", "MinPDF Studio 3.0.0 — MinSetup Native Installer & Uninstaller");
+        res.set("FileDescription", "MinPDF Studio 3.1.0 — MinSetup Native Installer & Uninstaller");
         res.set("CompanyName", "MinStudio · Quốc Minh");
-        res.set("FileVersion", "3.0.0.0");
-        res.set("ProductVersion", "3.0.0");
+        res.set("FileVersion", "3.1.0.0");
+        res.set("ProductVersion", "3.1.0");
         res.set_manifest(
             r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
-  <assemblyIdentity version="3.0.0.0" processorArchitecture="amd64" name="MinPDF.Setup.Iced" type="win32"/>
+  <assemblyIdentity version="3.1.0.0" processorArchitecture="amd64" name="MinPDF.Setup.Iced" type="win32"/>
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
     <security>
       <requestedPrivileges>

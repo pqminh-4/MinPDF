@@ -5,7 +5,7 @@
     Zero .NET runtime, zero WebView2 (~10-14 MB single standalone EXE!).
 #>
 param(
-    [string]$Version = "3.0.0",
+    [string]$Version = "3.1.0",
     [int]$ZstdLevel = 19,
     [string]$CertPfxPath = "",
     [string]$CertPassword = ""
@@ -73,13 +73,29 @@ if (-not [string]::IsNullOrWhiteSpace($CertPfxPath) -and (Test-Path $CertPfxPath
 $hash = (Get-FileHash -Algorithm SHA256 -Path $OutputExe).Hash.ToLowerInvariant()
 $shaFile = Join-Path $DistRoot "SHA256SUMS.txt"
 $exeLeaf = Split-Path -Leaf $OutputExe
+$sizeBytes = (Get-Item $OutputExe).Length
 $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 [System.IO.File]::WriteAllText($shaFile, "$hash  $exeLeaf`n", $utf8NoBom)
 
-$sizeMb = [Math]::Round((Get-Item $OutputExe).Length / 1MB, 2)
+$manifestObj = [ordered]@{
+    schemaVersion = 1
+    version       = $Version
+    publishedAt   = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+    releaseUrl    = "https://github.com/pqminh-4/MinPDF/releases/tag/v$Version"
+    notesVi       = "MinPDF Studio v$Version — Giao diện MinDesign v3.2 Pro Workstation, kính mờ xuyên thấu Windows 11 thật (DX12 DirectComposition + WS_EX_NOREDIRECTIONBITMAP) và tự động cập nhật xác thực SHA-256."
+    notesEn       = "MinPDF Studio v$Version — MinDesign v3.2 Pro Workstation, authentic Windows 11 see-through frosted glass (DX12 DirectComposition + WS_EX_NOREDIRECTIONBITMAP), and SHA-256 verified auto-updater."
+    installerUrl  = "https://github.com/pqminh-4/MinPDF/releases/download/v$Version/$exeLeaf"
+    sha256        = $hash
+    sizeBytes     = $sizeBytes
+}
+$latestJsonPath = Join-Path $DistRoot "latest.json"
+[System.IO.File]::WriteAllText($latestJsonPath, (($manifestObj | ConvertTo-Json -Depth 4) + "`n"), $utf8NoBom)
+
+$sizeMb = [Math]::Round($sizeBytes / 1MB, 2)
 Write-Host ""
 Write-Host "PURE RUST ICED BUILD COMPLETE!" -ForegroundColor Green
 Write-Host "  Installer : $OutputExe"
 Write-Host "  Size      : $sizeMb MB"
 Write-Host "  SHA-256   : $hash"
 Write-Host "  Checksums : $shaFile"
+Write-Host "  Manifest  : $latestJsonPath"

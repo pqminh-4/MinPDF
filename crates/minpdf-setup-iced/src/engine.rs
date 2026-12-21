@@ -7,7 +7,7 @@ use std::thread;
 use std::time::Duration;
 
 pub const PRODUCT_NAME: &str = "MinPDF Studio";
-pub const PRODUCT_VERSION: &str = "3.0.0";
+pub const PRODUCT_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const ESTIMATED_SIZE_MB: u64 = 28;
 const UNINSTALL_SUBKEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\MinPDFNative";
 const PROG_ID: &str = "MinPDF.Document";

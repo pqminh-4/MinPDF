@@ -1,4 +1,4 @@
-name: MinPDF Studio Native CI
+name: MinPDF Studio Native CI & Release
 
 on:
   push:
@@ -6,6 +6,12 @@ on:
     tags: ['v*']
   pull_request:
     branches: [main]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v3.1.0)"
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -19,6 +25,9 @@ jobs:
 
       - name: Setup Rust stable toolchain
         uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache (root workspace)
+        uses: Swatinem/rust-cache@v2
 
       - name: Test & Build Rust Core + SFX Workspace
         shell: pwsh
@@ -42,3 +51,117 @@ jobs:
           pnpm run typecheck
           pnpm run test:run
           pnpm run build
+
+  release-windows-x64:
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    needs: verify-core-and-web
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache (crates Iced workspace)
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: crates
+
+      - name: Resolve and validate release version
+        id: ver
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $rawTag = if ("${{ github.event_name }}" -eq "workflow_dispatch") { "${{ inputs.tag }}" } else { "${{ github.ref_name }}" }
+          $version = $rawTag.TrimStart("v")
+          $cargoToml = Get-Content -Raw "crates/minpdf-iced/Cargo.toml"
+          if ($cargoToml -notmatch ('(?m)^version\s*=\s*"' + [regex]::Escape($version) + '"')) {
+            throw "crates/minpdf-iced/Cargo.toml version does not match tag $rawTag!"
+          }
+          "tag=$rawTag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "Verified MinPDF release parity: $rawTag ($version)" -ForegroundColor Green
+
+      - name: Download Google PDFium x64 Runtime (bblanchon/pdfium-binaries)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $tmpDir = Join-Path $env:RUNNER_TEMP "pdfium-x64"
+          New-Item -ItemType Directory -Path $tmpDir -Force | Out-Null
+          $tgz = Join-Path $tmpDir "pdfium-win-x64.tgz"
+          Invoke-WebRequest -Uri "https://github.com/bblanchon/pdfium-binaries/releases/latest/download/pdfium-win-x64.tgz" -OutFile $tgz
+          tar -xzf $tgz -C $tmpDir
+          if ($LASTEXITCODE -ne 0) { throw "Failed extracting pdfium-win-x64.tgz" }
+          $dll = Join-Path $tmpDir "bin\pdfium.dll"
+          if (-not (Test-Path $dll)) { throw "bin/pdfium.dll missing in pdfium-win-x64.tgz" }
+          $vendorDir = Join-Path (Get-Location) "crates\vendor\win-x64"
+          New-Item -ItemType Directory -Path $vendorDir -Force | Out-Null
+          Copy-Item $dll (Join-Path $vendorDir "pdfium.dll") -Force
+          Write-Host "Installed pdfium.dll ($([Math]::Round((Get-Item (Join-Path $vendorDir 'pdfium.dll')).Length / 1MB, 2)) MB)" -ForegroundColor Green
+
+      - name: Run full Pure-Rust Iced Workspace Tests
+        shell: pwsh
+        working-directory: crates
+        run: cargo test --workspace
+
+      - name: Build Pure-Rust SFX Installer, SHA256SUMS.txt & latest.json
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $ver = "${{ steps.ver.outputs.version }}"
+          & .\scripts\build-native-installer.ps1 -Version $ver
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          $notesLines = @(
+            "## MinPDF Studio v$ver — VisionOS Pro Workstation (100% Pure Rust Iced + PDFium)"
+            ''
+            '- **Giao diện MinDesign v3.2 Pro Workstation & Kính mờ xuyên thấu Windows 11 thật**:'
+            '  - **DX12 DirectComposition (`DxgiFromVisual` + `PreMultiplied` alpha) & `WS_EX_NOREDIRECTIONBITMAP`**: Xuyên thấu thật xuống hình nền và ứng dụng phía sau ở cả hai chế độ **Win11 Acrylic (Mờ mịn)** và **Xuyên rõ (0-Blur)**, không còn bóng nút hệ thống thừa góc trên phải.'
+            '  - **Bố cục Pro Workstation 3 cột**: Thanh Left Dock ghim mở/thu gọn mượt, thanh công cụ trung tâm, Right Inspector (Audit / PII Redaction / Chữ ký số X.509) và thanh Bottom Dock gọn gàng.'
+            '  - **Màn hình chính sạch tuyệt đối**: Toàn bộ 5 chế độ hiển thị, thanh trượt chỉnh Độ mờ nền & Độ đục Dock được đưa vào hộp thoại **Cài đặt**.'
+            '- **Tự động cập nhật xác thực SHA-256 tích hợp sẵn (`latest.json`)**: Tự động kiểm tra bản phát hành mới trên GitHub Releases, kiểm chứng toàn vẹn SHA-256 trước khi chạy trình nâng cấp im lặng `--silent`.'
+            '- **Bảo toàn 100% lõi Google PDFium C++ & Rust `minpdf-core`**: Đọc HiDPI 120fps, Smart Dark Paper, trình chiếu F5, chú thích ISO 32000, True Redaction xóa vĩnh viễn PII, chữ ký số Incremental, mã hóa AES-256 và nén Rayon.'
+            ''
+            '### Tải xuống (Windows 10 / 11 x64)'
+            ('- **`MinPDF-__VER__-Setup.exe`** — Bộ cài đặt 1 tệp thuần Rust + PDFium (Solid Zstd-19 SFX, hỗ trợ cập nhật tự động `--silent`)'.Replace('__VER__', $ver))
+            '- **`SHA256SUMS.txt`** — Mã băm SHA-256 kiểm chứng toàn vẹn tệp cài đặt'
+            '- **`latest.json`** — Manifest tự động cập nhật tích hợp SHA-256'
+          )
+          $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+          [System.IO.File]::WriteAllText((Join-Path (Get-Location) "dist-native\RELEASE_NOTES.md"), ($notesLines -join "`n") + "`n", $utf8NoBom)
+
+      - name: Publish GitHub Release Atomically
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $ver = "${{ steps.ver.outputs.version }}"
+          $tag = "${{ steps.ver.outputs.tag }}"
+          $title = "MinPDF Studio $tag — VisionOS Pro Workstation (Pure Rust Iced)"
+          $notesFile = Join-Path (Get-Location) "dist-native\RELEASE_NOTES.md"
+          $assets = @(
+            (Join-Path (Get-Location) "dist-native\MinPDF-$ver-Setup.exe"),
+            (Join-Path (Get-Location) "dist-native\SHA256SUMS.txt"),
+            (Join-Path (Get-Location) "dist-native\latest.json")
+          )
+
+          $ErrorActionPreference = "Continue"
+          gh release view $tag *> $null
+          $exists = ($LASTEXITCODE -eq 0)
+          $ErrorActionPreference = "Stop"
+
+          if ($exists) {
+            gh release upload $tag $assets --clobber
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            gh release edit $tag --title $title --notes-file $notesFile --draft=false --latest
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } else {
+            gh release create $tag $assets --draft --title $title --notes-file $notesFile
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            gh release edit $tag --draft=false --latest
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }

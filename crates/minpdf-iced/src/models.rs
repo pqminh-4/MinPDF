@@ -15,6 +15,7 @@ pub enum ActiveTool {
     Stamp,
     Eraser,
     Crop,
+    Redact,
 }
 
 impl ActiveTool {
@@ -44,6 +45,8 @@ impl ActiveTool {
             (Self::Eraser, false) => "Eraser",
             (Self::Crop, true) => "Cắt lề trang",
             (Self::Crop, false) => "Crop Page",
+            (Self::Redact, true) => "Che kín PII thật",
+            (Self::Redact, false) => "True Redact",
         }
     }
 
@@ -104,6 +107,42 @@ pub enum RightPopoverMode {
     Auto,
     Search,
     Closed,
+}
+
+/// Option 3 (Pro Workstation): Left high-frost workspace dock navigation sections.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum WorkstationSection {
+    #[default]
+    Reader,
+    Thumbnails,
+    Annotate,
+    SignX509,
+    TrueRedact,
+}
+
+/// Option 3 (Pro Workstation): Right Telemetry & Inspector sidebar active view.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum RightInspectorTab {
+    #[default]
+    Audit,
+    SignX509,
+    Redact,
+    Search,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum RedactionStatus {
+    Queued,
+    Scrubbed,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct QueuedRedaction {
+    pub id: u64,
+    pub page_number: usize,
+    pub label: String,
+    pub rect: NormRect,
+    pub status: RedactionStatus,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -215,11 +254,12 @@ pub fn all_shortcuts(vi: bool) -> Vec<ShortcutRow> {
             ShortcutRow { category: "Hiển thị", action: "Phóng to / Thu nhỏ / 100%", keys: "Ctrl++ / Ctrl+- / Ctrl+0" },
             ShortcutRow { category: "Hiển thị", action: "Bật/Tắt Giấy tối Smart Obsidian", keys: "Ctrl+Shift+D" },
             ShortcutRow { category: "Hiển thị", action: "Đóng/Mở thanh trang thu nhỏ", keys: "Ctrl+B" },
+            ShortcutRow { category: "Hiển thị", action: "Đóng/Mở thanh thanh tra phải", keys: "Ctrl+I" },
             ShortcutRow { category: "Trình chiếu", action: "Bắt đầu Trình chiếu toàn màn hình", keys: "F5" },
             ShortcutRow { category: "Trình chiếu", action: "Đèn Laser / Bút vẽ / Xóa / Màn đen", keys: "L  /  P  /  C  /  B" },
             ShortcutRow { category: "Chú thích", action: "Chọn / Bàn tay / Highlight / Gạch chân", keys: "V  /  H  /  M  /  U" },
             ShortcutRow { category: "Chú thích", action: "Bút vẽ / Thêm chữ / Hình khối / Ghi chú", keys: "P  /  T  /  R  /  N" },
-            ShortcutRow { category: "Chú thích", action: "Mũi tên / Con dấu / Cục tẩy / Cắt lề", keys: "A  /  S  /  E  /  C" },
+            ShortcutRow { category: "Chú thích", action: "Mũi tên / Con dấu / Cục tẩy / Cắt lề / Che PII", keys: "A  /  S  /  E  /  C  /  X" },
             ShortcutRow { category: "Chỉnh sửa", action: "Hoàn tác / Làm lại / Xóa chọn", keys: "Ctrl+Z / Ctrl+Y / Del" },
             ShortcutRow { category: "Công cụ Rust", action: "Nén, Gộp & Metadata Unicode", keys: "Alt+C" },
             ShortcutRow { category: "Trợ giúp", action: "Mở Bảng tra cứu phím tắt", keys: "?  hoặc  Ctrl+/" },
@@ -236,11 +276,12 @@ pub fn all_shortcuts(vi: bool) -> Vec<ShortcutRow> {
             ShortcutRow { category: "View", action: "Zoom In / Out / Reset", keys: "Ctrl++ / Ctrl+- / Ctrl+0" },
             ShortcutRow { category: "View", action: "Toggle Smart Dark Obsidian Paper", keys: "Ctrl+Shift+D" },
             ShortcutRow { category: "View", action: "Toggle Left Thumbnails Rail", keys: "Ctrl+B" },
+            ShortcutRow { category: "View", action: "Toggle Right Telemetry Inspector", keys: "Ctrl+I" },
             ShortcutRow { category: "Present", action: "Start Fullscreen Presentation", keys: "F5" },
             ShortcutRow { category: "Present", action: "Laser / Live Pen / Clear / Blackout", keys: "L  /  P  /  C  /  B" },
             ShortcutRow { category: "Annotate", action: "Select / Hand / Highlight / Underline", keys: "V  /  H  /  M  /  U" },
             ShortcutRow { category: "Annotate", action: "Ink / Add Text / Rect / Sticky Note", keys: "P  /  T  /  R  /  N" },
-            ShortcutRow { category: "Annotate", action: "Arrow / Stamp / Eraser / Crop", keys: "A  /  S  /  E  /  C" },
+            ShortcutRow { category: "Annotate", action: "Arrow / Stamp / Eraser / Crop / True Redact", keys: "A  /  S  /  E  /  C  /  X" },
             ShortcutRow { category: "Edit", action: "Undo / Redo / Delete Selected", keys: "Ctrl+Z / Ctrl+Y / Del" },
             ShortcutRow { category: "Rust Studio", action: "Compress, Merge & Metadata", keys: "Alt+C" },
             ShortcutRow { category: "Help", action: "Keyboard Shortcuts Cheat Sheet", keys: "?  or  Ctrl+/" },

@@ -4,34 +4,43 @@ use iced::{Background, Border, Color, Gradient, Shadow, Theme, Vector};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum PaletteMode {
-    /// MinDesign v2 Primary (Dark-First): Obsidian Aurora Liquid Glass
+    /// MinDesign v3.1 Default (Dark Frosted): Windows 11 DWM Acrylic See-Through Glass
     #[default]
+    VisionGlass,
+    /// MinDesign v3.1 Light Frosted: Windows 11 DWM Light Acrylic Mist Glass
+    VisionGlassLight,
+    /// MinDesign v2 Dark Opaque: Obsidian Aurora Liquid Glass
     VisionOsAuroraDark,
-    /// MinDesign v2 Light Companion: Luminous Pearl Crystal Light
+    /// MinDesign v2 Light Opaque: Luminous Pearl Crystal Light
     ApplePorcelainLight,
     /// MinDesign v2 High-Clarity 0-Blur: Optical Lite (solid opaque surfaces, zero blur/shader)
     OpticalLite,
 }
 
 impl PaletteMode {
-    pub const ALL: [Self; 3] = [
+    pub const ALL: [Self; 5] = [
+        Self::VisionGlass,
+        Self::VisionGlassLight,
         Self::VisionOsAuroraDark,
         Self::ApplePorcelainLight,
         Self::OpticalLite,
     ];
 
-    /// Cycles through the 3 standard MinDesign v2 modes:
-    /// Obsidian Aurora -> Luminous Pearl -> Optical Lite -> Obsidian Aurora.
+    /// Cycles through all 5 standard MinDesign v3.1 modes.
     pub fn toggle(self) -> Self {
         match self {
+            Self::VisionGlass => Self::VisionGlassLight,
+            Self::VisionGlassLight => Self::VisionOsAuroraDark,
             Self::VisionOsAuroraDark => Self::ApplePorcelainLight,
             Self::ApplePorcelainLight => Self::OpticalLite,
-            Self::OpticalLite => Self::VisionOsAuroraDark,
+            Self::OpticalLite => Self::VisionGlass,
         }
     }
 
     pub fn theme_mode(self) -> minstudio_ui::ThemeMode {
         match self {
+            Self::VisionGlass => minstudio_ui::ThemeMode::VisionGlass,
+            Self::VisionGlassLight => minstudio_ui::ThemeMode::VisionGlassLight,
             Self::VisionOsAuroraDark => minstudio_ui::ThemeMode::ObsidianAurora,
             Self::ApplePorcelainLight => minstudio_ui::ThemeMode::LuminousPearl,
             Self::OpticalLite => minstudio_ui::ThemeMode::OpticalLite,
@@ -42,12 +51,33 @@ impl PaletteMode {
         minstudio_ui::StudioTheme::new(minstudio_ui::AppId::MinPdf, self.theme_mode(), None)
     }
 
+    pub fn studio_theme_with_glass(
+        self,
+        backdrop: minstudio_ui::BackdropStatus,
+        glass: minstudio_ui::GlassSettings,
+    ) -> minstudio_ui::StudioTheme {
+        minstudio_ui::StudioTheme::with_glass(
+            minstudio_ui::AppId::MinPdf,
+            self.theme_mode(),
+            None,
+            backdrop,
+            glass,
+        )
+    }
+
     pub fn is_dark(self) -> bool {
-        matches!(self, Self::VisionOsAuroraDark | Self::OpticalLite)
+        matches!(
+            self,
+            Self::VisionGlass | Self::VisionOsAuroraDark | Self::OpticalLite
+        )
     }
 
     pub fn is_lite(self) -> bool {
         matches!(self, Self::OpticalLite)
+    }
+
+    pub fn is_translucent(self) -> bool {
+        matches!(self, Self::VisionGlass | Self::VisionGlassLight)
     }
 
     pub fn label_vi(self) -> &'static str {
@@ -59,15 +89,44 @@ impl PaletteMode {
     }
 
     pub fn short_label(self) -> &'static str {
+        self.theme_mode().short_label()
+    }
+
+    /// Compact pill label for the Pro Workstation bottom dock switcher (`Vision | Mist | Obsidian | Pearl | Lite`).
+    pub const fn compact_label(self) -> &'static str {
         match self {
+            Self::VisionGlass => "Vision",
+            Self::VisionGlassLight => "Mist",
             Self::VisionOsAuroraDark => "Obsidian",
             Self::ApplePorcelainLight => "Pearl",
             Self::OpticalLite => "Lite",
         }
     }
 
+    /// Approved MinDesign v3.2 architectural preset for MinPDF (`LayoutPreset::ProWorkstation`).
+    pub const fn workstation_preset() -> minstudio_ui::LayoutPreset {
+        minstudio_ui::LayoutPreset::default_for_app(minstudio_ui::AppId::MinPdf)
+    }
+
     pub fn tokens(self) -> StudioTokens {
+        self.tokens_with_glass(
+            if self.is_translucent() {
+                minstudio_ui::BackdropStatus::AcrylicActive
+            } else {
+                minstudio_ui::BackdropStatus::Disabled
+            },
+            minstudio_ui::GlassSettings::default(),
+        )
+    }
+
+    pub fn tokens_with_glass(
+        self,
+        backdrop: minstudio_ui::BackdropStatus,
+        glass: minstudio_ui::GlassSettings,
+    ) -> StudioTokens {
         match self {
+            Self::VisionGlass => StudioTokens::vision_glass(backdrop, glass),
+            Self::VisionGlassLight => StudioTokens::vision_glass_light(backdrop, glass),
             Self::VisionOsAuroraDark => StudioTokens::vision_os_aurora_dark(),
             Self::ApplePorcelainLight => StudioTokens::apple_porcelain_light(),
             Self::OpticalLite => StudioTokens::optical_lite(),
@@ -75,23 +134,31 @@ impl PaletteMode {
     }
 
     pub fn iced_theme(self) -> Theme {
-        let t = self.tokens();
-        let name = match self {
-            Self::VisionOsAuroraDark => "MinPDF Obsidian Aurora",
-            Self::ApplePorcelainLight => "MinPDF Luminous Pearl",
-            Self::OpticalLite => "MinPDF Optical Lite",
-        };
-        Theme::custom(
-            name.to_string(),
-            iced::theme::Palette {
-                background: t.stage_bg,
-                text: t.text_primary,
-                primary: t.accent,
-                success: t.accent_secondary,
-                warning: Color::from_rgb8(0xFB, 0xBF, 0x24),
-                danger: Color::from_rgb8(0xF4, 0x3F, 0x5E),
+        self.iced_theme_with_glass(
+            if self.is_translucent() {
+                minstudio_ui::BackdropStatus::AcrylicActive
+            } else {
+                minstudio_ui::BackdropStatus::Disabled
             },
+            minstudio_ui::GlassSettings::default(),
         )
+    }
+
+    pub fn iced_theme_with_glass(
+        self,
+        backdrop: minstudio_ui::BackdropStatus,
+        glass: minstudio_ui::GlassSettings,
+    ) -> Theme {
+        self.studio_theme_with_glass(backdrop, glass).iced_theme()
+    }
+
+    pub fn application_style(
+        self,
+        backdrop: minstudio_ui::BackdropStatus,
+        glass: minstudio_ui::GlassSettings,
+    ) -> iced::theme::Style {
+        self.studio_theme_with_glass(backdrop, glass)
+            .application_style()
     }
 }
 
@@ -102,6 +169,8 @@ pub struct StudioTokens {
     pub mode: PaletteMode,
     pub is_dark: bool,
     pub is_lite: bool,
+    pub backdrop: minstudio_ui::BackdropStatus,
+    pub glass: minstudio_ui::GlassSettings,
     pub stage_bg: Color,
     pub glass_dock: Color,
     pub glass_capsule: Color,
@@ -135,6 +204,108 @@ pub struct StudioTokens {
 }
 
 impl StudioTokens {
+    /// MinDesign v3.1 Default — VisionGlass Dark See-Through Frosted Glass (Signature: Sapphire Ink)
+    pub fn vision_glass(
+        backdrop: minstudio_ui::BackdropStatus,
+        glass: minstudio_ui::GlassSettings,
+    ) -> Self {
+        let ms = minstudio_ui::StudioTheme::with_glass(
+            minstudio_ui::AppId::MinPdf,
+            minstudio_ui::ThemeMode::VisionGlass,
+            None,
+            backdrop,
+            glass,
+        );
+        Self {
+            mode: PaletteMode::VisionGlass,
+            is_dark: true,
+            is_lite: false,
+            backdrop,
+            glass,
+            stage_bg: ms.canvas,
+            glass_dock: ms.surface_card,
+            glass_capsule: ms.surface_elevated,
+            glass_modal: Color::from_rgba(0.055, 0.086, 0.176, glass.menu_expanded_frost.clamp(0.84, 0.98)),
+            glass_card: ms.surface_card,
+            glass_recessed: ms.surface_inset,
+            glass_hover: ms.surface_subtle,
+            glass_active_bg: ms.accent_soft,
+            glass_active_border: ms.accent_border,
+            tab_active_bg: Color::from_rgba(0.008, 0.518, 0.780, 0.36),
+            tab_active_border: Color::from_rgba(0.220, 0.741, 0.973, 0.56),
+            specular_border: ms.specular_top,
+            hairline: ms.border_hairline,
+            accent: ms.accent_to,
+            accent_solid: ms.accent_from,
+            accent_hover: ms.accent_to,
+            accent_fg: Color::WHITE,
+            accent_secondary: ms.ok,
+            accent_tertiary: ms.accent_lobe3,
+            text_primary: ms.text_primary,
+            text_secondary: ms.text_secondary,
+            text_muted: ms.text_muted,
+            shadow_color: Color::from_rgba(0.010, 0.020, 0.055, 0.68),
+            page_shadow_color: Color::from_rgba(0.0, 0.0, 0.0, 0.68),
+            scrim: Color::from_rgba(0.012, 0.022, 0.055, 0.62),
+            danger: ms.danger,
+            danger_hover: Color::from_rgb(0.882, 0.114, 0.282),
+            present_pill_start: ms.accent_from,
+            present_pill_end: ms.accent_to,
+            present_pill_fg: Color::WHITE,
+        }
+    }
+
+    /// MinDesign v3.1 — VisionGlassLight Frosted Mist Glass (Signature: Sapphire Ink)
+    pub fn vision_glass_light(
+        backdrop: minstudio_ui::BackdropStatus,
+        glass: minstudio_ui::GlassSettings,
+    ) -> Self {
+        let ms = minstudio_ui::StudioTheme::with_glass(
+            minstudio_ui::AppId::MinPdf,
+            minstudio_ui::ThemeMode::VisionGlassLight,
+            None,
+            backdrop,
+            glass,
+        );
+        Self {
+            mode: PaletteMode::VisionGlassLight,
+            is_dark: false,
+            is_lite: false,
+            backdrop,
+            glass,
+            stage_bg: ms.canvas,
+            glass_dock: ms.surface_card,
+            glass_capsule: ms.surface_elevated,
+            glass_modal: Color::from_rgba(0.985, 0.992, 1.0, glass.menu_expanded_frost.clamp(0.88, 0.99)),
+            glass_card: ms.surface_card,
+            glass_recessed: ms.surface_inset,
+            glass_hover: Color::from_rgba(0.059, 0.090, 0.165, 0.07),
+            glass_active_bg: ms.accent_from,
+            glass_active_border: ms.accent_from,
+            tab_active_bg: Color::from_rgba(1.0, 1.0, 1.0, 0.92),
+            tab_active_border: ms.border_strong,
+            specular_border: ms.specular_top,
+            hairline: ms.border_hairline,
+            accent: ms.accent_text,
+            accent_solid: ms.accent_from,
+            accent_hover: ms.accent_text,
+            accent_fg: Color::WHITE,
+            accent_secondary: ms.ok,
+            accent_tertiary: ms.accent_lobe3,
+            text_primary: ms.text_primary,
+            text_secondary: ms.text_secondary,
+            text_muted: ms.text_muted,
+            shadow_color: Color::from_rgba(0.059, 0.176, 0.373, 0.16),
+            page_shadow_color: Color::from_rgba(0.059, 0.176, 0.373, 0.18),
+            scrim: Color::from_rgba(0.059, 0.090, 0.165, 0.36),
+            danger: ms.danger,
+            danger_hover: Color::from_rgb(0.745, 0.071, 0.235),
+            present_pill_start: ms.accent_from,
+            present_pill_end: ms.accent_to,
+            present_pill_fg: Color::WHITE,
+        }
+    }
+
     /// MinDesign v2 — Obsidian Aurora VisionOS Liquid Glass (Signature: Sapphire Ink)
     pub fn vision_os_aurora_dark() -> Self {
         let ms = minstudio_ui::StudioTheme::new(
@@ -146,6 +317,8 @@ impl StudioTokens {
             mode: PaletteMode::VisionOsAuroraDark,
             is_dark: true,
             is_lite: false,
+            backdrop: minstudio_ui::BackdropStatus::Disabled,
+            glass: minstudio_ui::GlassSettings::default(),
             stage_bg: ms.canvas,                                      // #040711
             glass_dock: ms.surface_card,                              // Cut-glass translucent
             glass_capsule: ms.surface_elevated,
@@ -190,6 +363,8 @@ impl StudioTokens {
             mode: PaletteMode::ApplePorcelainLight,
             is_dark: false,
             is_lite: false,
+            backdrop: minstudio_ui::BackdropStatus::Disabled,
+            glass: minstudio_ui::GlassSettings::default(),
             stage_bg: ms.canvas,                                      // #E3ECF9
             glass_dock: ms.surface_card,
             glass_capsule: ms.surface_elevated,
@@ -234,6 +409,8 @@ impl StudioTokens {
             mode: PaletteMode::OpticalLite,
             is_dark: true,
             is_lite: true,
+            backdrop: minstudio_ui::BackdropStatus::Disabled,
+            glass: minstudio_ui::GlassSettings::default(),
             stage_bg: ms.canvas,                                      // #0A0F1C solid
             glass_dock: ms.surface_card,                              // #141E36 opaque
             glass_capsule: ms.surface_elevated,                       // #1B2847 opaque
@@ -273,7 +450,118 @@ impl StudioTokens {
 // ============================================================================
 
 fn ms_cut_glass(t: StudioTokens, elevated: bool) -> Background {
-    t.mode.studio_theme().cut_glass_bg(elevated)
+    t.mode
+        .studio_theme_with_glass(t.backdrop, t.glass)
+        .cut_glass_bg(elevated)
+}
+
+/// Dense high-frost expanded dock / sidebar style (~90-93% opacity) so navigation text & thumbnails
+/// remain crystal-sharp over bright wallpapers or 0-Blur ClearGlass windows.
+pub fn glass_expanded_dock_style(t: StudioTokens, radius: f32) -> impl Fn(&Theme) -> container::Style {
+    let ms = t.mode.studio_theme_with_glass(t.backdrop, t.glass);
+    move |th| {
+        let mut st = minstudio_ui::theme::floating_dock_style_expanded(ms, 1.0)(th);
+        st.border.radius = Radius::from(radius);
+        st
+    }
+}
+
+/// Borderless Spatial Floating Header capsule pill style.
+pub fn glass_header_pill_style(t: StudioTokens) -> impl Fn(&Theme) -> container::Style {
+    let ms = t.mode.studio_theme_with_glass(t.backdrop, t.glass);
+    minstudio_ui::theme::header_pill_style(ms)
+}
+
+/// MinDesign v3.2 Pro Workstation outer window shell hairline frame.
+pub fn workstation_window_shell_style(t: StudioTokens) -> impl Fn(&Theme) -> container::Style {
+    let ms = t.mode.studio_theme_with_glass(t.backdrop, t.glass);
+    minstudio_ui::theme::window_shell_style(ms)
+}
+
+/// MinDesign v3.2 Option 3 (Pro Workstation): Always-expanded dense high-frost left dock (~92% opacity).
+pub fn workstation_dense_dock_style(
+    t: StudioTokens,
+    radius: f32,
+) -> impl Fn(&Theme) -> container::Style {
+    let ms = t.mode.studio_theme_with_glass(t.backdrop, t.glass);
+    move |th| {
+        let mut st = minstudio_ui::theme::workstation_dense_dock_style(ms)(th);
+        st.border.radius = Radius::from(radius);
+        st
+    }
+}
+
+/// MinDesign v3.2 Option 3 (Pro Workstation): Adaptive left dock smoothly interpolating from
+/// airy collapsed pill (`expand_ratio = 0.0`) to dense high-frost (`expand_ratio = 1.0`, ~92%).
+pub fn workstation_adaptive_dock_style(
+    t: StudioTokens,
+    expand_ratio: f32,
+    radius: f32,
+) -> impl Fn(&Theme) -> container::Style {
+    let ms = t.mode.studio_theme_with_glass(t.backdrop, t.glass);
+    move |th| {
+        let mut st = minstudio_ui::theme::floating_dock_style_expanded(ms, expand_ratio)(th);
+        st.border.radius = Radius::from(radius);
+        st
+    }
+}
+
+/// MinDesign v3.2 Option 3 (Pro Workstation): Dedicated high-frost Right Telemetry & Inspector Sidebar.
+pub fn workstation_inspector_style(t: StudioTokens) -> impl Fn(&Theme) -> container::Style {
+    let ms = t.mode.studio_theme_with_glass(t.backdrop, t.glass);
+    minstudio_ui::theme::workstation_inspector_style(ms)
+}
+
+/// MinDesign v3.2 Option 3 (Pro Workstation): Secondary high-frost Pages / Outline strip.
+pub fn workstation_pages_strip_style(t: StudioTokens) -> impl Fn(&Theme) -> container::Style {
+    let ms = t.mode.studio_theme_with_glass(t.backdrop, t.glass);
+    move |th| {
+        let mut st = minstudio_ui::theme::workstation_inspector_style(ms)(th);
+        st.border.radius = Radius::from(20.0);
+        st
+    }
+}
+
+/// MinDesign v3.2 Option 3 (Pro Workstation): Bottom Floating Action Ornament Pill.
+pub fn workstation_bottom_dock_style(t: StudioTokens) -> impl Fn(&Theme) -> container::Style {
+    let ms = t.mode.studio_theme_with_glass(t.backdrop, t.glass);
+    minstudio_ui::theme::bottom_dock_style(ms)
+}
+
+/// MinDesign v3.2 Option 3 (Pro Workstation): Sapphire Ink glowing primary CTA pill (`Apply Redactions & Sign`).
+pub fn workstation_cta_pill_style(
+    t: StudioTokens,
+) -> impl Fn(&Theme, button::Status) -> button::Style {
+    let ms = t.mode.studio_theme_with_glass(t.backdrop, t.glass);
+    minstudio_ui::theme::primary_btn_style(ms)
+}
+
+/// MinDesign v3.2 Option 3 (Pro Workstation): Left dock navigation row highlight style.
+pub fn workstation_dock_item_style(
+    t: StudioTokens,
+    active: bool,
+) -> impl Fn(&Theme, button::Status) -> button::Style {
+    let ms = t.mode.studio_theme_with_glass(t.backdrop, t.glass);
+    minstudio_ui::theme::dock_item_style(ms, active)
+}
+
+/// Tinted audit / telemetry status card (e.g. X.509 Certificate Valid emerald card).
+pub fn status_card_style(
+    bg: Color,
+    border_color: Color,
+    radius: f32,
+) -> impl Fn(&Theme) -> container::Style {
+    move |_| container::Style {
+        background: Some(Background::Color(bg)),
+        border: Border {
+            color: border_color,
+            width: 1.0,
+            radius: Radius::from(radius),
+        },
+        shadow: Shadow::default(),
+        snap: true,
+        ..Default::default()
+    }
 }
 
 pub fn glass_dock_style(t: StudioTokens, radius: f32) -> impl Fn(&Theme) -> container::Style {
@@ -821,23 +1109,30 @@ mod tests {
     use super::*;
 
     #[test]
-    fn palette_mode_cycles_three_modes_and_optical_lite_is_zero_blur() {
-        let m0 = PaletteMode::VisionOsAuroraDark;
+    fn palette_mode_cycles_all_five_modes_and_optical_lite_is_zero_blur() {
+        let m0 = PaletteMode::VisionGlass;
         let m1 = m0.toggle();
         let m2 = m1.toggle();
         let m3 = m2.toggle();
-        assert_eq!(m1, PaletteMode::ApplePorcelainLight);
-        assert_eq!(m2, PaletteMode::OpticalLite);
-        assert_eq!(m3, PaletteMode::VisionOsAuroraDark);
+        let m4 = m3.toggle();
+        let m5 = m4.toggle();
+        assert_eq!(m1, PaletteMode::VisionGlassLight);
+        assert_eq!(m2, PaletteMode::VisionOsAuroraDark);
+        assert_eq!(m3, PaletteMode::ApplePorcelainLight);
+        assert_eq!(m4, PaletteMode::OpticalLite);
+        assert_eq!(m5, PaletteMode::VisionGlass);
 
-        assert!(!m0.is_lite());
-        assert!(!m1.is_lite());
-        assert!(m2.is_lite());
-        assert!(m2.is_dark());
-        assert_eq!(m2.theme_mode(), minstudio_ui::ThemeMode::OpticalLite);
+        assert!(m0.is_translucent());
+        assert!(m1.is_translucent());
+        assert!(!m2.is_lite());
+        assert!(!m3.is_lite());
+        assert!(m4.is_lite());
+        assert!(m4.is_dark());
+        assert_eq!(m4.theme_mode(), minstudio_ui::ThemeMode::OpticalLite);
+        assert_eq!(PaletteMode::workstation_preset(), minstudio_ui::LayoutPreset::ProWorkstation);
 
-        let lite = m2.tokens();
-        let theme = m2.iced_theme();
+        let lite = m4.tokens();
+        let theme = m4.iced_theme();
         assert!(lite.is_lite);
         assert_eq!(lite.shadow_color, Color::TRANSPARENT);
         assert!((lite.glass_dock.a - 1.0).abs() < 0.001, "OpticalLite dock must be opaque");
@@ -849,7 +1144,30 @@ mod tests {
         assert_eq!(glass_card_style(lite, 14.0)(&theme).shadow.blur_radius, 0.0);
         assert_eq!(glass_modal_style(lite)(&theme).shadow.blur_radius, 0.0);
         assert_eq!(pdf_page_frame_style(lite, false)(&theme).shadow.blur_radius, 0.0);
+        assert_eq!(workstation_dense_dock_style(lite, 20.0)(&theme).shadow.blur_radius, 0.0);
+        assert_eq!(workstation_inspector_style(lite)(&theme).shadow.blur_radius, 0.0);
         assert_eq!(cta_btn_style(lite)(&theme, button::Status::Active).shadow.blur_radius, 0.0);
         assert_eq!(present_pill_style(lite)(&theme, button::Status::Active).shadow.blur_radius, 0.0);
+    }
+
+    #[test]
+    fn pdf_paper_frame_is_always_100_percent_opaque_across_all_theme_modes() {
+        for mode in PaletteMode::ALL {
+            let t = mode.tokens();
+            let th = mode.iced_theme();
+            for is_dark_paper in [false, true] {
+                let st = pdf_page_frame_style(t, is_dark_paper)(&th);
+                match st.background {
+                    Some(Background::Color(c)) => {
+                        assert!(
+                            (c.a - 1.0).abs() < 0.0001,
+                            "PDF page canvas MUST be 100% opaque in {mode:?} (dark_paper={is_dark_paper}), got alpha={}",
+                            c.a
+                        );
+                    }
+                    other => panic!("Expected solid opaque PDF page background in {mode:?}, got {other:?}"),
+                }
+            }
+        }
     }
 }

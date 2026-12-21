@@ -5,6 +5,7 @@ mod canvas_surface;
 mod models;
 mod pdfium;
 mod presentation;
+mod updater;
 mod views;
 
 use app::{MinPdfApp, StartupConfig};
@@ -46,13 +47,14 @@ fn main() -> iced::Result {
     )
     .title(MinPdfApp::title)
     .theme(MinPdfApp::theme)
+    .style(MinPdfApp::style)
     .subscription(MinPdfApp::subscription)
     .window(window::Settings {
         size: Size::new(1420.0, 890.0),
         min_size: Some(Size::new(980.0, 640.0)),
         position: window::Position::Centered,
         decorations: false,
-        transparent: false,
+        transparent: true,
         ..window::Settings::default()
     });
 

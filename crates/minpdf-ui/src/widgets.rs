@@ -5,7 +5,8 @@ use crate::theme::{
 use iced::widget::{button, container, row, text, tooltip, Space};
 use iced::{Alignment, Color, Element, Length, Padding};
 use minstudio_ui::chrome::minstudio_logo;
-use minstudio_ui::fonts::{UI_MEDIUM, UI_SEMIBOLD};
+use minstudio_ui::fonts::{MONO_MEDIUM, UI_MEDIUM, UI_SEMIBOLD};
+use minstudio_ui::theme::badge_pill_style;
 
 /// Crisp 1.5px stroke icon button inside a floating glass capsule (zero boxy pill soup).
 pub fn tool_icon_button<'a, Message: Clone + 'a>(
@@ -116,24 +117,30 @@ pub fn parse_hex_color(hex: &str) -> Color {
     Color::from_rgb8(0x38, 0xBD, 0xF8)
 }
 
-/// 3-mode MinDesign v2 titlebar switcher pill (`Obsidian` -> `Pearl` -> `Lite` 0-Blur).
+/// 5-mode MinDesign v3.1 titlebar switcher pill (`Vision Dark` -> `Vision Light` -> `Obsidian` -> `Pearl` -> `Lite`).
 pub fn mode_cycle_pill<'a, Message: Clone + 'a>(
     t: StudioTokens,
     vi: bool,
     on_press: Message,
 ) -> Element<'a, Message> {
     let kind = match t.mode {
+        PaletteMode::VisionGlass => IconKind::Sparkles,
+        PaletteMode::VisionGlassLight => IconKind::Sun,
         PaletteMode::VisionOsAuroraDark => IconKind::Moon,
         PaletteMode::ApplePorcelainLight => IconKind::Sun,
         PaletteMode::OpticalLite => IconKind::Zap,
     };
     let tip = match (t.mode, vi) {
-        (PaletteMode::VisionOsAuroraDark, true) => "Obsidian Aurora (Tối) · Nhấn để chuyển sang Luminous Pearl",
-        (PaletteMode::VisionOsAuroraDark, false) => "Obsidian Aurora (Dark) · Click for Luminous Pearl",
-        (PaletteMode::ApplePorcelainLight, true) => "Luminous Pearl (Sáng) · Nhấn để chuyển sang Optical Lite (0-Blur)",
-        (PaletteMode::ApplePorcelainLight, false) => "Luminous Pearl (Light) · Click for Optical Lite (0-Blur)",
-        (PaletteMode::OpticalLite, true) => "Optical Lite (0-Blur sắc nét) · Nhấn để quay lại Obsidian Aurora",
-        (PaletteMode::OpticalLite, false) => "Optical Lite (0-Blur crisp) · Click for Obsidian Aurora",
+        (PaletteMode::VisionGlass, true) => "Vision Glass (Tối xuyên thấu) · Nhấn để chuyển Vision Glass (Sáng)",
+        (PaletteMode::VisionGlass, false) => "Vision Glass (Dark See-Through) · Click for Vision Light",
+        (PaletteMode::VisionGlassLight, true) => "Vision Glass (Sáng xuyên thấu) · Nhấn để chuyển Obsidian Aurora",
+        (PaletteMode::VisionGlassLight, false) => "Vision Glass (Light See-Through) · Click for Obsidian Aurora",
+        (PaletteMode::VisionOsAuroraDark, true) => "Obsidian Aurora (Tối đặc) · Nhấn để chuyển Luminous Pearl",
+        (PaletteMode::VisionOsAuroraDark, false) => "Obsidian Aurora (Dark Opaque) · Click for Luminous Pearl",
+        (PaletteMode::ApplePorcelainLight, true) => "Luminous Pearl (Sáng đặc) · Nhấn để chuyển Optical Lite (0-Blur)",
+        (PaletteMode::ApplePorcelainLight, false) => "Luminous Pearl (Light Opaque) · Click for Optical Lite (0-Blur)",
+        (PaletteMode::OpticalLite, true) => "Optical Lite (0-Blur sắc nét) · Nhấn để quay lại Vision Glass (Tối)",
+        (PaletteMode::OpticalLite, false) => "Optical Lite (0-Blur crisp) · Click for Vision Glass (Dark)",
     };
 
     let btn = button(
@@ -178,4 +185,80 @@ pub fn crafted_by_minstudio_badge<'a, Message: 'a>(t: StudioTokens) -> Element<'
     .padding(Padding::from([6, 11]))
     .style(glass_recessed_style(t, 999.0))
     .into()
+}
+
+/// Option 3 (Pro Workstation): Uppercase JetBrains Mono section header (`WORKSPACE`, `SIGNATURE & REDACTION AUDIT`).
+pub fn workstation_section_label<'a, Message: 'a>(
+    t: StudioTokens,
+    label: &'a str,
+) -> Element<'a, Message> {
+    text(label)
+        .font(MONO_MEDIUM)
+        .size(9.8)
+        .color(t.text_muted)
+        .into()
+}
+
+/// Option 3 (Pro Workstation): Tabular JetBrains Mono key-value telemetry readout row.
+pub fn telemetry_kv_row<'a, Message: 'a>(
+    t: StudioTokens,
+    label: &'a str,
+    value: String,
+    value_color: Color,
+) -> Element<'a, Message> {
+    row![
+        text(label)
+            .font(UI_MEDIUM)
+            .size(11.0)
+            .color(t.text_secondary),
+        Space::new().width(Length::Fill),
+        text(value)
+            .font(MONO_MEDIUM)
+            .size(10.8)
+            .color(value_color),
+    ]
+    .spacing(6)
+    .align_y(Alignment::Center)
+    .into()
+}
+
+/// Option 3 (Pro Workstation): Compact pill badge (`PAdES-B-LT ✓`, `SCRUBBED`, `QUEUED`, `CLEAN`).
+pub fn status_badge_pill<'a, Message: 'a>(
+    bg: Color,
+    border_c: Color,
+    fg: Color,
+    label: impl text::IntoFragment<'a>,
+) -> Element<'a, Message> {
+    container(text(label).font(MONO_MEDIUM).size(9.8).color(fg))
+        .padding(Padding::from([3, 8]))
+        .style(badge_pill_style(bg, border_c, fg))
+        .into()
+}
+
+/// Option 3 (Pro Workstation): Direct 5-ThemeMode compact inline switcher (`Vision | Mist | Obsidian | Pearl | Lite`).
+pub fn theme_mode_strip<'a, Message: Clone + 'a>(
+    t: StudioTokens,
+    active: PaletteMode,
+    on_select: impl Fn(PaletteMode) -> Message,
+) -> Element<'a, Message> {
+    let mut strip = row![].spacing(2).align_y(Alignment::Center);
+    for mode in PaletteMode::ALL {
+        let is_active = mode == active;
+        strip = strip.push(
+            button(
+                text(mode.compact_label())
+                    .font(if is_active { UI_SEMIBOLD } else { UI_MEDIUM })
+                    .size(10.5)
+                    .color(if is_active {
+                        if t.is_dark { t.text_primary } else { Color::WHITE }
+                    } else {
+                        t.text_secondary
+                    }),
+            )
+            .padding(Padding::from([4, 8]))
+            .style(ghost_btn_style(t, is_active, 999.0))
+            .on_press(on_select(mode)),
+        );
+    }
+    strip.into()
 }

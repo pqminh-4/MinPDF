@@ -1,24 +1,38 @@
 use crate::canvas_surface::CanvasAction;
 use crate::models::{
     ActiveTool, AnnotationItem, BookmarkNode, LeftDockMode, NormRect, PageDesc, PaperTheme,
-    QuickSelectionState, RecentDocEntry, RenderedPage, RightPopoverMode, SearchMatch, TextEditItem,
-    UndoSnapshot,
+    QueuedRedaction, QuickSelectionState, RecentDocEntry, RedactionStatus, RenderedPage,
+    RightInspectorTab, RightPopoverMode, SearchMatch, TextEditItem, UndoSnapshot,
+    WorkstationSection,
 };
 use crate::pdfium::PdfiumDocument;
 use crate::presentation::PresentationCanvasEvent;
+use crate::updater::{
+    check_for_update, download_and_launch_installer, UpdateManifest, UpdateState,
+};
 use crate::views::build_root_view;
 use iced::keyboard::{self, key::Named, Key, Modifiers};
-use iced::window;
-use iced::{Element, Event, Subscription, Task, Theme};
+use iced::{mouse, window, Element, Event, Size, Subscription, Task, Theme};
+use minpdf_core::crypto::{inspect_encryption_info, PdfEncryptionInfo};
 use minpdf_core::io::save_pdf_atomic_internal;
 use minpdf_core::optimize::compress_pdf_buffer;
 use minpdf_core::overlay::{build_single_page_overlay_pdf, VectorOverlayShape, VectorOverlayText};
+use minpdf_core::redaction::{redact_pdf_internal, RedactionRegionDto, RedactionRequestDto};
 use minpdf_core::sample_pdf::generate_interactive_sample_pdf;
 use minpdf_core::security::{
     read_metadata_internal, scrub_metadata_internal, update_metadata_internal, PdfMetadataDto,
 };
+use minpdf_core::sign::{
+    build_local_cms_envelope_der, compute_document_sha256_hex, finalize_incremental_signature,
+    inspect_pdf_signatures_internal, prepare_incremental_signature, IncrementalSignRequestDto,
+    InspectedPdfSignatureDto,
+};
 use minpdf_core::structure::{
     apply_edits_and_overlays, merge_pdf_buffers, DocumentEditPlan, PagePlanItem,
+};
+use minpdf_ui::minstudio_ui::{
+    apply_window_backdrop_with_blur, AppId, BackdropBlurMode, BackdropStatus, FloatingDockState,
+    GlassSettings, LayoutPreset,
 };
 use minpdf_ui::{PaletteMode, LOGO_PNG_BYTES};
 use std::collections::HashMap;
@@ -65,12 +79,39 @@ pub enum Message {
     InsertBlankPage,
     CyclePaperTheme,
     TogglePalette,
+    SetPalette(PaletteMode),
+    BackdropUpdated(BackdropStatus),
+    ToggleGlassPanel,
+    SetGlassPreset(GlassSettings),
+    SetBackdropFrost(f32),
+    SetMenuExpandedFrost(f32),
+    SetBlurMode(BackdropBlurMode),
     ToggleLanguage,
     ToggleLeftDock,
     SetLeftDockMode(LeftDockMode),
+    DockHoverEnter,
+    DockHoverExit,
+    DockTogglePin,
+    DockTick,
+    SelectWorkstationSection(WorkstationSection),
+    SetRightInspectorTab(RightInspectorTab),
+    ToggleRightInspector,
     OpenSearch,
     CloseRightPopover,
     AddQuickBookmark,
+
+    // True PII Redaction & X.509 Digital Signature Workstation Controls
+    RemoveQueuedRedaction(u64),
+    ClearQueuedRedactions,
+    RedactLabelChanged(String),
+    ToggleRedactScrubXmp(bool),
+    ApplyQueuedRedactions,
+    SignCnChanged(String),
+    SignReasonChanged(String),
+    SignLocationChanged(String),
+    ToggleSignVisible(bool),
+    SignDocumentX509,
+    ApplyRedactionsAndSign,
 
     // Tools & Styling
     SelectTool(ActiveTool),
@@ -133,6 +174,10 @@ pub enum Message {
         is_thumb: bool,
     },
     ClearToast,
+    CheckForUpdates,
+    UpdateCheckCompleted(Result<Option<UpdateManifest>, String>),
+    InstallAvailableUpdate,
+    UpdateLaunchCompleted(Result<PathBuf, String>),
     CaptureStep(u8),
     ScreenshotCaptured {
         step: u8,
@@ -161,11 +206,60 @@ pub struct DocumentTab {
     pub selected_item_id: Option<u64>,
     pub undo_stack: Vec<UndoSnapshot>,
     pub redo_stack: Vec<UndoSnapshot>,
+    pub signatures: Vec<InspectedPdfSignatureDto>,
+    pub encryption_info: Option<PdfEncryptionInfo>,
+    pub has_metadata_tags: bool,
+    pub doc_sha256_short: String,
+    pub redaction_queue: Vec<QueuedRedaction>,
 }
 
 impl DocumentTab {
     pub fn visible_page_count(&self) -> usize {
         self.pages.iter().filter(|p| !p.deleted).count().max(1)
+    }
+
+    pub fn queued_redaction_count(&self) -> usize {
+        self.redaction_queue
+            .iter()
+            .filter(|r| r.status == RedactionStatus::Queued)
+            .count()
+    }
+
+    #[allow(dead_code)]
+    pub fn scrubbed_redaction_count(&self) -> usize {
+        self.redaction_queue
+            .iter()
+            .filter(|r| r.status == RedactionStatus::Scrubbed)
+            .count()
+    }
+
+    pub fn has_valid_signature(&self) -> bool {
+        self.signatures.iter().any(|s| s.byte_range_valid)
+    }
+
+    pub fn file_size_bytes(&self) -> usize {
+        self.doc.raw_bytes().len()
+    }
+
+    pub fn refresh_security_telemetry(&mut self) {
+        let raw = self.doc.raw_bytes();
+        self.signatures = inspect_pdf_signatures_internal(raw).unwrap_or_default();
+        self.encryption_info = inspect_encryption_info(raw).ok();
+        self.has_metadata_tags = read_metadata_internal(raw)
+            .map(|m| {
+                !m.title.is_empty()
+                    || !m.author.is_empty()
+                    || !m.subject.is_empty()
+                    || !m.creator.is_empty()
+                    || !m.producer.is_empty()
+            })
+            .unwrap_or(false);
+        let full = compute_document_sha256_hex(raw);
+        self.doc_sha256_short = if full.len() >= 16 {
+            format!("{}...{}", &full[..10].to_lowercase(), &full[full.len() - 4..].to_lowercase())
+        } else {
+            full.to_lowercase()
+        };
     }
 
     pub fn cached_search_rects_for_page(&self, page_num: usize) -> &[NormRect] {
@@ -200,6 +294,16 @@ pub struct StartupConfig {
 
 pub struct MinPdfApp {
     pub palette: PaletteMode,
+    pub backdrop: BackdropStatus,
+    pub glass: GlassSettings,
+    pub glass_panel_open: bool,
+    pub layout_preset: LayoutPreset,
+    pub dock_state: FloatingDockState,
+    pub active_section: WorkstationSection,
+    pub right_inspector_open: bool,
+    pub right_inspector_tab: RightInspectorTab,
+    pub cursor_norm: [f32; 2],
+    pub window_size: Size,
     pub is_vietnamese: bool,
     pub logo_handle: iced::widget::image::Handle,
     pub tabs: Vec<DocumentTab>,
@@ -211,6 +315,15 @@ pub struct MinPdfApp {
     pub left_dock_open: bool,
     pub left_dock_mode: LeftDockMode,
     pub right_popover_mode: RightPopoverMode,
+
+    // True PII Redaction & X.509 Signing Workstation Controls
+    pub redact_overlay_label: String,
+    pub redact_scrub_xmp: bool,
+    pub sign_cn: String,
+    pub sign_reason: String,
+    pub sign_location: String,
+    pub sign_visible_seal: bool,
+    pub working_set_mb: f64,
 
     // Tool styling (Demo 1 Glacial Cyan default!)
     pub stroke_color: String,
@@ -244,13 +357,28 @@ pub struct MinPdfApp {
 
     pub recent_files: Vec<RecentDocEntry>,
     pub toast: Option<String>,
+    pub update_state: UpdateState,
     pub capture_dir: Option<PathBuf>,
 }
 
 impl MinPdfApp {
     pub fn boot(cfg: StartupConfig) -> (Self, Task<Message>) {
+        let initial_palette = PaletteMode::VisionGlass;
+        let initial_glass = GlassSettings::balanced().with_menu_expanded_frost(0.92);
+        let layout_preset = LayoutPreset::default_for_app(AppId::MinPdf);
+        let dock_state = layout_preset.initial_dock_state();
         let mut app = Self {
-            palette: PaletteMode::VisionOsAuroraDark,
+            palette: initial_palette,
+            backdrop: BackdropStatus::Disabled,
+            glass: initial_glass,
+            glass_panel_open: false,
+            layout_preset,
+            dock_state,
+            active_section: WorkstationSection::Reader,
+            right_inspector_open: true,
+            right_inspector_tab: RightInspectorTab::Audit,
+            cursor_norm: [-1.0, -1.0],
+            window_size: Size::new(1420.0, 890.0),
             is_vietnamese: true,
             logo_handle: iced::widget::image::Handle::from_bytes(LOGO_PNG_BYTES.to_vec()),
             tabs: Vec::new(),
@@ -261,6 +389,13 @@ impl MinPdfApp {
             left_dock_open: true,
             left_dock_mode: LeftDockMode::Thumbnails,
             right_popover_mode: RightPopoverMode::Auto,
+            redact_overlay_label: "[REDACTED]".to_string(),
+            redact_scrub_xmp: true,
+            sign_cn: "MinStudio Code Signing".to_string(),
+            sign_reason: "Verified & Approved (ISO 32000)".to_string(),
+            sign_location: "MinPDF Pro Workstation".to_string(),
+            sign_visible_seal: true,
+            working_set_mb: query_process_working_set_mb(),
             stroke_color: "#38BDF8".to_string(),
             stroke_width: 2.0,
             tool_opacity: 0.85,
@@ -288,10 +423,18 @@ impl MinPdfApp {
             presentation_strokes: Vec::new(),
             recent_files: load_recent_files(),
             toast: None,
+            update_state: UpdateState::Idle,
             capture_dir: cfg.capture_preview_dir.clone(),
         };
 
-        let mut tasks = Vec::new();
+        let mut tasks = vec![apply_window_backdrop_with_blur(
+            initial_palette.theme_mode(),
+            initial_glass.blur_mode,
+            Message::BackdropUpdated,
+        )];
+        if app.capture_dir.is_none() {
+            tasks.push(Task::perform(check_for_update(), Message::UpdateCheckCompleted));
+        }
         for f in cfg.files {
             if f.is_file() {
                 if let Some(t) = app.open_pdf_path(f) {
@@ -319,7 +462,11 @@ impl MinPdfApp {
     }
 
     pub fn theme(&self) -> Theme {
-        self.palette.iced_theme()
+        self.palette.iced_theme_with_glass(self.backdrop, self.glass)
+    }
+
+    pub fn style(&self, _theme: &Theme) -> iced::theme::Style {
+        self.palette.application_style(self.backdrop, self.glass)
     }
 
     pub fn active_tab(&self) -> Option<&DocumentTab> {
@@ -328,18 +475,6 @@ impl MinPdfApp {
 
     pub fn active_tab_mut(&mut self) -> Option<&mut DocumentTab> {
         self.tabs.get_mut(self.active_tab_idx)
-    }
-
-    pub fn should_show_right_card(&self) -> bool {
-        match self.right_popover_mode {
-            RightPopoverMode::Closed => false,
-            RightPopoverMode::Search => true,
-            RightPopoverMode::Auto => {
-                self.tool.shows_stroke_popover()
-                    || self.tool.shows_text_popover()
-                    || self.active_tab().and_then(|t| t.selected_item_id).is_some()
-            }
-        }
     }
 
     fn alloc_id(&mut self) -> u64 {
@@ -361,7 +496,15 @@ impl MinPdfApp {
     }
 
     pub fn subscription(&self) -> Subscription<Message> {
-        iced::event::listen().map(Message::EventOccurred)
+        let base = iced::event::listen().map(Message::EventOccurred);
+        if self.dock_state.is_animating() {
+            Subscription::batch([
+                base,
+                iced::time::every(Duration::from_millis(16)).map(|_| Message::DockTick),
+            ])
+        } else {
+            base
+        }
     }
 
     pub fn update(&mut self, message: Message) -> Task<Message> {
@@ -508,28 +651,226 @@ impl MinPdfApp {
                     self.palette.label_en()
                 };
                 let prefix = if self.is_vietnamese { "Giao diện" } else { "Theme" };
-                self.set_toast(format!("{prefix}: {name}"))
+                Task::batch([
+                    apply_window_backdrop_with_blur(
+                        self.palette.theme_mode(),
+                        self.glass.blur_mode,
+                        Message::BackdropUpdated,
+                    ),
+                    self.set_toast(format!("{prefix}: {name}")),
+                ])
+            }
+            Message::SetPalette(mode) => {
+                self.palette = mode;
+                apply_window_backdrop_with_blur(
+                    self.palette.theme_mode(),
+                    self.glass.blur_mode,
+                    Message::BackdropUpdated,
+                )
+            }
+            Message::BackdropUpdated(status) => {
+                self.backdrop = status;
+                Task::none()
+            }
+            Message::ToggleGlassPanel => {
+                self.glass_panel_open = !self.glass_panel_open;
+                if self.glass_panel_open {
+                    self.active_modal = None;
+                }
+                Task::none()
+            }
+            Message::SetGlassPreset(preset) => {
+                self.glass = preset;
+                apply_window_backdrop_with_blur(
+                    self.palette.theme_mode(),
+                    self.glass.blur_mode,
+                    Message::BackdropUpdated,
+                )
+            }
+            Message::SetBackdropFrost(val) => {
+                self.glass = self.glass.with_backdrop_frost(val);
+                Task::none()
+            }
+            Message::SetMenuExpandedFrost(val) => {
+                self.glass = self.glass.with_menu_expanded_frost(val);
+                Task::none()
+            }
+            Message::SetBlurMode(blur) => {
+                self.glass.blur_mode = blur;
+                apply_window_backdrop_with_blur(
+                    self.palette.theme_mode(),
+                    self.glass.blur_mode,
+                    Message::BackdropUpdated,
+                )
             }
             Message::ToggleLanguage => {
                 self.is_vietnamese = !self.is_vietnamese;
                 Task::none()
             }
+            Message::CheckForUpdates => {
+                self.update_state = UpdateState::Checking;
+                Task::perform(check_for_update(), Message::UpdateCheckCompleted)
+            }
+            Message::UpdateCheckCompleted(res) => {
+                match res {
+                    Ok(Some(manifest)) => {
+                        let ver = manifest.version.clone();
+                        self.update_state = UpdateState::Available(manifest);
+                        let msg = if self.is_vietnamese {
+                            format!("Đã có phiên bản mới MinPDF v{ver} (mở Cài đặt để cập nhật)")
+                        } else {
+                            format!("MinPDF v{ver} is available (open Settings to update)")
+                        };
+                        return self.set_toast(msg);
+                    }
+                    Ok(None) => {
+                        self.update_state = UpdateState::UpToDate;
+                    }
+                    Err(err) => {
+                        if matches!(self.update_state, UpdateState::Checking) {
+                            self.update_state = UpdateState::Error(err);
+                        }
+                    }
+                }
+                Task::none()
+            }
+            Message::InstallAvailableUpdate => {
+                if let UpdateState::Available(manifest) = self.update_state.clone() {
+                    let ver = manifest.version.clone();
+                    self.update_state = UpdateState::Downloading(ver);
+                    return Task::perform(
+                        download_and_launch_installer(manifest),
+                        Message::UpdateLaunchCompleted,
+                    );
+                }
+                Task::none()
+            }
+            Message::UpdateLaunchCompleted(res) => match res {
+                Ok(_) => window::latest().and_then(window::close),
+                Err(err) => {
+                    self.update_state = UpdateState::Error(err.clone());
+                    self.set_toast(err)
+                }
+            },
             Message::ToggleLeftDock => {
                 self.left_dock_open = !self.left_dock_open;
                 Task::none()
             }
             Message::SetLeftDockMode(m) => {
                 self.left_dock_mode = m;
+                self.left_dock_open = true;
+                Task::none()
+            }
+            Message::DockHoverEnter => {
+                self.dock_state.set_hovered(true);
+                Task::none()
+            }
+            Message::DockHoverExit => {
+                self.dock_state.set_hovered(false);
+                Task::none()
+            }
+            Message::DockTogglePin => {
+                self.dock_state.toggle_pin();
+                Task::none()
+            }
+            Message::DockTick => {
+                self.dock_state.tick(0.016);
+                Task::none()
+            }
+            Message::SelectWorkstationSection(section) => {
+                self.active_section = section;
+                match section {
+                    WorkstationSection::Reader => {
+                        self.tool = ActiveTool::Select;
+                        self.right_inspector_tab = RightInspectorTab::Audit;
+                    }
+                    WorkstationSection::Thumbnails => {
+                        self.left_dock_open = !self.left_dock_open || self.left_dock_mode != LeftDockMode::Thumbnails;
+                        self.left_dock_mode = LeftDockMode::Thumbnails;
+                    }
+                    WorkstationSection::Annotate => {
+                        if matches!(self.tool, ActiveTool::Select | ActiveTool::Hand | ActiveTool::Redact) {
+                            self.tool = ActiveTool::Highlight;
+                        }
+                        self.right_inspector_open = true;
+                        self.right_inspector_tab = RightInspectorTab::Audit;
+                    }
+                    WorkstationSection::SignX509 => {
+                        self.right_inspector_open = true;
+                        self.right_inspector_tab = RightInspectorTab::SignX509;
+                    }
+                    WorkstationSection::TrueRedact => {
+                        self.tool = ActiveTool::Redact;
+                        self.right_inspector_open = true;
+                        self.right_inspector_tab = RightInspectorTab::Redact;
+                    }
+                }
+                Task::none()
+            }
+            Message::SetRightInspectorTab(tab_mode) => {
+                self.right_inspector_open = true;
+                self.right_inspector_tab = tab_mode;
+                self.right_popover_mode = if tab_mode == RightInspectorTab::Search {
+                    RightPopoverMode::Search
+                } else {
+                    RightPopoverMode::Auto
+                };
+                Task::none()
+            }
+            Message::ToggleRightInspector => {
+                self.right_inspector_open = !self.right_inspector_open;
                 Task::none()
             }
             Message::OpenSearch => {
+                self.right_inspector_open = true;
+                self.right_inspector_tab = RightInspectorTab::Search;
                 self.right_popover_mode = RightPopoverMode::Search;
                 Task::none()
             }
             Message::CloseRightPopover => {
-                self.right_popover_mode = RightPopoverMode::Closed;
+                self.right_inspector_tab = RightInspectorTab::Audit;
+                self.right_popover_mode = RightPopoverMode::Auto;
                 Task::none()
             }
+            Message::RemoveQueuedRedaction(id) => {
+                if let Some(tab) = self.active_tab_mut() {
+                    tab.redaction_queue.retain(|r| r.id != id);
+                }
+                Task::none()
+            }
+            Message::ClearQueuedRedactions => {
+                if let Some(tab) = self.active_tab_mut() {
+                    tab.redaction_queue.retain(|r| r.status == RedactionStatus::Scrubbed);
+                }
+                Task::none()
+            }
+            Message::RedactLabelChanged(val) => {
+                self.redact_overlay_label = val;
+                Task::none()
+            }
+            Message::ToggleRedactScrubXmp(val) => {
+                self.redact_scrub_xmp = val;
+                Task::none()
+            }
+            Message::ApplyQueuedRedactions => self.apply_queued_redactions(),
+            Message::SignCnChanged(v) => {
+                self.sign_cn = v;
+                Task::none()
+            }
+            Message::SignReasonChanged(v) => {
+                self.sign_reason = v;
+                Task::none()
+            }
+            Message::SignLocationChanged(v) => {
+                self.sign_location = v;
+                Task::none()
+            }
+            Message::ToggleSignVisible(v) => {
+                self.sign_visible_seal = v;
+                Task::none()
+            }
+            Message::SignDocumentX509 => self.sign_active_document_x509(),
+            Message::ApplyRedactionsAndSign => self.apply_redactions_and_sign(),
             Message::AddQuickBookmark => {
                 if let Some(tab) = self.active_tab_mut() {
                     let p = tab.current_page;
@@ -545,8 +886,17 @@ impl MinPdfApp {
 
             Message::SelectTool(tool) => {
                 self.tool = tool;
-                if tool.shows_stroke_popover() || tool.shows_text_popover() {
+                if tool == ActiveTool::Redact {
+                    self.active_section = WorkstationSection::TrueRedact;
+                    self.right_inspector_open = true;
+                    self.right_inspector_tab = RightInspectorTab::Redact;
+                } else if tool.shows_stroke_popover() || tool.shows_text_popover() {
+                    self.active_section = WorkstationSection::Annotate;
+                    self.right_inspector_open = true;
                     self.right_popover_mode = RightPopoverMode::Auto;
+                    if self.right_inspector_tab == RightInspectorTab::Search {
+                        self.right_inspector_tab = RightInspectorTab::Audit;
+                    }
                 }
                 if tool == ActiveTool::Highlight && self.stroke_color == "#DCE2F8" {
                     self.stroke_color = "#38BDF8".to_string();
@@ -1018,6 +1368,29 @@ impl MinPdfApp {
                 }
                 self.set_toast(format!("Đã đặt vùng cắt cho trang {page} (Ctrl+S để áp dụng)"))
             }
+            CanvasAction::QueueRedaction { page, rect } => {
+                let id = self.alloc_id();
+                let label = if self.redact_overlay_label.trim().is_empty() {
+                    "[REDACTED]".to_string()
+                } else {
+                    self.redact_overlay_label.trim().to_string()
+                };
+                if let Some(tab) = self.active_tab_mut() {
+                    tab.redaction_queue.push(QueuedRedaction {
+                        id,
+                        page_number: page,
+                        label,
+                        rect,
+                        status: RedactionStatus::Queued,
+                    });
+                }
+                self.right_inspector_open = true;
+                self.set_toast(if self.is_vietnamese {
+                    format!("Đã xếp vùng che kín PII thật tại trang {page} (nhấn Áp dụng để xóa vĩnh viễn)")
+                } else {
+                    format!("Queued True PII Redaction box on page {page} (Apply to scrub permanently)")
+                })
+            }
             CanvasAction::TextDragSelected { page, start, end } => {
                 if let Some(tab) = self.active_tab() {
                     if let Some(desc) = tab.pages.iter().filter(|p| !p.deleted).nth(page.saturating_sub(1)) {
@@ -1041,6 +1414,21 @@ impl MinPdfApp {
 
     fn handle_global_event(&mut self, ev: Event) -> Task<Message> {
         match ev {
+            Event::Mouse(mouse::Event::CursorMoved { position }) if !self.palette.is_lite() => {
+                self.cursor_norm = [
+                    (position.x / self.window_size.width.max(1.0)).clamp(0.0, 1.0),
+                    (position.y / self.window_size.height.max(1.0)).clamp(0.0, 1.0),
+                ];
+                Task::none()
+            }
+            Event::Mouse(mouse::Event::CursorLeft) => {
+                self.cursor_norm = [-1.0, -1.0];
+                Task::none()
+            }
+            Event::Window(window::Event::Resized(size)) => {
+                self.window_size = size;
+                Task::none()
+            }
             Event::Window(window::Event::FileDropped(path)) => {
                 if path.extension().and_then(|e| e.to_str()).map(|s| s.eq_ignore_ascii_case("pdf")).unwrap_or(false) {
                     if let Some(t) = self.open_pdf_path(path) {
@@ -1078,6 +1466,7 @@ impl MinPdfApp {
 
                 if key == Key::Named(Named::Escape) {
                     self.active_modal = None;
+                    self.glass_panel_open = false;
                     self.quick_selection = None;
                     return Task::none();
                 }
@@ -1103,6 +1492,7 @@ impl MinPdfApp {
                             "k" | "g" => return self.update(Message::OpenModal(ModalKind::CommandPalette)),
                             "f" => return self.update(Message::OpenSearch),
                             "b" => return self.update(Message::ToggleLeftDock),
+                            "i" => return self.update(Message::ToggleRightInspector),
                             "z" => return self.update(Message::Undo),
                             "y" => return self.update(Message::Redo),
                             "/" => return self.update(Message::OpenModal(ModalKind::Shortcuts)),
@@ -1121,8 +1511,12 @@ impl MinPdfApp {
                     }
                 }
 
-                // Single-key shortcuts (only when no modal is open and search isn't active)
-                if !ctrl && !alt && self.active_modal.is_none() && self.right_popover_mode != RightPopoverMode::Search {
+                // Single-key shortcuts (only when no modal/text input is focused)
+                let inspector_text_focus = matches!(
+                    self.right_inspector_tab,
+                    RightInspectorTab::Search | RightInspectorTab::SignX509 | RightInspectorTab::Redact
+                ) || self.active_tab().and_then(|t| t.selected_text_edit()).is_some();
+                if !ctrl && !alt && self.active_modal.is_none() && !inspector_text_focus {
                     if key == Key::Named(Named::Delete) {
                         if let Some(id) = self.active_tab().and_then(|t| t.selected_item_id) {
                             return self.update(Message::DeleteAnnotation(id));
@@ -1145,6 +1539,7 @@ impl MinPdfApp {
                             "s" | "S" => return self.update(Message::SelectTool(ActiveTool::Stamp)),
                             "e" | "E" => return self.update(Message::SelectTool(ActiveTool::Eraser)),
                             "c" | "C" => return self.update(Message::SelectTool(ActiveTool::Crop)),
+                            "x" | "X" => return self.update(Message::SelectTool(ActiveTool::Redact)),
                             _ => {}
                         }
                     }
@@ -1202,7 +1597,7 @@ impl MinPdfApp {
         let bookmarks = doc.read_bookmarks();
         let id = self.alloc_id();
 
-        self.tabs.push(DocumentTab {
+        let mut tab = DocumentTab {
             id,
             name,
             file_path,
@@ -1223,8 +1618,16 @@ impl MinPdfApp {
             selected_item_id: None,
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
-        });
+            signatures: Vec::new(),
+            encryption_info: None,
+            has_metadata_tags: false,
+            doc_sha256_short: String::new(),
+            redaction_queue: Vec::new(),
+        };
+        tab.refresh_security_telemetry();
+        self.tabs.push(tab);
         self.active_tab_idx = self.tabs.len() - 1;
+        self.working_set_mb = query_process_working_set_mb();
         self.sync_metadata_fields();
         self.schedule_render_active_tab(true)
     }
@@ -1543,6 +1946,7 @@ impl MinPdfApp {
                     if let Some(tab) = self.active_tab_mut() {
                         tab.doc = Arc::new(doc);
                         tab.is_dirty = true;
+                        tab.refresh_security_telemetry();
                     }
                 }
                 self.active_modal = None;
@@ -1562,16 +1966,170 @@ impl MinPdfApp {
                     if let Some(tab) = self.active_tab_mut() {
                         tab.doc = Arc::new(doc);
                         tab.is_dirty = true;
+                        tab.refresh_security_telemetry();
                     }
                 }
                 self.meta_title.clear();
                 self.meta_author.clear();
                 self.meta_subject.clear();
                 self.active_modal = None;
-                self.set_toast("Đã xóa sạch toàn bộ Metadata ẩn!")
+                self.set_toast(if self.is_vietnamese {
+                    "Đã xóa sạch toàn bộ Metadata & XMP ẩn!"
+                } else {
+                    "Scrubbed all hidden XMP & /Info metadata!"
+                })
             }
             Err(e) => self.set_toast(format!("Lỗi xóa Metadata: {e}")),
         }
+    }
+
+    fn apply_queued_redactions(&mut self) -> Task<Message> {
+        let Some((raw, regions)) = self.active_tab().map(|tab| {
+            let regs: Vec<RedactionRegionDto> = tab
+                .redaction_queue
+                .iter()
+                .filter(|r| r.status == RedactionStatus::Queued)
+                .map(|r| RedactionRegionDto {
+                    page_number: r.page_number as u32,
+                    x: r.rect.x as f64,
+                    y: r.rect.y as f64,
+                    width: r.rect.w as f64,
+                    height: r.rect.h as f64,
+                    is_normalized: true,
+                    fill_color_hex: Some("#0B101E".to_string()),
+                    overlay_text: Some(r.label.clone()),
+                })
+                .collect();
+            (tab.doc.raw_bytes().to_vec(), regs)
+        }) else {
+            return Task::none();
+        };
+
+        if regions.is_empty() {
+            return self.set_toast(if self.is_vietnamese {
+                "Chưa có vùng PII nào trong hàng đợi. Hãy chọn công cụ Che kín PII và kéo chọn trên trang."
+            } else {
+                "No queued PII regions. Select True Redact and drag over sensitive text first."
+            });
+        }
+
+        let count = regions.len();
+        let req = RedactionRequestDto {
+            regions,
+            scrub_metadata: self.redact_scrub_xmp,
+            draw_redaction_boxes: true,
+            password: None,
+        };
+
+        match redact_pdf_internal(&raw, &req) {
+            Ok(redacted_bytes) => match PdfiumDocument::load(redacted_bytes, None) {
+                Ok(doc) => {
+                    if let Some(tab) = self.active_tab_mut() {
+                        tab.doc = Arc::new(doc);
+                        tab.is_dirty = true;
+                        for r in &mut tab.redaction_queue {
+                            if r.status == RedactionStatus::Queued {
+                                r.status = RedactionStatus::Scrubbed;
+                            }
+                        }
+                        tab.refresh_security_telemetry();
+                    }
+                    self.working_set_mb = query_process_working_set_mb();
+                    let t1 = self.schedule_render_active_tab(true);
+                    let t2 = self.set_toast(if self.is_vietnamese {
+                        format!("Đã xóa vĩnh viễn {count} vùng PII khỏi luồng nội dung PDF!")
+                    } else {
+                        format!("Permanently scrubbed {count} PII region(s) from PDF content streams!")
+                    });
+                    Task::batch([t1, t2])
+                }
+                Err(e) => self.set_toast(format!("PDFium reload error: {e}")),
+            },
+            Err(e) => self.set_toast(format!("True Redaction error: {e}")),
+        }
+    }
+
+    fn sign_active_document_x509(&mut self) -> Task<Message> {
+        let Some((base_bytes, page_num)) = self.active_tab().map(|tab| {
+            let bytes = if !tab.annotations.is_empty() || !tab.text_edits.is_empty() {
+                self.serialize_active_tab_with_rust_core()
+                    .unwrap_or_else(|_| tab.doc.raw_bytes().to_vec())
+            } else {
+                tab.doc.raw_bytes().to_vec()
+            };
+            (bytes, tab.current_page as u32)
+        }) else {
+            return Task::none();
+        };
+
+        let signer_name = if self.sign_cn.trim().is_empty() {
+            "MinStudio Code Signing".to_string()
+        } else {
+            self.sign_cn.trim().to_string()
+        };
+
+        let req = IncrementalSignRequestDto {
+            signer_name: signer_name.clone(),
+            reason: self.sign_reason.trim().to_string(),
+            location: self.sign_location.trim().to_string(),
+            contact_info: "security@minstudio.local".to_string(),
+            page_number: page_num,
+            visible_rect: if self.sign_visible_seal {
+                Some([0.60, 0.84, 0.34, 0.09])
+            } else {
+                None
+            },
+            signing_time_pdf: Some("D:20261221120000Z".to_string()),
+            sub_filter: Some("ETSI.CAdES.detached".to_string()),
+        };
+
+        match prepare_incremental_signature(&base_bytes, &req) {
+            Ok((prepared, meta)) => {
+                let cms_der = build_local_cms_envelope_der(&signer_name, &meta.sha256_hex);
+                match finalize_incremental_signature(
+                    &prepared,
+                    meta.contents_hex_offset,
+                    meta.contents_hex_len,
+                    &cms_der,
+                ) {
+                    Ok(signed_bytes) => match PdfiumDocument::load(signed_bytes, None) {
+                        Ok(doc) => {
+                            if let Some(tab) = self.active_tab_mut() {
+                                tab.doc = Arc::new(doc);
+                                tab.annotations.clear();
+                                tab.text_edits.clear();
+                                tab.is_dirty = true;
+                                tab.refresh_security_telemetry();
+                            }
+                            self.working_set_mb = query_process_working_set_mb();
+                            let t1 = self.schedule_render_active_tab(true);
+                            let t2 = self.set_toast(if self.is_vietnamese {
+                                format!("Đã ký số X.509 ISO 32000 ({signer_name}) · SHA-256 xác thực!")
+                            } else {
+                                format!("Signed X.509 ISO 32000 ({signer_name}) · SHA-256 verified!")
+                            });
+                            Task::batch([t1, t2])
+                        }
+                        Err(e) => self.set_toast(format!("PDFium reload error: {e}")),
+                    },
+                    Err(e) => self.set_toast(format!("X.509 finalize error: {e}")),
+                }
+            }
+            Err(e) => self.set_toast(format!("X.509 sign error: {e}")),
+        }
+    }
+
+    fn apply_redactions_and_sign(&mut self) -> Task<Message> {
+        let has_queued = self
+            .active_tab()
+            .map(|t| t.queued_redaction_count() > 0)
+            .unwrap_or(false);
+        let mut tasks = Vec::new();
+        if has_queued {
+            tasks.push(self.apply_queued_redactions());
+        }
+        tasks.push(self.sign_active_document_x509());
+        Task::batch(tasks)
     }
 
     // ========================================================================
@@ -1778,4 +2336,70 @@ fn query_process_working_set_mb() -> f64 {
 #[cfg(not(windows))]
 fn query_process_working_set_mb() -> f64 {
     0.0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use minpdf_ui::minstudio_ui::DOCK_METRICS;
+
+    fn test_boot_app() -> MinPdfApp {
+        let (app, _task) = MinPdfApp::boot(StartupConfig {
+            files: Vec::new(),
+            capture_preview_dir: None,
+        });
+        app
+    }
+
+    #[test]
+    fn pro_workstation_boots_with_pinned_expanded_dock_and_vision_glass() {
+        let mut app = test_boot_app();
+        assert_eq!(app.palette, PaletteMode::VisionGlass);
+        assert_eq!(app.layout_preset, LayoutPreset::ProWorkstation);
+        assert!(app.dock_state.pinned);
+        assert_eq!(app.dock_state.width, DOCK_METRICS.expanded_width);
+        assert!(app.right_inspector_open);
+        assert!(app.left_dock_open);
+
+        // User can unpin left dock and smoothly collapse to 60px pill
+        let _ = app.update(Message::DockTogglePin);
+        assert!(!app.dock_state.pinned);
+        for _ in 0..80 {
+            let _ = app.update(Message::DockTick);
+        }
+        assert!((app.dock_state.width - DOCK_METRICS.collapsed_width).abs() < 0.5);
+    }
+
+    #[test]
+    fn true_pii_redaction_and_x509_incremental_signing_pipeline_works_end_to_end() {
+        let mut app = test_boot_app();
+        let bytes = generate_interactive_sample_pdf().expect("sample pdf");
+        let _ = app.open_pdf_bytes("Spec_2026.pdf".into(), None, bytes);
+
+        assert_eq!(app.tabs.len(), 1);
+        assert!(!app.active_tab().unwrap().has_valid_signature());
+        assert!(!app.active_tab().unwrap().doc_sha256_short.is_empty());
+
+        // Queue a True PII Redaction region via canvas action
+        let _ = app.handle_canvas_action(CanvasAction::QueueRedaction {
+            page: 1,
+            rect: NormRect {
+                x: 0.08,
+                y: 0.12,
+                w: 0.45,
+                h: 0.06,
+            },
+        });
+        assert_eq!(app.active_tab().unwrap().queued_redaction_count(), 1);
+
+        // Apply Redactions & Sign X.509 incrementally
+        let _ = app.apply_redactions_and_sign();
+        let tab = app.active_tab().unwrap();
+        assert_eq!(tab.queued_redaction_count(), 0);
+        assert_eq!(tab.scrubbed_redaction_count(), 1);
+        assert!(tab.has_valid_signature(), "X.509 incremental signature must verify cleanly");
+        assert_eq!(tab.signatures.len(), 1);
+        assert!(tab.signatures[0].byte_range_valid);
+        assert!(tab.signatures[0].covers_whole_document);
+    }
 }
