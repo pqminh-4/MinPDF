@@ -5,7 +5,7 @@
     Zero .NET runtime, zero WebView2 (~10-14 MB single standalone EXE!).
 #>
 param(
-    [string]$Version = "3.1.0",
+    [string]$Version = "3.1.1",
     [int]$ZstdLevel = 19,
     [string]$CertPfxPath = "",
     [string]$CertPassword = ""

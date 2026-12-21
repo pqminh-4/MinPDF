@@ -2632,7 +2632,7 @@ dependencies = [
 
 [[package]]
 name = "minpdf-core"
-version = "3.1.0"
+version = "3.1.1"
 dependencies = [
  "aes",
  "cbc",
@@ -2652,7 +2652,7 @@ dependencies = [
 
 [[package]]
 name = "minpdf-iced"
-version = "3.1.0"
+version = "3.1.1"
 dependencies = [
  "arboard",
  "dirs",
@@ -2674,7 +2674,7 @@ dependencies = [
 
 [[package]]
 name = "minpdf-setup-iced"
-version = "3.1.0"
+version = "3.1.1"
 dependencies = [
  "dirs",
  "iced",
@@ -2690,7 +2690,7 @@ dependencies = [
 
 [[package]]
 name = "minpdf-sfx"
-version = "3.1.0"
+version = "3.1.1"
 dependencies = [
  "hex",
  "sha2",
@@ -2703,7 +2703,7 @@ dependencies = [
 
 [[package]]
 name = "minpdf-ui"
-version = "3.1.0"
+version = "3.1.1"
 dependencies = [
  "bytemuck",
  "iced",

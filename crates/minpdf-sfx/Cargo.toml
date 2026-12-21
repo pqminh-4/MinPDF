@@ -1,6 +1,6 @@
 [package]
 name = "minpdf-sfx"
-version = "3.1.0"
+version = "3.1.1"
 edition = "2021"
 description = "MinPDF Native 3.0 Pure Rust Iced solid Zstd-19 self-extracting installer stub and packager"
 build = "build.rs"

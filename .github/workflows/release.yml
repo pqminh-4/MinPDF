@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag (e.g. v3.1.0)"
+        description: "Release tag (e.g. v3.1.1)"
         required: true
         type: string
 
@@ -119,7 +119,8 @@ jobs:
             "## MinPDF Studio v$ver — VisionOS Pro Workstation (100% Pure Rust Iced + PDFium)"
             ''
             '- **Giao diện MinDesign v3.2 Pro Workstation & Kính mờ xuyên thấu Windows 11 thật**:'
-            '  - **DX12 DirectComposition (`DxgiFromVisual` + `PreMultiplied` alpha) & `WS_EX_NOREDIRECTIONBITMAP`**: Xuyên thấu thật xuống hình nền và ứng dụng phía sau ở cả hai chế độ **Win11 Acrylic (Mờ mịn)** và **Xuyên rõ (0-Blur)**, không còn bóng nút hệ thống thừa góc trên phải.'
+            '  - **DX12 DirectComposition (`DxgiFromVisual` + `PreMultiplied` alpha) & `WS_EX_NOREDIRECTIONBITMAP`**: Xuyên thấu thật xuống hình nền và ứng dụng phía sau ở cả hai chế độ **Win11 Acrylic (Mờ mịn)** và **Xuyên rõ (0-Blur)**.'
+            '  - **Chống bóng nút hệ thống Win11 triệt để (`SetWindowSubclass` + `WM_STYLECHANGING`)**: Ngăn hoàn toàn `winit` khôi phục `WS_SYSMENU` khi phóng to, thu nhỏ, khôi phục hay kéo Aero Snap — không bao giờ hiện đè cụm nút `_ □ ×` mặc định của Windows lên thanh điều khiển kính mờ; đồng thời sửa biểu tượng nút thu nhỏ (`Minimize`) sắc nét.'
             '  - **Bố cục Pro Workstation 3 cột**: Thanh Left Dock ghim mở/thu gọn mượt, thanh công cụ trung tâm, Right Inspector (Audit / PII Redaction / Chữ ký số X.509) và thanh Bottom Dock gọn gàng.'
             '  - **Màn hình chính sạch tuyệt đối**: Toàn bộ 5 chế độ hiển thị, thanh trượt chỉnh Độ mờ nền & Độ đục Dock được đưa vào hộp thoại **Cài đặt**.'
             '- **Tự động cập nhật xác thực SHA-256 tích hợp sẵn (`latest.json`)**: Tự động kiểm tra bản phát hành mới trên GitHub Releases, kiểm chứng toàn vẹn SHA-256 trước khi chạy trình nâng cấp im lặng `--silent`.'

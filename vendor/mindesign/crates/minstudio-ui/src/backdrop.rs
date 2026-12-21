@@ -112,6 +112,43 @@ pub fn apply_window_backdrop_with_blur<M: Send + 'static>(
 }
 
 #[cfg(target_os = "windows")]
+const MINSTUDIO_FRAMELESS_SUBCLASS_ID: usize = 0x4D53_5549; // "MSUI"
+
+/// Win32 window subclass proc that permanently strips `WS_SYSMENU` from `GWL_STYLE`
+/// before Windows applies any style update (`WM_STYLECHANGING`).
+///
+/// `winit 0.30`'s `WindowFlags::apply_diff` unconditionally reconstructs `GWL_STYLE`
+/// with `WS_CAPTION | WS_BORDER | WS_CLIPSIBLINGS | WS_SYSMENU` on maximize, restore,
+/// minimize, Aero Snap, or flag changes. Without this guard, `WS_SYSMENU` comes back
+/// the instant the user maximizes the window and Windows 11 DWM permanently paints
+/// ghost native caption buttons (`_ [] x`) over our custom VisionOS titlebar.
+#[cfg(target_os = "windows")]
+unsafe extern "system" fn frameless_style_guard_proc(
+    hwnd: windows_sys::Win32::Foundation::HWND,
+    msg: u32,
+    wparam: windows_sys::Win32::Foundation::WPARAM,
+    lparam: windows_sys::Win32::Foundation::LPARAM,
+    uid_subclass: usize,
+    _dw_ref_data: usize,
+) -> windows_sys::Win32::Foundation::LRESULT {
+    use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GWL_STYLE, STYLESTRUCT, WM_NCDESTROY, WM_STYLECHANGING, WS_SYSMENU,
+    };
+
+    if msg == WM_STYLECHANGING && (wparam as i32) == GWL_STYLE && lparam != 0 {
+        let ss = unsafe { &mut *(lparam as *mut STYLESTRUCT) };
+        ss.styleNew &= !WS_SYSMENU;
+    } else if msg == WM_NCDESTROY {
+        unsafe {
+            let _ = RemoveWindowSubclass(hwnd, Some(frameless_style_guard_proc), uid_subclass);
+        }
+    }
+
+    unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
+}
+
+#[cfg(target_os = "windows")]
 fn apply_to_native_window(
     win: &dyn iced::window::Window,
     mode: ThemeMode,
@@ -125,6 +162,7 @@ fn apply_to_native_window(
         DwmExtendFrameIntoClientArea, DwmSetWindowAttribute,
     };
     use windows_sys::Win32::UI::Controls::MARGINS;
+    use windows_sys::Win32::UI::Shell::SetWindowSubclass;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         GWL_STYLE, GetWindowLongPtrW, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
         SWP_NOZORDER, SetWindowLongPtrW, SetWindowPos, WS_SYSMENU,
@@ -147,8 +185,15 @@ fn apply_to_native_window(
     let is_dark = mode.is_dark();
 
     unsafe {
-        // 0. Strip WS_SYSMENU on frameless windows so DwmExtendFrameIntoClientArea(-1)
-        // never draws ghost native caption buttons (`_ [] x`) over our VisionOS topbar.
+        // 0. Install idempotent Win32 subclass guard + strip WS_SYSMENU on frameless windows
+        // so DwmExtendFrameIntoClientArea(-1) never draws ghost native caption buttons (`_ [] x`)
+        // on initial paint OR after maximize / restore / Aero Snap / minimize.
+        let _ = SetWindowSubclass(
+            hwnd,
+            Some(frameless_style_guard_proc),
+            MINSTUDIO_FRAMELESS_SUBCLASS_ID,
+            0,
+        );
         let style = GetWindowLongPtrW(hwnd, GWL_STYLE);
         if (style & (WS_SYSMENU as isize)) != 0 {
             SetWindowLongPtrW(hwnd, GWL_STYLE, style & !(WS_SYSMENU as isize));

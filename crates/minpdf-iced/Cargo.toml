@@ -1,6 +1,6 @@
 [package]
 name = "minpdf-iced"
-version = "3.1.0"
+version = "3.1.1"
 edition = "2021"
 description = "MinPDF Studio Native 3.1 — 100% Pure Rust Iced 0.14 (wgpu) + Google PDFium + Rust Core"
 build = "build.rs"

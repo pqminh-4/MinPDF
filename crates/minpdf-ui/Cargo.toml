@@ -1,6 +1,6 @@
 [package]
 name = "minpdf-ui"
-version = "3.1.0"
+version = "3.1.1"
 edition = "2021"
 description = "MinPDF Native 3.0 shared Iced 0.14 VisionOS Liquid Glass & Apple Porcelain Crystal design system"
 

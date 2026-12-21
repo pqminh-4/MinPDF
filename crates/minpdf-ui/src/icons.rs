@@ -239,9 +239,9 @@ impl IconKind {
                 "M8.5 15.5h7",
             ],
             Self::Plus => &["M12 5v14", "M5 12h14"],
-            Self::Minus => &["M5 12h14"],
+            Self::Minus => &["M5 11.4h14v1.2H5Z"],
             Self::Close => &["M6 6l12 12", "M18 6L6 18"],
-            Self::Minimize => &["M5 12h14"],
+            Self::Minimize => &["M5 11.4h14v1.2H5Z"],
             Self::Maximize => &["M5.5 5.5h13v13h-13Z"],
             Self::Settings => &[
                 "M12 9a3 3 0 1 0 0 6 3 3 0 1 0 0-6Z",
