@@ -138,21 +138,18 @@ pub fn left_floating_dock<'a, Message: Clone + 'a>(
     on_hover_exit: Message,
     on_toggle_pin: Message,
 ) -> Element<'a, Message> {
-    let show_labels = state.width >= 118.0;
+    let show_labels = state.width >= 175.0;
 
     let mut list = column![].spacing(4).width(Length::Fill);
 
     for item in items {
-        let orb = container(
-            text(item.monogram)
-                .font(MONO_MEDIUM)
-                .size(10.0)
-                .color(if item.active {
-                    theme.text_on_accent
-                } else {
-                    theme.text_primary
-                }),
-        )
+        let orb = container(text(item.monogram).font(MONO_MEDIUM).size(10.0).color(
+            if item.active {
+                theme.text_on_accent
+            } else {
+                theme.text_primary
+            },
+        ))
         .width(Length::Fixed(30.0))
         .height(Length::Fixed(30.0))
         .align_x(iced::alignment::Horizontal::Center)
@@ -238,7 +235,11 @@ pub fn left_floating_dock<'a, Message: Clone + 'a>(
 
     let pin_label = if show_labels {
         if state.pinned {
-            if is_vi { "Bỏ ghim Dock" } else { "Unpin Dock" }
+            if is_vi {
+                "Bỏ ghim Dock"
+            } else {
+                "Unpin Dock"
+            }
         } else if is_vi {
             "Ghim cố định"
         } else {
@@ -315,7 +316,9 @@ pub struct SpatialShellProps<'a, Message> {
 /// - Z1: Borderless Spatial Header + Main Content with non-reflowing gutter
 /// - Z2: Floating Left Hover-Expand Pill Dock + Optional Bottom Floating Action Dock
 /// - Z3: Optional Elevated Modal Overlay (e.g. Command Palette `Ctrl+K`)
-pub fn spatial_shell<'a, Message: 'a>(props: SpatialShellProps<'a, Message>) -> Element<'a, Message> {
+pub fn spatial_shell<'a, Message: 'a>(
+    props: SpatialShellProps<'a, Message>,
+) -> Element<'a, Message> {
     let t = props.theme;
     let margin = DOCK_METRICS.margin;
     let left_gutter = props.dock_state.reserved_left_gutter();

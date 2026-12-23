@@ -1,15 +1,9 @@
-# Dependencies & Build outputs
-node_modules/
-dist/
-dist-ssr/
-dist-native/
+# Build outputs & caches
 target/
-src-tauri/target/
 crates/target/
 crates/*/target/
 crates/vendor/
-native/*/bin/
-native/*/obj/
+dist-native/
 *.local
 
 # Signing keys & secrets (NEVER commit)
@@ -23,7 +17,6 @@ native/*/obj/
 !.env.example
 
 # Temporary release staging
-release-artifacts/
 latest.json
 
 # OS & IDE

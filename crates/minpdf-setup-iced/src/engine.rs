@@ -32,11 +32,123 @@ pub fn default_install_dir(scope: InstallScope) -> PathBuf {
 
 pub fn infer_scope_from_path(path: &Path) -> InstallScope {
     let s = path.to_string_lossy().to_ascii_lowercase();
-    if s.starts_with(r"c:\program files") {
+    let pf = env::var("ProgramFiles")
+        .unwrap_or_else(|_| r"C:\Program Files".to_string())
+        .to_ascii_lowercase();
+    let pf86 = env::var("ProgramFiles(x86)")
+        .unwrap_or_else(|_| r"C:\Program Files (x86)".to_string())
+        .to_ascii_lowercase();
+    if s.starts_with(&pf) || s.starts_with(&pf86) || s.starts_with(r"c:\program files") {
         InstallScope::AllUsers
     } else {
         InstallScope::CurrentUser
     }
+}
+
+/// Escapes a single argument according to Microsoft `CommandLineToArgvW` rules
+/// so spaces, embedded quotes, and trailing backslashes (`C:\Dir\`) cannot corrupt arguments.
+pub fn quote_windows_arg(arg: &str) -> String {
+    let needs_quotes = arg.is_empty()
+        || arg
+            .chars()
+            .any(|c| matches!(c, ' ' | '\t' | '\n' | '\r' | '"'));
+    if !needs_quotes {
+        return arg.to_string();
+    }
+    let mut out = String::with_capacity(arg.len() + 2);
+    out.push('"');
+    let mut backslashes = 0usize;
+    for ch in arg.chars() {
+        match ch {
+            '\\' => backslashes += 1,
+            '"' => {
+                for _ in 0..(backslashes * 2 + 1) {
+                    out.push('\\');
+                }
+                out.push('"');
+                backslashes = 0;
+            }
+            _ => {
+                for _ in 0..backslashes {
+                    out.push('\\');
+                }
+                backslashes = 0;
+                out.push(ch);
+            }
+        }
+    }
+    // Trailing backslashes immediately before the closing quote must be doubled.
+    for _ in 0..(backslashes * 2) {
+        out.push('\\');
+    }
+    out.push('"');
+    out
+}
+
+/// Validates that `path` is a safe destination directory (not empty, not relative, not a drive root or OS dir).
+pub fn validate_install_dir(path: &Path) -> Result<(), String> {
+    let raw = path.to_string_lossy();
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(
+            "Thư mục cài đặt không được để trống / Install directory cannot be empty.".into(),
+        );
+    }
+    if !path.is_absolute() {
+        return Err(format!(
+            "Đường dẫn cài đặt phải là đường dẫn tuyệt đối / Install path must be absolute: {}",
+            path.display()
+        ));
+    }
+    if path.parent().is_none() {
+        return Err(format!(
+            "Không thể cài đặt trực tiếp vào ổ đĩa gốc / Cannot install directly into drive root: {}",
+            path.display()
+        ));
+    }
+    let norm = trimmed.trim_end_matches(['\\', '/']).to_ascii_lowercase();
+    let forbidden = [
+        r"c:\windows",
+        r"c:\windows\system32",
+        r"c:\windows\syswow64",
+        r"c:\program files",
+        r"c:\program files (x86)",
+        r"c:\programdata",
+        r"c:\users",
+    ];
+    if forbidden.contains(&norm.as_str()) {
+        return Err(format!(
+            "Từ chối thư mục hệ thống không an toàn / Refusing unsafe system directory: {}",
+            path.display()
+        ));
+    }
+    Ok(())
+}
+
+/// Validates that `path` is safe to delete during uninstall: must pass `validate_install_dir`
+/// AND either not exist, be empty, or contain a known MinPDF binary marker.
+pub fn validate_uninstall_dir(path: &Path) -> Result<(), String> {
+    validate_install_dir(path)?;
+    if !path.exists() {
+        return Ok(());
+    }
+    let has_marker = path.join("MinPDF.exe").is_file()
+        || path.join("MinPDF-Uninstall.exe").is_file()
+        || path.join("MinPDF.Setup.exe").is_file()
+        || path.join("pdfium.dll").is_file();
+    if has_marker {
+        return Ok(());
+    }
+    let is_empty = fs::read_dir(path)
+        .map(|mut it| it.next().is_none())
+        .unwrap_or(false);
+    if is_empty {
+        return Ok(());
+    }
+    Err(format!(
+        "Từ chối xóa thư mục không chứa MinPDF Studio / Refusing to delete directory without MinPDF binaries: {}",
+        path.display()
+    ))
 }
 
 pub fn resolve_self_dir() -> PathBuf {
@@ -58,7 +170,9 @@ pub fn detect_existing_install() -> Option<ExistingInstall> {
         let hk = RegKey::predef(root);
         if let Ok(sub) = hk.open_subkey(UNINSTALL_SUBKEY) {
             let loc: String = sub.get_value("InstallLocation").unwrap_or_default();
-            let ver: String = sub.get_value("DisplayVersion").unwrap_or_else(|_| "2.0.0".into());
+            let ver: String = sub
+                .get_value("DisplayVersion")
+                .unwrap_or_else(|_| "2.0.0".into());
             let p = PathBuf::from(&loc);
             if !loc.is_empty() && p.join("MinPDF.exe").is_file() {
                 return Some(ExistingInstall {
@@ -179,28 +293,77 @@ pub fn query_drive_free_text(_target: &Path, _vi: bool) -> String {
     format!("~{ESTIMATED_SIZE_MB} MB")
 }
 
+pub fn build_elevated_install_args(opts: &InstallOptions, silent: bool, relaunch: bool) -> String {
+    let mut parts = vec![
+        "--elevated".to_string(),
+        "--payload-dir".to_string(),
+        quote_windows_arg(&opts.payload_dir.to_string_lossy()),
+        "--install-dir".to_string(),
+        quote_windows_arg(&opts.install_dir.to_string_lossy()),
+        "--scope".to_string(),
+        if opts.scope == InstallScope::AllUsers {
+            "machine".to_string()
+        } else {
+            "user".to_string()
+        },
+        "--desktop".to_string(),
+        opts.create_desktop_shortcut.to_string(),
+        "--assoc".to_string(),
+        opts.register_pdf_association.to_string(),
+        "--context-menu".to_string(),
+        opts.register_context_menu.to_string(),
+        "--lang".to_string(),
+        if opts.vi { "vi" } else { "en" }.to_string(),
+    ];
+    if silent {
+        parts.push("--silent".to_string());
+    }
+    if relaunch {
+        parts.push("--relaunch".to_string());
+    }
+    parts.join(" ")
+}
+
+pub fn build_elevated_uninstall_args(
+    target_dir: &Path,
+    scope: InstallScope,
+    remove_data: bool,
+    silent: bool,
+    vi: bool,
+) -> String {
+    let mut parts = vec![
+        "--elevated".to_string(),
+        "--uninstall".to_string(),
+        "--install-dir".to_string(),
+        quote_windows_arg(&target_dir.to_string_lossy()),
+        "--scope".to_string(),
+        if scope == InstallScope::AllUsers {
+            "machine".to_string()
+        } else {
+            "user".to_string()
+        },
+        "--lang".to_string(),
+        if vi { "vi" } else { "en" }.to_string(),
+    ];
+    if remove_data {
+        parts.push("--remove-data".to_string());
+    }
+    if silent {
+        parts.push("--silent".to_string());
+    }
+    parts.join(" ")
+}
+
 #[cfg(windows)]
-pub fn relaunch_elevated(opts: &InstallOptions) -> bool {
+fn shell_execute_runas(exe: &Path, args: &str) -> bool {
     use std::ffi::OsStr;
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::UI::Shell::ShellExecuteW;
     use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
-    let Ok(self_exe) = env::current_exe() else {
-        return false;
-    };
-    let args = format!(
-        "--elevated --payload-dir \"{}\" --install-dir \"{}\" --scope {} --desktop {} --assoc {} --context-menu {}",
-        opts.payload_dir.display(),
-        opts.install_dir.display(),
-        if opts.scope == InstallScope::AllUsers { "machine" } else { "user" },
-        opts.create_desktop_shortcut,
-        opts.register_pdf_association,
-        opts.register_context_menu
-    );
     let verb: Vec<u16> = OsStr::new("runas").encode_wide().chain(Some(0)).collect();
-    let file: Vec<u16> = self_exe.as_os_str().encode_wide().chain(Some(0)).collect();
-    let params: Vec<u16> = OsStr::new(&args).encode_wide().chain(Some(0)).collect();
+    let file: Vec<u16> = exe.as_os_str().encode_wide().chain(Some(0)).collect();
+    let params: Vec<u16> = OsStr::new(args).encode_wide().chain(Some(0)).collect();
 
     let res = unsafe {
         ShellExecuteW(
@@ -215,18 +378,56 @@ pub fn relaunch_elevated(opts: &InstallOptions) -> bool {
     (res as isize) > 32
 }
 
+#[cfg(windows)]
+pub fn relaunch_elevated(opts: &InstallOptions, silent: bool, relaunch: bool) -> bool {
+    let Ok(self_exe) = env::current_exe() else {
+        return false;
+    };
+    let args = build_elevated_install_args(opts, silent, relaunch);
+    shell_execute_runas(&self_exe, &args)
+}
+
 #[cfg(not(windows))]
-pub fn relaunch_elevated(_opts: &InstallOptions) -> bool {
+pub fn relaunch_elevated(_opts: &InstallOptions, _silent: bool, _relaunch: bool) -> bool {
+    false
+}
+
+#[cfg(windows)]
+pub fn relaunch_uninstall_elevated(
+    target_dir: &Path,
+    scope: InstallScope,
+    remove_data: bool,
+    silent: bool,
+    vi: bool,
+) -> bool {
+    let Ok(self_exe) = env::current_exe() else {
+        return false;
+    };
+    let args = build_elevated_uninstall_args(target_dir, scope, remove_data, silent, vi);
+    shell_execute_runas(&self_exe, &args)
+}
+
+#[cfg(not(windows))]
+pub fn relaunch_uninstall_elevated(
+    _target_dir: &Path,
+    _scope: InstallScope,
+    _remove_data: bool,
+    _silent: bool,
+    _vi: bool,
+) -> bool {
     false
 }
 
 /// Hands off uninstall execution to a temporary copy so the installed directory has ZERO locked files.
+/// Returns `Ok(None)` if not running inside `target_dir`, or `Ok(Some(exit_code))` when handed off
+/// (for `silent == true`, waits for completion and returns the real exit code).
 pub fn try_spawn_temp_uninstaller(
     target_dir: &Path,
     scope: InstallScope,
     remove_data: bool,
     silent: bool,
-) -> Result<bool, String> {
+    vi: bool,
+) -> Result<Option<i32>, String> {
     let self_dir = resolve_self_dir();
     let same = fs::canonicalize(&self_dir)
         .ok()
@@ -238,7 +439,7 @@ pub fn try_spawn_temp_uninstaller(
                 .eq_ignore_ascii_case(&target_dir.to_string_lossy())
         });
     if !same {
-        return Ok(false);
+        return Ok(None);
     }
 
     let stamp = std::time::SystemTime::now()
@@ -250,7 +451,8 @@ pub fn try_spawn_temp_uninstaller(
 
     let self_exe = env::current_exe().map_err(|e| e.to_string())?;
     let temp_exe = temp_dir.join("MinPDF-Uninstall.exe");
-    fs::copy(&self_exe, &temp_exe).map_err(|e| format!("Failed copying uninstaller to temp: {e}"))?;
+    fs::copy(&self_exe, &temp_exe)
+        .map_err(|e| format!("Failed copying uninstaller to temp: {e}"))?;
 
     let mut args = vec![
         "--uninstall-from-temp".to_string(),
@@ -262,6 +464,8 @@ pub fn try_spawn_temp_uninstaller(
         } else {
             "user".to_string()
         },
+        "--lang".to_string(),
+        if vi { "vi" } else { "en" }.to_string(),
     ];
     if remove_data {
         args.push("--remove-data".to_string());
@@ -270,49 +474,100 @@ pub fn try_spawn_temp_uninstaller(
         args.push("--silent".to_string());
     }
 
-    Command::new(&temp_exe)
+    let mut child = Command::new(&temp_exe)
         .args(&args)
         .spawn()
         .map_err(|e| format!("Failed spawning temp uninstaller: {e}"))?;
-    Ok(true)
+    if silent {
+        let status = child
+            .wait()
+            .map_err(|e| format!("Failed waiting for temp uninstaller: {e}"))?;
+        Ok(Some(status.code().unwrap_or(1)))
+    } else {
+        Ok(Some(0))
+    }
 }
 
-pub fn schedule_temp_self_cleanup() {
-    let self_dir = resolve_self_dir();
-    let name = self_dir
-        .file_name()
-        .and_then(|s| s.to_str())
-        .unwrap_or("");
-    if !name.starts_with("MinPDF-Uninstall-") {
+/// Builds a `cmd.exe /c` raw command string that safely deletes a temporary MinPDF directory
+/// even when the user profile path contains spaces.
+pub fn build_cmd_rmdir_raw_arg(dir: &Path) -> Option<String> {
+    let raw = dir.to_string_lossy();
+    if raw.is_empty() || raw.contains('"') || raw.contains('\r') || raw.contains('\n') {
+        return None;
+    }
+    Some(format!(
+        "/c \"ping 127.0.0.1 -n 3 > nul & rmdir /s /q \"{raw}\" > nul 2>&1\""
+    ))
+}
+
+/// Schedules deferred cleanup of a temporary `MinPDF-Setup-*` or `MinPDF-Uninstall-*` directory
+/// located inside the OS temp folder (e.g., after an elevated UAC child finishes).
+pub fn schedule_dir_cleanup(dir: &Path) {
+    let name = dir.file_name().and_then(|s| s.to_str()).unwrap_or("");
+    if !name.starts_with("MinPDF-Uninstall-") && !name.starts_with("MinPDF-Setup-") {
+        return;
+    }
+    let temp_root = env::temp_dir();
+    let in_temp = dir.parent().is_some_and(|p| {
+        p == temp_root
+            || fs::canonicalize(p)
+                .ok()
+                .zip(fs::canonicalize(&temp_root).ok())
+                .is_some_and(|(a, b)| a == b)
+    });
+    if !in_temp {
         return;
     }
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        let _ = Command::new("cmd.exe")
-            .args([
-                "/c",
-                &format!("ping 127.0.0.1 -n 3 > nul & rmdir /s /q \"{}\"", self_dir.display()),
-            ])
-            .creation_flags(CREATE_NO_WINDOW)
-            .spawn();
+        if let Some(raw_cmd) = build_cmd_rmdir_raw_arg(dir) {
+            let _ = Command::new("cmd.exe")
+                .raw_arg(raw_cmd)
+                .creation_flags(CREATE_NO_WINDOW)
+                .spawn();
+        }
     }
 }
 
+pub fn schedule_temp_self_cleanup() {
+    let self_dir = resolve_self_dir();
+    schedule_dir_cleanup(&self_dir);
+}
+
+#[allow(dead_code)]
 pub fn run_install_blocking(opts: &InstallOptions) -> Result<u64, String> {
+    run_install_blocking_with_progress(opts, |_| {})
+}
+
+pub fn run_install_blocking_with_progress<F>(
+    opts: &InstallOptions,
+    mut on_progress: F,
+) -> Result<u64, String>
+where
+    F: FnMut(f32),
+{
+    validate_install_dir(&opts.install_dir)?;
+    on_progress(8.0);
+
     // 1. Gracefully close running MinPDF.exe instances before overwriting
     close_running_minpdf();
+    on_progress(18.0);
 
     // 2. Prepare destination folder
     fs::create_dir_all(&opts.install_dir)
         .map_err(|e| format!("Không thể tạo thư mục cài đặt: {e}"))?;
 
-    // 3. Copy payload files cleanly (renaming MinPDF.Setup.exe -> MinPDF-Uninstall.exe!)
-    let mut total_bytes: u64 = 0;
-    let entries = fs::read_dir(&opts.payload_dir)
-        .map_err(|e| format!("Không thể đọc gói cài đặt ({}): {e}", opts.payload_dir.display()))?;
+    // 3. Collect payload files cleanly (renaming MinPDF.Setup.exe -> MinPDF-Uninstall.exe!)
+    let entries = fs::read_dir(&opts.payload_dir).map_err(|e| {
+        format!(
+            "Không thể đọc gói cài đặt ({}): {e}",
+            opts.payload_dir.display()
+        )
+    })?;
 
+    let mut copy_plan: Vec<(PathBuf, PathBuf)> = Vec::new();
     for entry in entries.flatten() {
         let src = entry.path();
         if !src.is_file() {
@@ -327,49 +582,153 @@ pub fn run_install_blocking(opts: &InstallOptions) -> Result<u64, String> {
         } else {
             fname
         };
-        let dst = opts.install_dir.join(&dst_name);
-        copy_with_retry(&src, &dst)?;
-        if let Ok(meta) = fs::metadata(&dst) {
+        copy_plan.push((src, opts.install_dir.join(&dst_name)));
+    }
+
+    if copy_plan.is_empty() {
+        return Err(
+            "Gói cài đặt không chứa tệp hợp lệ / Payload directory contains no files.".into(),
+        );
+    }
+
+    // 4. Backup any existing files to `.minpdf_bak` and copy with automatic rollback on failure
+    let mut backups: Vec<(PathBuf, PathBuf)> = Vec::new();
+    let mut created_new: Vec<PathBuf> = Vec::new();
+    let mut total_bytes: u64 = 0;
+
+    let rollback = |backups: &[(PathBuf, PathBuf)], created_new: &[PathBuf]| {
+        for p in created_new {
+            let _ = fs::remove_file(p);
+        }
+        for (orig, bak) in backups {
+            let _ = fs::remove_file(orig);
+            let _ = fs::rename(bak, orig);
+        }
+    };
+
+    let plan_len = copy_plan.len().max(1) as f32;
+    let mut copied_main_exe = false;
+    for (idx, (src, dst)) in copy_plan.iter().enumerate() {
+        if dst
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n.eq_ignore_ascii_case("MinPDF.exe"))
+        {
+            copied_main_exe = true;
+        }
+        if dst.is_file() {
+            let mut bak_os = dst.as_os_str().to_os_string();
+            bak_os.push(".minpdf_bak");
+            let bak = PathBuf::from(bak_os);
+            let _ = fs::remove_file(&bak);
+            if let Err(e) = fs::rename(dst, &bak) {
+                rollback(&backups, &created_new);
+                return Err(format!(
+                    "Không thể sao lưu tệp cũ {} trước khi ghi đè: {e}",
+                    dst.display()
+                ));
+            }
+            backups.push((dst.clone(), bak));
+        } else {
+            created_new.push(dst.clone());
+        }
+
+        if let Err(e) = copy_with_retry(src, dst) {
+            rollback(&backups, &created_new);
+            return Err(e);
+        }
+        if let Ok(meta) = fs::metadata(dst) {
             total_bytes += meta.len();
         }
+        let pct = 20.0 + ((idx + 1) as f32 / plan_len) * 62.0;
+        on_progress(pct);
     }
 
     let main_exe = opts.install_dir.join("MinPDF.exe");
-    if !main_exe.is_file() {
+    if !copied_main_exe || !main_exe.is_file() {
+        rollback(&backups, &created_new);
         return Err(format!("Xác thực thất bại: thiếu {}", main_exe.display()));
     }
 
-    // 4. Register Windows integrations
+    // 5. Register Windows integrations
+    on_progress(88.0);
     #[cfg(windows)]
-    register_windows_integrations(opts, total_bytes)?;
+    if let Err(e) = register_windows_integrations(opts, total_bytes) {
+        rollback(&backups, &created_new);
+        return Err(e);
+    }
+
+    // 6. Clean up temporary backups now that install succeeded
+    for (_, bak) in &backups {
+        let _ = fs::remove_file(bak);
+    }
+    on_progress(100.0);
 
     Ok(total_bytes)
 }
 
+#[allow(dead_code)]
 pub fn run_uninstall_blocking(
     install_dir: &Path,
     scope: InstallScope,
     remove_user_data: bool,
 ) -> Result<(), String> {
+    run_uninstall_blocking_with_progress(install_dir, scope, remove_user_data, |_| {})
+}
+
+pub fn run_uninstall_blocking_with_progress<F>(
+    install_dir: &Path,
+    scope: InstallScope,
+    remove_user_data: bool,
+    mut on_progress: F,
+) -> Result<(), String>
+where
+    F: FnMut(f32),
+{
+    validate_uninstall_dir(install_dir)?;
+    on_progress(12.0);
     close_running_minpdf();
+    on_progress(28.0);
 
     #[cfg(windows)]
     unregister_windows_integrations(scope);
+    on_progress(52.0);
 
     if install_dir.exists() {
+        let mut last_err = None;
         for _ in 0..6 {
-            if fs::remove_dir_all(install_dir).is_ok() {
-                break;
+            match fs::remove_dir_all(install_dir) {
+                Ok(()) => {
+                    last_err = None;
+                    break;
+                }
+                Err(e) => {
+                    last_err = Some(e);
+                    thread::sleep(Duration::from_millis(250));
+                }
             }
-            thread::sleep(Duration::from_millis(250));
+        }
+        if let Some(e) = last_err {
+            return Err(format!(
+                "Không thể xóa hoàn toàn thư mục cài đặt {}: {e}",
+                install_dir.display()
+            ));
         }
     }
+    on_progress(80.0);
+
+    // Clean OTA update download cache
+    let _ = fs::remove_dir_all(env::temp_dir().join("MinPDF-Update"));
 
     if remove_user_data {
         if let Some(cfg) = dirs::config_dir() {
             let _ = fs::remove_dir_all(cfg.join("MinPDF"));
         }
+        if let Some(local) = dirs::data_local_dir() {
+            let _ = fs::remove_dir_all(local.join("MinPDF"));
+        }
     }
+    on_progress(100.0);
 
     Ok(())
 }
@@ -379,11 +738,35 @@ fn close_running_minpdf() {
     {
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        let _ = Command::new("taskkill")
-            .args(["/IM", "MinPDF.exe", "/F"])
+
+        // 1. Polite close (sends WM_CLOSE without /F so MinPDF can flush/exit cleanly)
+        let polite = Command::new("taskkill")
+            .args(["/IM", "MinPDF.exe"])
             .creation_flags(CREATE_NO_WINDOW)
             .output();
-        thread::sleep(Duration::from_millis(200));
+
+        // Exit code 0 means a running instance was found & signaled; wait up to 2.4s before escalating to /F.
+        if polite.is_ok_and(|o| o.status.success()) {
+            for _ in 0..8 {
+                thread::sleep(Duration::from_millis(300));
+                let check = Command::new("tasklist")
+                    .args(["/FI", "IMAGENAME eq MinPDF.exe", "/NH"])
+                    .creation_flags(CREATE_NO_WINDOW)
+                    .output();
+                if let Ok(out) = check {
+                    let stdout = String::from_utf8_lossy(&out.stdout);
+                    if !stdout.to_ascii_lowercase().contains("minpdf.exe") {
+                        return;
+                    }
+                }
+            }
+            // Still alive after graceful timeout -> force terminate so file copy won't fail.
+            let _ = Command::new("taskkill")
+                .args(["/IM", "MinPDF.exe", "/F"])
+                .creation_flags(CREATE_NO_WINDOW)
+                .output();
+            thread::sleep(Duration::from_millis(250));
+        }
     }
 }
 
@@ -402,15 +785,24 @@ fn copy_with_retry(src: &Path, dst: &Path) -> Result<(), String> {
 }
 
 #[cfg(windows)]
-fn create_lnk(shortcut_path: &Path, target_exe: &Path, work_dir: &Path) -> Result<(), String> {
+fn create_lnk(
+    shortcut_path: &Path,
+    target_exe: &Path,
+    work_dir: &Path,
+    vi: bool,
+) -> Result<(), String> {
     if let Some(parent) = shortcut_path.parent() {
         let _ = fs::create_dir_all(parent);
     }
-    let mut sl = mslnk::ShellLink::new(target_exe)
-        .map_err(|e| format!("Failed creating ShellLink: {e}"))?;
+    let mut sl =
+        mslnk::ShellLink::new(target_exe).map_err(|e| format!("Failed creating ShellLink: {e}"))?;
     sl.set_working_dir(Some(work_dir.to_string_lossy().to_string()));
     sl.set_icon_location(Some(target_exe.to_string_lossy().to_string()));
-    sl.set_name(Some("MinPDF Studio — Trình đọc & chỉnh sửa PDF Native".to_string()));
+    sl.set_name(Some(if vi {
+        "MinPDF Studio — Trình đọc & chỉnh sửa PDF Native".to_string()
+    } else {
+        "MinPDF Studio — Pure Rust Native PDF Reader & Editor".to_string()
+    }));
     sl.create_lnk(shortcut_path)
         .map_err(|e| format!("Failed saving shortcut {}: {e}", shortcut_path.display()))
 }
@@ -430,6 +822,14 @@ fn register_windows_integrations(opts: &InstallOptions, total_bytes: u64) -> Res
         HKEY_CURRENT_USER
     });
 
+    let scope_arg = if opts.scope == InstallScope::AllUsers {
+        "machine"
+    } else {
+        "user"
+    };
+    let dir_arg = quote_windows_arg(&opts.install_dir.to_string_lossy());
+    let uninst_quoted = quote_windows_arg(&uninst_str);
+
     // 1. Start Menu shortcut
     if opts.create_start_menu_shortcut {
         let start_root = if opts.scope == InstallScope::AllUsers {
@@ -440,39 +840,61 @@ fn register_windows_integrations(opts: &InstallOptions, total_bytes: u64) -> Res
                 .join(r"Microsoft\Windows\Start Menu\Programs")
         };
         let lnk = start_root.join(PRODUCT_NAME).join("MinPDF.lnk");
-        let _ = create_lnk(&lnk, &exe, &opts.install_dir);
+        let _ = create_lnk(&lnk, &exe, &opts.install_dir, opts.vi);
     }
 
     // 2. Desktop shortcut
     if opts.create_desktop_shortcut {
         let desktop = if opts.scope == InstallScope::AllUsers {
-            PathBuf::from(env::var("PUBLIC").unwrap_or_else(|_| r"C:\Users\Public".into())).join("Desktop")
+            PathBuf::from(env::var("PUBLIC").unwrap_or_else(|_| r"C:\Users\Public".into()))
+                .join("Desktop")
         } else {
             dirs::desktop_dir().unwrap_or_else(|| PathBuf::from(r"C:\Users\Public\Desktop"))
         };
-        let _ = create_lnk(&desktop.join("MinPDF.lnk"), &exe, &opts.install_dir);
+        let _ = create_lnk(
+            &desktop.join("MinPDF.lnk"),
+            &exe,
+            &opts.install_dir,
+            opts.vi,
+        );
     }
 
-    // 3. Apps & Features Uninstall entry
+    // 3. Apps & Features Uninstall entry (explicit --scope & --install-dir for reliable UAC/uninstall)
     if opts.register_apps_and_features {
         if let Ok((key, _)) = root.create_subkey(UNINSTALL_SUBKEY) {
             let _ = key.set_value("DisplayName", &format!("{PRODUCT_NAME} {PRODUCT_VERSION}"));
             let _ = key.set_value("DisplayVersion", &PRODUCT_VERSION);
             let _ = key.set_value("Publisher", &"MinStudio · Quốc Minh");
             let _ = key.set_value("DisplayIcon", &format!("\"{exe_str}\",0"));
-            let _ = key.set_value("InstallLocation", &opts.install_dir.to_string_lossy().to_string());
+            let _ = key.set_value(
+                "InstallLocation",
+                &opts.install_dir.to_string_lossy().to_string(),
+            );
             let _ = key.set_value("EstimatedSize", &((total_bytes / 1024).max(1024) as u32));
             let _ = key.set_value("NoModify", &1u32);
             let _ = key.set_value("NoRepair", &1u32);
-            let _ = key.set_value("UninstallString", &format!("\"{uninst_str}\" --uninstall"));
-            let _ = key.set_value("QuietUninstallString", &format!("\"{uninst_str}\" --uninstall --silent"));
+            let _ = key.set_value(
+                "UninstallString",
+                &format!("{uninst_quoted} --uninstall --scope {scope_arg} --install-dir {dir_arg}"),
+            );
+            let _ = key.set_value(
+                "QuietUninstallString",
+                &format!(
+                    "{uninst_quoted} --uninstall --silent --scope {scope_arg} --install-dir {dir_arg}"
+                ),
+            );
         }
     }
 
     // 4. .pdf File Association
     if opts.register_pdf_association {
         if let Ok((prog, _)) = root.create_subkey(format!(r"Software\Classes\{PROG_ID}")) {
-            let _ = prog.set_value("", &"Tài liệu PDF (MinPDF Studio)");
+            let prog_desc = if opts.vi {
+                "Tài liệu PDF (MinPDF Studio)"
+            } else {
+                "PDF Document (MinPDF Studio)"
+            };
+            let _ = prog.set_value("", &prog_desc);
             if let Ok((ic, _)) = prog.create_subkey("DefaultIcon") {
                 let _ = ic.set_value("", &format!("\"{exe_str}\",0"));
             }
@@ -485,7 +907,10 @@ fn register_windows_integrations(opts: &InstallOptions, total_bytes: u64) -> Res
         }
         if let Ok((cap, _)) = root.create_subkey(CAPABILITIES_SUBKEY) {
             let _ = cap.set_value("ApplicationName", &PRODUCT_NAME);
-            let _ = cap.set_value("ApplicationDescription", &"MinPDF Studio — Pure Rust Native PDF Studio");
+            let _ = cap.set_value(
+                "ApplicationDescription",
+                &"MinPDF Studio — Pure Rust Native PDF Studio",
+            );
             if let Ok((fa, _)) = cap.create_subkey("FileAssociations") {
                 let _ = fa.set_value(".pdf", &PROG_ID);
             }
@@ -498,7 +923,12 @@ fn register_windows_integrations(opts: &InstallOptions, total_bytes: u64) -> Res
     // 5. Explorer right-click context menu
     if opts.register_context_menu {
         if let Ok((ctx, _)) = root.create_subkey(CTX_MENU_SUBKEY) {
-            let _ = ctx.set_value("", &"Mở bằng MinPDF");
+            let ctx_label = if opts.vi {
+                "Mở bằng MinPDF"
+            } else {
+                "Open with MinPDF"
+            };
+            let _ = ctx.set_value("", &ctx_label);
             let _ = ctx.set_value("Icon", &format!("\"{exe_str}\",0"));
             if let Ok((cmd, _)) = ctx.create_subkey("command") {
                 let _ = cmd.set_value("", &format!("\"{exe_str}\" \"%1\""));
@@ -516,7 +946,8 @@ fn unregister_windows_integrations(scope: InstallScope) {
     use winreg::RegKey;
 
     let desktop = if scope == InstallScope::AllUsers {
-        PathBuf::from(env::var("PUBLIC").unwrap_or_else(|_| r"C:\Users\Public".into())).join("Desktop")
+        PathBuf::from(env::var("PUBLIC").unwrap_or_else(|_| r"C:\Users\Public".into()))
+            .join("Desktop")
     } else {
         dirs::desktop_dir().unwrap_or_else(|| PathBuf::from(r"C:\Users\Public\Desktop"))
     };
@@ -540,10 +971,15 @@ fn unregister_windows_integrations(scope: InstallScope) {
     let _ = root.delete_subkey_all(format!(r"Software\Classes\{PROG_ID}"));
     let _ = root.delete_subkey_all(CTX_MENU_SUBKEY);
     let _ = root.delete_subkey_all(r"Software\MinPDF");
-    if let Ok(ow) = root.open_subkey_with_flags(r"Software\Classes\.pdf\OpenWithProgids", winreg::enums::KEY_WRITE) {
+    if let Ok(ow) = root.open_subkey_with_flags(
+        r"Software\Classes\.pdf\OpenWithProgids",
+        winreg::enums::KEY_WRITE,
+    ) {
         let _ = ow.delete_value(PROG_ID);
     }
-    if let Ok(ra) = root.open_subkey_with_flags(r"Software\RegisteredApplications", winreg::enums::KEY_WRITE) {
+    if let Ok(ra) =
+        root.open_subkey_with_flags(r"Software\RegisteredApplications", winreg::enums::KEY_WRITE)
+    {
         let _ = ra.delete_value(PRODUCT_NAME);
     }
 
@@ -554,7 +990,12 @@ fn unregister_windows_integrations(scope: InstallScope) {
 fn notify_shell_assoc_changed() {
     use windows_sys::Win32::UI::Shell::{SHChangeNotify, SHCNE_ASSOCCHANGED, SHCNF_IDLIST};
     unsafe {
-        SHChangeNotify(SHCNE_ASSOCCHANGED as i32, SHCNF_IDLIST, std::ptr::null(), std::ptr::null());
+        SHChangeNotify(
+            SHCNE_ASSOCCHANGED as i32,
+            SHCNF_IDLIST,
+            std::ptr::null(),
+            std::ptr::null(),
+        );
     }
 }
 
@@ -566,7 +1007,10 @@ mod tests {
     #[test]
     fn cli_parser_and_i18n_have_zero_webview2_strings() {
         let args: Vec<String> = [
-            "--silent",
+            "/silent",
+            "--relaunch",
+            "--lang",
+            "en",
             "--install-dir",
             r"D:\Apps\MinPDF",
             "--scope",
@@ -581,6 +1025,8 @@ mod tests {
         .collect();
         let parsed = SetupCliArgs::parse(&args);
         assert!(parsed.silent);
+        assert!(parsed.relaunch);
+        assert_eq!(parsed.lang_vi, Some(false));
         assert_eq!(parsed.scope, Some(InstallScope::AllUsers));
         assert_eq!(parsed.create_desktop, Some(false));
         assert_eq!(parsed.payload_sha256.as_deref(), Some("a1b2c3d4e5f6"));
@@ -590,9 +1036,6 @@ mod tests {
             "HeroTagline",
             "InstallHeading",
             "SubtitleExpress",
-            "ChipPdfium",
-            "ChipRust",
-            "ChipOffline",
             "InstallNow",
             "ScopeUser",
             "ScopeMachine",
@@ -606,5 +1049,168 @@ mod tests {
             assert!(!vi.to_ascii_lowercase().contains("webview2"));
             assert!(!en.to_ascii_lowercase().contains("webview2"));
         }
+    }
+
+    #[test]
+    fn quote_windows_arg_escapes_spaces_quotes_and_trailing_backslashes() {
+        assert_eq!(quote_windows_arg(r"D:\Apps\MinPDF"), r"D:\Apps\MinPDF");
+        assert_eq!(
+            quote_windows_arg(r"C:\Program Files\MinPDF"),
+            r#""C:\Program Files\MinPDF""#
+        );
+        assert_eq!(
+            quote_windows_arg(r"C:\Program Files\MinPDF\"),
+            r#""C:\Program Files\MinPDF\\""#
+        );
+        assert_eq!(quote_windows_arg(r#"a"b"#), r#""a\"b""#);
+        assert_eq!(quote_windows_arg(r#"a\"b"#), r#""a\\\"b""#);
+        assert_eq!(quote_windows_arg(""), r#""""#);
+    }
+
+    #[test]
+    fn validate_dirs_reject_unsafe_paths_and_non_minpdf_uninstall_targets() {
+        let tmp = tempfile::tempdir().unwrap();
+        assert!(validate_install_dir(Path::new("")).is_err());
+        assert!(validate_install_dir(Path::new("relative/dir")).is_err());
+        assert!(validate_install_dir(Path::new(r"C:\")).is_err());
+        assert!(validate_install_dir(Path::new(r"C:\Windows")).is_err());
+        assert!(validate_install_dir(Path::new(r"C:\Program Files")).is_err());
+        assert!(validate_install_dir(&tmp.path().join("MinPDF")).is_ok());
+
+        // Non-empty directory without MinPDF binaries must be rejected for uninstall
+        let foreign = tmp.path().join("ForeignApp");
+        fs::create_dir_all(&foreign).unwrap();
+        fs::write(foreign.join("important.docx"), b"user doc").unwrap();
+        assert!(validate_uninstall_dir(&foreign).is_err());
+
+        // Directory with MinPDF.exe marker is accepted
+        fs::write(foreign.join("MinPDF.exe"), b"binary").unwrap();
+        assert!(validate_uninstall_dir(&foreign).is_ok());
+    }
+
+    #[test]
+    fn install_rolls_back_existing_files_if_minpdf_exe_is_missing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let payload = tmp.path().join("payload");
+        let target = tmp.path().join("target");
+        fs::create_dir_all(&payload).unwrap();
+        fs::create_dir_all(&target).unwrap();
+
+        // Pre-existing valid installation
+        fs::write(target.join("pdfium.dll"), b"OLD-PDFIUM").unwrap();
+        fs::write(target.join("MinPDF.exe"), b"OLD-APP").unwrap();
+
+        // Broken payload (has pdfium.dll, missing MinPDF.exe!)
+        fs::write(payload.join("pdfium.dll"), b"NEW-PDFIUM").unwrap();
+
+        let opts = InstallOptions {
+            payload_dir: payload,
+            install_dir: target.clone(),
+            scope: InstallScope::CurrentUser,
+            create_desktop_shortcut: false,
+            create_start_menu_shortcut: false,
+            register_pdf_association: false,
+            register_context_menu: false,
+            register_apps_and_features: false,
+            vi: true,
+        };
+        let mut progress_seen = Vec::new();
+        let res = run_install_blocking_with_progress(&opts, |p| progress_seen.push(p));
+        assert!(res.is_err(), "Missing MinPDF.exe must fail validation");
+        assert!(progress_seen.len() >= 2);
+        // Existing files must be restored verbatim by rollback!
+        assert_eq!(fs::read(target.join("pdfium.dll")).unwrap(), b"OLD-PDFIUM");
+        assert_eq!(fs::read(target.join("MinPDF.exe")).unwrap(), b"OLD-APP");
+    }
+
+    #[test]
+    fn build_cmd_rmdir_raw_arg_handles_spaces_in_username() {
+        let p = Path::new(r"C:\Users\Quoc Minh\AppData\Local\Temp\MinPDF-Uninstall-123");
+        let raw = build_cmd_rmdir_raw_arg(p).unwrap();
+        assert!(raw.contains(r#""C:\Users\Quoc Minh\AppData\Local\Temp\MinPDF-Uninstall-123""#));
+        assert!(build_cmd_rmdir_raw_arg(Path::new("bad\"quote")).is_none());
+    }
+
+    #[test]
+    fn cli_parser_supports_slash_silent_uninstall_dir_and_lang_vi() {
+        let args: Vec<String> = [
+            "MinPDF.Setup.exe",
+            "/silent",
+            "--uninstall",
+            "--lang",
+            "vi",
+            "--scope",
+            "user",
+            "--dir",
+            r"D:\Custom\MinPDF",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        let parsed = SetupCliArgs::parse(&args);
+        assert!(parsed.silent);
+        assert!(parsed.uninstall);
+        assert_eq!(parsed.lang_vi, Some(true));
+        assert_eq!(parsed.scope, Some(InstallScope::CurrentUser));
+        assert_eq!(parsed.install_dir, Some(PathBuf::from(r"D:\Custom\MinPDF")));
+    }
+
+    #[test]
+    fn quote_windows_arg_handles_tabs_and_multiple_backslashes() {
+        assert_eq!(quote_windows_arg("a\tb"), "\"a\tb\"");
+        assert_eq!(quote_windows_arg(r#"foo\\"#), r#"foo\\"#);
+        assert_eq!(quote_windows_arg(r#"foo bar\\"#), r#""foo bar\\\\""#);
+    }
+
+    #[test]
+    fn validate_install_dir_rejects_system_roots_and_accepts_subfolders() {
+        assert!(validate_install_dir(Path::new(r"C:\ProgramData")).is_err());
+        assert!(validate_install_dir(Path::new(r"C:\Users")).is_err());
+        assert!(validate_install_dir(Path::new(r"D:\Tools\MinPDF Studio")).is_ok());
+    }
+
+    #[test]
+    fn validate_uninstall_dir_accepts_setup_exe_marker_and_rejects_drive_root() {
+        let tmp = tempfile::tempdir().unwrap();
+        assert!(validate_uninstall_dir(Path::new(r"C:\")).is_err());
+        let dir = tmp.path().join("MinPDFMarker");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("MinPDF.Setup.exe"), b"setup").unwrap();
+        assert!(validate_uninstall_dir(&dir).is_ok());
+    }
+
+    #[test]
+    fn install_succeeds_cleanly_when_payload_has_minpdf_exe_and_pdfium() {
+        let tmp = tempfile::tempdir().unwrap();
+        let payload = tmp.path().join("payload");
+        let target = tmp.path().join("install_ok");
+        fs::create_dir_all(&payload).unwrap();
+        fs::write(payload.join("MinPDF.exe"), b"MINPDF-BIN").unwrap();
+        fs::write(payload.join("pdfium.dll"), b"PDFIUM-DLL").unwrap();
+
+        let opts = InstallOptions {
+            payload_dir: payload,
+            install_dir: target.clone(),
+            scope: InstallScope::CurrentUser,
+            create_desktop_shortcut: false,
+            create_start_menu_shortcut: false,
+            register_pdf_association: false,
+            register_context_menu: false,
+            register_apps_and_features: false,
+            vi: false,
+        };
+        let mut last_pct = 0.0_f32;
+        run_install_blocking_with_progress(&opts, |p| last_pct = p).expect("clean install");
+        assert!(last_pct >= 0.99);
+        assert_eq!(fs::read(target.join("MinPDF.exe")).unwrap(), b"MINPDF-BIN");
+        assert_eq!(fs::read(target.join("pdfium.dll")).unwrap(), b"PDFIUM-DLL");
+    }
+
+    #[test]
+    fn build_cmd_rmdir_raw_arg_rejects_control_chars_and_handles_parens() {
+        assert!(build_cmd_rmdir_raw_arg(Path::new("C:\\bad\nnewline")).is_none());
+        let p = Path::new(r"C:\Program Files (x86)\MinPDF");
+        let arg = build_cmd_rmdir_raw_arg(p).unwrap();
+        assert!(arg.contains(r#""C:\Program Files (x86)\MinPDF""#));
     }
 }

@@ -46,7 +46,9 @@ pub fn spatial_header<'a, Message: Clone + 'a>(
 ) -> Element<'a, Message> {
     let t = props.theme;
     let app = t.palette.app;
-    let height = DOCK_METRICS.header_height.max(props.theme.palette.titlebar_height);
+    let height = DOCK_METRICS
+        .header_height
+        .max(props.theme.palette.titlebar_height);
 
     // Cluster 1 (Left): Floating Brand Pill
     let brand_pill = container(
@@ -95,7 +97,10 @@ pub fn spatial_header<'a, Message: Clone + 'a>(
         container(
             button(
                 row![
-                    text(label).font(UI_MEDIUM).size(11.0).color(t.text_secondary),
+                    text(label)
+                        .font(UI_MEDIUM)
+                        .size(11.0)
+                        .color(t.text_secondary),
                     Space::new().width(14),
                     container(
                         text("Ctrl+K")
@@ -219,7 +224,12 @@ pub fn crafted_by_badge<'a, Message: 'a>(t: StudioTheme, is_vi: bool) -> Element
     container(
         row![
             minstudio_logo(18.0),
-            column![text(label).font(UI_MEDIUM).size(11.0).color(t.text_secondary)],
+            column![
+                text(label)
+                    .font(UI_MEDIUM)
+                    .size(11.0)
+                    .color(t.text_secondary)
+            ],
         ]
         .spacing(8)
         .align_y(Alignment::Center),

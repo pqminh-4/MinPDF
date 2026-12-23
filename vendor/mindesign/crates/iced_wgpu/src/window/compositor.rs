@@ -53,83 +53,132 @@ impl Compositor {
         shell: Shell,
     ) -> Result<Self, Error> {
         #[cfg(target_os = "windows")]
-        let backend_options = wgpu::BackendOptions {
-            dx12: wgpu::Dx12BackendOptions {
-                presentation_system: wgpu::wgt::Dx12SwapchainKind::DxgiFromVisual,
-                ..wgpu::Dx12BackendOptions::default()
-            },
-            ..wgpu::BackendOptions::default()
-        }
-        .with_env();
-
-        #[cfg(not(target_os = "windows"))]
-        let backend_options = wgpu::BackendOptions::from_env_or_default();
-
-        // On Windows, prefer DX12 DirectComposition (`DxgiFromVisual`) when no explicit
-        // `WGPU_BACKEND` is set, falling back to `settings.backends` if no DX12 adapter exists.
-        #[cfg(target_os = "windows")]
-        let effective_backends = if wgpu::Backends::from_env().is_none()
+        let prefer_dx12_visual = wgpu::Backends::from_env().is_none()
             && settings.backends.contains(wgpu::Backends::DX12)
-        {
-            let probe = wgpu::Instance::new(&wgpu::InstanceDescriptor {
-                backends: wgpu::Backends::DX12,
-                flags: wgpu::InstanceFlags::empty(),
-                backend_options: backend_options.clone(),
-                ..wgpu::InstanceDescriptor::default()
-            });
-            if probe.enumerate_adapters(wgpu::Backends::DX12).is_empty() {
-                settings.backends
-            } else {
-                wgpu::Backends::DX12
-            }
-        } else {
-            settings.backends
-        };
+            && !std::env::var("MINSTUDIO_DISABLE_DCOMP")
+                .is_ok_and(|v| v == "1" || v.eq_ignore_ascii_case("true"));
 
-        #[cfg(not(target_os = "windows"))]
-        let effective_backends = settings.backends;
+        let shared_window = compatible_window.map(std::sync::Arc::new);
 
-        let instance = wgpu::util::new_instance_with_webgpu_detection(
-            &wgpu::InstanceDescriptor {
-                backends: effective_backends,
-                flags: if cfg!(feature = "strict-assertions") {
-                    wgpu::InstanceFlags::debugging()
+        let (instance, effective_backends, compatible_surface, adapter) = {
+            #[cfg(target_os = "windows")]
+            let primary_attempt = if prefer_dx12_visual {
+                let dcomp_options = wgpu::BackendOptions {
+                    dx12: wgpu::Dx12BackendOptions {
+                        presentation_system:
+                            wgpu::wgt::Dx12SwapchainKind::DxgiFromVisual,
+                        ..wgpu::Dx12BackendOptions::default()
+                    },
+                    ..wgpu::BackendOptions::default()
+                }
+                .with_env();
+                let inst = wgpu::util::new_instance_with_webgpu_detection(
+                    &wgpu::InstanceDescriptor {
+                        backends: wgpu::Backends::DX12,
+                        flags: if cfg!(feature = "strict-assertions") {
+                            wgpu::InstanceFlags::debugging()
+                        } else {
+                            wgpu::InstanceFlags::empty()
+                        },
+                        backend_options: dcomp_options,
+                        ..wgpu::InstanceDescriptor::default()
+                    },
+                )
+                .await;
+                let surf = shared_window
+                    .as_ref()
+                    .and_then(|w| inst.create_surface(std::sync::Arc::clone(w)).ok());
+                let surface_ok = shared_window.is_none() || surf.is_some();
+                if surface_ok {
+                    let opts = wgpu::RequestAdapterOptions {
+                        power_preference: wgpu::PowerPreference::from_env()
+                            .unwrap_or(wgpu::PowerPreference::HighPerformance),
+                        compatible_surface: surf.as_ref(),
+                        force_fallback_adapter: false,
+                    };
+                    if let Ok(adp) = inst.request_adapter(&opts).await {
+                        let caps_ok = surf.as_ref().is_none_or(|s| {
+                            !s.get_capabilities(&adp).formats.is_empty()
+                        });
+                        if caps_ok {
+                            Some((inst, wgpu::Backends::DX12, surf, adp))
+                        } else {
+                            log::warn!(
+                                "DX12 DirectComposition surface returned no formats; falling back to standard HWND swapchain"
+                            );
+                            None
+                        }
+                    } else {
+                        log::warn!(
+                            "DX12 DirectComposition adapter unavailable; falling back to standard backends"
+                        );
+                        None
+                    }
                 } else {
-                    wgpu::InstanceFlags::empty()
-                },
-                backend_options,
-                ..wgpu::InstanceDescriptor::default()
-            },
-        )
-        .await;
+                    log::warn!(
+                        "DX12 DirectComposition surface creation failed; falling back to standard HWND swapchain"
+                    );
+                    None
+                }
+            } else {
+                None
+            };
+
+            #[cfg(not(target_os = "windows"))]
+            let primary_attempt: Option<(
+                wgpu::Instance,
+                wgpu::Backends,
+                Option<wgpu::Surface<'static>>,
+                wgpu::Adapter,
+            )> = None;
+
+            if let Some(res) = primary_attempt {
+                res
+            } else {
+                let backend_options = wgpu::BackendOptions::from_env_or_default();
+                let inst = wgpu::util::new_instance_with_webgpu_detection(
+                    &wgpu::InstanceDescriptor {
+                        backends: settings.backends,
+                        flags: if cfg!(feature = "strict-assertions") {
+                            wgpu::InstanceFlags::debugging()
+                        } else {
+                            wgpu::InstanceFlags::empty()
+                        },
+                        backend_options,
+                        ..wgpu::InstanceDescriptor::default()
+                    },
+                )
+                .await;
+                let surf = shared_window
+                    .as_ref()
+                    .and_then(|w| inst.create_surface(std::sync::Arc::clone(w)).ok());
+                let adapter_options = wgpu::RequestAdapterOptions {
+                    power_preference: wgpu::PowerPreference::from_env()
+                        .unwrap_or(wgpu::PowerPreference::HighPerformance),
+                    compatible_surface: surf.as_ref(),
+                    force_fallback_adapter: false,
+                };
+                let adp = inst
+                    .request_adapter(&adapter_options)
+                    .await
+                    .map_err(|_error| {
+                        Error::NoAdapterFound(format!("{adapter_options:?}"))
+                    })?;
+                (inst, settings.backends, surf, adp)
+            }
+        };
 
         log::info!("{settings:#?}");
 
         #[cfg(not(target_arch = "wasm32"))]
         if log::max_level() >= log::LevelFilter::Info {
             let available_adapters: Vec<_> = instance
-                .enumerate_adapters(settings.backends)
+                .enumerate_adapters(effective_backends)
                 .iter()
                 .map(wgpu::Adapter::get_info)
                 .collect();
             log::info!("Available adapters: {available_adapters:#?}");
         }
-
-        #[allow(unsafe_code)]
-        let compatible_surface = compatible_window
-            .and_then(|window| instance.create_surface(window).ok());
-
-        let adapter_options = wgpu::RequestAdapterOptions {
-            power_preference: wgpu::PowerPreference::from_env()
-                .unwrap_or(wgpu::PowerPreference::HighPerformance),
-            compatible_surface: compatible_surface.as_ref(),
-            force_fallback_adapter: false,
-        };
-
-        let adapter =
-            instance.request_adapter(&adapter_options).await.map_err(
-                |_error| Error::NoAdapterFound(format!("{adapter_options:?}")),
-            )?;
 
         log::info!("Selected: {:#?}", adapter.get_info());
 

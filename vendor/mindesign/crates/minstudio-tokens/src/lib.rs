@@ -48,8 +48,16 @@ pub fn relative_luminance(c: RgbaColor) -> f32 {
 }
 
 pub fn contrast_ratio(fg: RgbaColor, bg: RgbaColor, canvas: RgbaColor) -> f32 {
-    let eff_bg = if bg.a < 0.999 { bg.composite_over(canvas) } else { bg };
-    let eff_fg = if fg.a < 0.999 { fg.composite_over(eff_bg) } else { fg };
+    let eff_bg = if bg.a < 0.999 {
+        bg.composite_over(canvas)
+    } else {
+        bg
+    };
+    let eff_fg = if fg.a < 0.999 {
+        fg.composite_over(eff_bg)
+    } else {
+        fg
+    };
     let l1 = relative_luminance(eff_fg);
     let l2 = relative_luminance(eff_bg);
     let (hi, lo) = if l1 >= l2 { (l1, l2) } else { (l2, l1) };
@@ -730,7 +738,11 @@ impl MinPalette {
             ThemeMode::OpticalLite => MODE_LITE,
         };
         let sig = app.signature();
-        let active_mood = if app.supports_shared_moods() { mood } else { None };
+        let active_mood = if app.supports_shared_moods() {
+            mood
+        } else {
+            None
+        };
         let (accent_from, accent_to, accent_lobe3, text_dark, text_light) = match active_mood {
             Some(m) => {
                 let ms = m.spec();
@@ -738,7 +750,11 @@ impl MinPalette {
             }
             None => (sig.from, sig.to, sig.lobe3, sig.text_dark, sig.text_light),
         };
-        let accent_text = if surface.is_dark { text_dark } else { text_light };
+        let accent_text = if surface.is_dark {
+            text_dark
+        } else {
+            text_light
+        };
         let accent_soft = accent_from.with_alpha(if surface.is_dark { 0.18 } else { 0.14 });
         let accent_border = accent_from.with_alpha(if surface.is_dark { 0.42 } else { 0.34 });
         let text_on_accent = best_contrast_ink(accent_from);
@@ -775,7 +791,11 @@ mod tests {
         for app in AppId::ALL {
             for mode in ThemeMode::ALL {
                 let pal = MinPalette::resolve(app, mode, None);
-                for surface in [pal.surface.surface_card, pal.surface.rail, pal.surface.surface_elevated] {
+                for surface in [
+                    pal.surface.surface_card,
+                    pal.surface.rail,
+                    pal.surface.surface_elevated,
+                ] {
                     let ratio_accent = contrast_ratio(pal.accent_text, surface, pal.surface.canvas);
                     assert!(
                         ratio_accent >= 4.5,
@@ -785,7 +805,8 @@ mod tests {
                         ratio_accent
                     );
 
-                    let ratio_primary = contrast_ratio(pal.surface.text_primary, surface, pal.surface.canvas);
+                    let ratio_primary =
+                        contrast_ratio(pal.surface.text_primary, surface, pal.surface.canvas);
                     assert!(
                         ratio_primary >= 7.0,
                         "{:?} in {:?} text_primary contrast too low: {:.2}",
@@ -810,10 +831,18 @@ mod tests {
 
     #[test]
     fn shared_moods_only_apply_when_supported() {
-        let fixed = MinPalette::resolve(AppId::MinClean, ThemeMode::VisionGlass, Some(MoodId::SolarRose));
+        let fixed = MinPalette::resolve(
+            AppId::MinClean,
+            ThemeMode::VisionGlass,
+            Some(MoodId::SolarRose),
+        );
         assert!(fixed.mood.is_none());
 
-        let flex = MinPalette::resolve(AppId::MinPlayer, ThemeMode::VisionGlass, Some(MoodId::SolarRose));
+        let flex = MinPalette::resolve(
+            AppId::MinPlayer,
+            ThemeMode::VisionGlass,
+            Some(MoodId::SolarRose),
+        );
         assert_eq!(flex.mood, Some(MoodId::SolarRose));
     }
 }

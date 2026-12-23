@@ -9,6 +9,49 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+/// Maximum size of `%TEMP%\MinPDF-Setup.log` before rotation (256 KiB).
+const MAX_LOG_BYTES: u64 = 256 * 1024;
+
+/// Strips internal SFX flags from user arguments and appends stub-owned flags LAST
+/// so user-supplied arguments cannot spoof `--payload-dir`, `--source-exe`, or `--payload-sha256`.
+fn build_setup_args(
+    user_args: &[OsString],
+    temp_root: &Path,
+    self_exe: &Path,
+    short_hex: &str,
+) -> Vec<OsString> {
+    let mut out = Vec::with_capacity(user_args.len() + 6);
+    let mut i = 0usize;
+    while i < user_args.len() {
+        let low = user_args[i].to_string_lossy().to_ascii_lowercase();
+        if matches!(
+            low.as_str(),
+            "--payload-dir" | "--source-exe" | "--payload-sha256"
+        ) {
+            // Skip both the spoofed flag and its value argument.
+            i += 2;
+            continue;
+        }
+        if low.starts_with("--payload-dir=")
+            || low.starts_with("--source-exe=")
+            || low.starts_with("--payload-sha256=")
+        {
+            i += 1;
+            continue;
+        }
+        out.push(user_args[i].clone());
+        i += 1;
+    }
+    // Append stub-authoritative internal flags LAST so they always win.
+    out.push(OsString::from("--payload-dir"));
+    out.push(temp_root.as_os_str().to_os_string());
+    out.push(OsString::from("--source-exe"));
+    out.push(self_exe.as_os_str().to_os_string());
+    out.push(OsString::from("--payload-sha256"));
+    out.push(OsString::from(short_hex));
+    out
+}
+
 /// Exit code returned by `MinPDF.Setup.exe` if it handed off to an elevated UAC child asynchronously
 /// without waiting, signaling the stub NOT to delete the temp payload dir prematurely.
 const EXIT_ELEVATION_HANDOFF: i32 = 99;
@@ -98,13 +141,12 @@ fn run(user_args: &[OsString]) -> Result<i32, String> {
     }
 
     let mut cmd = Command::new(&setup_exe);
-    cmd.arg("--payload-dir")
-        .arg(&temp_root)
-        .arg("--source-exe")
-        .arg(&self_exe)
-        .arg("--payload-sha256")
-        .arg(footer.short_hex())
-        .args(user_args);
+    cmd.args(build_setup_args(
+        user_args,
+        &temp_root,
+        &self_exe,
+        &footer.short_hex(),
+    ));
 
     let status = match cmd.status() {
         Ok(s) => s,
@@ -138,10 +180,45 @@ fn cleanup_temp_best_effort(dir: &Path) {
         }
         std::thread::sleep(std::time::Duration::from_millis(120));
     }
+    // Fallback for AV-locked files: schedule removal on next reboot (files first, dirs deepest-first).
+    #[cfg(windows)]
+    schedule_delete_on_reboot_recursive(dir);
+}
+
+#[cfg(windows)]
+fn schedule_delete_on_reboot_recursive(dir: &Path) {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::{MoveFileExW, MOVEFILE_DELAY_UNTIL_REBOOT};
+
+    fn schedule_one(path: &Path) {
+        let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+        unsafe {
+            MoveFileExW(wide.as_ptr(), std::ptr::null(), MOVEFILE_DELAY_UNTIL_REBOOT);
+        }
+    }
+
+    if let Ok(entries) = fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if p.is_dir() {
+                schedule_delete_on_reboot_recursive(&p);
+            } else {
+                schedule_one(&p);
+            }
+        }
+    }
+    schedule_one(dir);
 }
 
 fn log_error(message: &str) {
     let log_path = env::temp_dir().join("MinPDF-Setup.log");
+    if let Ok(meta) = fs::metadata(&log_path) {
+        if meta.len() >= MAX_LOG_BYTES {
+            let old_path = env::temp_dir().join("MinPDF-Setup.log.old");
+            let _ = fs::remove_file(&old_path);
+            let _ = fs::rename(&log_path, &old_path);
+        }
+    }
     if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(log_path) {
         let ts = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -180,4 +257,51 @@ fn show_error_dialog(title: &str, message: &str) {
 #[cfg(not(windows))]
 fn show_error_dialog(title: &str, message: &str) {
     eprintln!("[{title}] {message}");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn strips_spoofed_internal_flags_and_appends_stub_flags_last() {
+        let user: Vec<OsString> = [
+            "--silent",
+            "--payload-dir",
+            r"C:\Evil",
+            r"--source-exe=C:\Fake.exe",
+            "--payload-sha256",
+            "deadbeef",
+            "--install-dir",
+            r"D:\MinPDF",
+        ]
+        .iter()
+        .map(OsString::from)
+        .collect();
+
+        let built = build_setup_args(
+            &user,
+            Path::new(r"C:\Temp\RealPayload"),
+            Path::new(r"C:\Downloads\Setup.exe"),
+            "0123456789ab",
+        );
+        let strs: Vec<String> = built
+            .iter()
+            .map(|s| s.to_string_lossy().to_string())
+            .collect();
+        assert_eq!(
+            strs,
+            vec![
+                "--silent",
+                "--install-dir",
+                r"D:\MinPDF",
+                "--payload-dir",
+                r"C:\Temp\RealPayload",
+                "--source-exe",
+                r"C:\Downloads\Setup.exe",
+                "--payload-sha256",
+                "0123456789ab",
+            ]
+        );
+    }
 }

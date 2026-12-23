@@ -2,14 +2,24 @@
 resolver = "2"
 members = [
     "crates/minpdf-core",
+    "crates/minpdf-ui",
+    "crates/minpdf-iced",
+    "crates/minpdf-setup-iced",
     "crates/minpdf-sfx",
+    "vendor/mindesign/crates/minstudio-tokens",
+    "vendor/mindesign/crates/minstudio-ui",
 ]
-exclude = [
-    "src-tauri",
-]
+
+[workspace.package]
+version = "3.2.0"
+edition = "2021"
 
 [profile.release]
 codegen-units = 1
-lto = true
+lto = "thin"
 opt-level = "s"
 strip = true
+
+[patch.crates-io]
+iced_wgpu = { path = "vendor/mindesign/crates/iced_wgpu" }
+iced_winit = { path = "vendor/mindesign/crates/iced_winit" }

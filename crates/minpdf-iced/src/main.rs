@@ -1,12 +1,17 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app;
+mod app_group_c;
 mod canvas_surface;
 mod models;
+mod ocr;
 mod pdfium;
 mod presentation;
+mod print;
 mod updater;
+mod vault;
 mod views;
+mod views_group_c;
 
 use app::{MinPdfApp, StartupConfig};
 use iced::{window, Size};
@@ -38,10 +43,12 @@ fn main() -> iced::Result {
     let cfg = parse_startup_config();
 
     let mut app_builder = iced::application(
-        move || MinPdfApp::boot(StartupConfig {
-            files: cfg.files.clone(),
-            capture_preview_dir: cfg.capture_preview_dir.clone(),
-        }),
+        move || {
+            MinPdfApp::boot(StartupConfig {
+                files: cfg.files.clone(),
+                capture_preview_dir: cfg.capture_preview_dir.clone(),
+            })
+        },
         MinPdfApp::update,
         MinPdfApp::view,
     )
@@ -49,12 +56,14 @@ fn main() -> iced::Result {
     .theme(MinPdfApp::theme)
     .style(MinPdfApp::style)
     .subscription(MinPdfApp::subscription)
+    .default_font(minpdf_ui::minstudio_ui::fonts::UI_REGULAR)
     .window(window::Settings {
         size: Size::new(1420.0, 890.0),
         min_size: Some(Size::new(980.0, 640.0)),
         position: window::Position::Centered,
         decorations: false,
         transparent: true,
+        exit_on_close_request: false,
         ..window::Settings::default()
     });
 

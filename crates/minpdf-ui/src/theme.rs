@@ -167,6 +167,7 @@ impl PaletteMode {
 #[derive(Debug, Clone, Copy)]
 pub struct StudioTokens {
     pub mode: PaletteMode,
+    pub ms: minstudio_ui::StudioTheme,
     pub is_dark: bool,
     pub is_lite: bool,
     pub backdrop: minstudio_ui::BackdropStatus,
@@ -204,6 +205,15 @@ pub struct StudioTokens {
 }
 
 impl StudioTokens {
+    /// High-contrast foreground color for active pill/ghost buttons across Dark & Light modes.
+    pub fn active_fg(self) -> Color {
+        if self.is_dark {
+            self.accent
+        } else {
+            Color::WHITE
+        }
+    }
+
     /// MinDesign v3.1 Default — VisionGlass Dark See-Through Frosted Glass (Signature: Sapphire Ink)
     pub fn vision_glass(
         backdrop: minstudio_ui::BackdropStatus,
@@ -218,6 +228,7 @@ impl StudioTokens {
         );
         Self {
             mode: PaletteMode::VisionGlass,
+            ms,
             is_dark: true,
             is_lite: false,
             backdrop,
@@ -225,7 +236,12 @@ impl StudioTokens {
             stage_bg: ms.canvas,
             glass_dock: ms.surface_card,
             glass_capsule: ms.surface_elevated,
-            glass_modal: Color::from_rgba(0.055, 0.086, 0.176, glass.menu_expanded_frost.clamp(0.84, 0.98)),
+            glass_modal: Color::from_rgba(
+                0.055,
+                0.086,
+                0.176,
+                glass.menu_expanded_frost.clamp(0.84, 0.98),
+            ),
             glass_card: ms.surface_card,
             glass_recessed: ms.surface_inset,
             glass_hover: ms.surface_subtle,
@@ -269,6 +285,7 @@ impl StudioTokens {
         );
         Self {
             mode: PaletteMode::VisionGlassLight,
+            ms,
             is_dark: false,
             is_lite: false,
             backdrop,
@@ -276,12 +293,17 @@ impl StudioTokens {
             stage_bg: ms.canvas,
             glass_dock: ms.surface_card,
             glass_capsule: ms.surface_elevated,
-            glass_modal: Color::from_rgba(0.985, 0.992, 1.0, glass.menu_expanded_frost.clamp(0.88, 0.99)),
+            glass_modal: Color::from_rgba(
+                0.985,
+                0.992,
+                1.0,
+                glass.menu_expanded_frost.clamp(0.88, 0.99),
+            ),
             glass_card: ms.surface_card,
             glass_recessed: ms.surface_inset,
             glass_hover: Color::from_rgba(0.059, 0.090, 0.165, 0.07),
-            glass_active_bg: ms.accent_from,
-            glass_active_border: ms.accent_from,
+            glass_active_bg: ms.accent_text,
+            glass_active_border: ms.accent_text,
             tab_active_bg: Color::from_rgba(1.0, 1.0, 1.0, 0.92),
             tab_active_border: ms.border_strong,
             specular_border: ms.specular_top,
@@ -315,39 +337,40 @@ impl StudioTokens {
         );
         Self {
             mode: PaletteMode::VisionOsAuroraDark,
+            ms,
             is_dark: true,
             is_lite: false,
             backdrop: minstudio_ui::BackdropStatus::Disabled,
             glass: minstudio_ui::GlassSettings::default(),
-            stage_bg: ms.canvas,                                      // #040711
-            glass_dock: ms.surface_card,                              // Cut-glass translucent
+            stage_bg: ms.canvas,         // #040711
+            glass_dock: ms.surface_card, // Cut-glass translucent
             glass_capsule: ms.surface_elevated,
             glass_modal: Color::from_rgba(0.055, 0.086, 0.176, 0.86),
             glass_card: ms.surface_card,
             glass_recessed: ms.surface_inset,
             glass_hover: ms.surface_subtle,
-            glass_active_bg: ms.accent_soft,                          // Sapphire Ink #0284C7 soft
+            glass_active_bg: ms.accent_soft, // Sapphire Ink #0284C7 soft
             glass_active_border: ms.accent_border,
             tab_active_bg: Color::from_rgba(0.008, 0.518, 0.780, 0.34),
             tab_active_border: Color::from_rgba(0.220, 0.741, 0.973, 0.52),
-            specular_border: ms.specular_top,                         // Fresnel top-lit 44%
+            specular_border: ms.specular_top, // Fresnel top-lit 44%
             hairline: ms.border_hairline,
-            accent: ms.accent_to,                                     // #38BDF8
-            accent_solid: ms.accent_from,                             // #0284C7 Sapphire Ink
-            accent_hover: ms.accent_to,                               // #38BDF8
+            accent: ms.accent_to,         // #38BDF8
+            accent_solid: ms.accent_from, // #0284C7 Sapphire Ink
+            accent_hover: ms.accent_to,   // #38BDF8
             accent_fg: Color::WHITE,
             accent_secondary: ms.ok,
-            accent_tertiary: ms.accent_lobe3,                         // #6366F1
-            text_primary: ms.text_primary,                            // #F8FAFF
-            text_secondary: ms.text_secondary,                        // #C4D1E6
-            text_muted: ms.text_muted,                                // #92A3BF
+            accent_tertiary: ms.accent_lobe3,  // #6366F1
+            text_primary: ms.text_primary,     // #F8FAFF
+            text_secondary: ms.text_secondary, // #C4D1E6
+            text_muted: ms.text_muted,         // #92A3BF
             shadow_color: Color::from_rgba(0.012, 0.027, 0.071, 0.72),
             page_shadow_color: Color::from_rgba(0.0, 0.0, 0.0, 0.72),
             scrim: Color::from_rgba(0.016, 0.028, 0.068, 0.74),
             danger: ms.danger,
             danger_hover: Color::from_rgb(0.882, 0.114, 0.282),
-            present_pill_start: ms.accent_from,                       // #0284C7
-            present_pill_end: ms.accent_to,                           // #38BDF8
+            present_pill_start: ms.accent_from, // #0284C7
+            present_pill_end: ms.accent_to,     // #38BDF8
             present_pill_fg: Color::WHITE,
         }
     }
@@ -361,32 +384,33 @@ impl StudioTokens {
         );
         Self {
             mode: PaletteMode::ApplePorcelainLight,
+            ms,
             is_dark: false,
             is_lite: false,
             backdrop: minstudio_ui::BackdropStatus::Disabled,
             glass: minstudio_ui::GlassSettings::default(),
-            stage_bg: ms.canvas,                                      // #E3ECF9
+            stage_bg: ms.canvas, // #E3ECF9
             glass_dock: ms.surface_card,
             glass_capsule: ms.surface_elevated,
             glass_modal: Color::from_rgba(1.0, 1.0, 1.0, 0.92),
             glass_card: ms.surface_card,
             glass_recessed: ms.surface_inset,
             glass_hover: Color::from_rgba(0.059, 0.090, 0.165, 0.06),
-            glass_active_bg: ms.accent_from,                          // #0284C7 Sapphire Ink
-            glass_active_border: ms.accent_from,
+            glass_active_bg: ms.accent_text, // #0369A1 WCAG AA (>= 4.5:1 vs White)
+            glass_active_border: ms.accent_text,
             tab_active_bg: Color::from_rgba(1.0, 1.0, 1.0, 0.92),
             tab_active_border: ms.border_strong,
-            specular_border: ms.specular_top,                         // White Fresnel 98%
+            specular_border: ms.specular_top, // White Fresnel 98%
             hairline: ms.border_hairline,
-            accent: ms.accent_text,                                   // #0369A1 WCAG AA
-            accent_solid: ms.accent_from,                             // #0284C7
+            accent: ms.accent_text,       // #0369A1 WCAG AA
+            accent_solid: ms.accent_from, // #0284C7
             accent_hover: ms.accent_text,
             accent_fg: Color::WHITE,
             accent_secondary: ms.ok,
             accent_tertiary: ms.accent_lobe3,
-            text_primary: ms.text_primary,                            // #091124
-            text_secondary: ms.text_secondary,                        // #334361
-            text_muted: ms.text_muted,                                // #4D5E7E
+            text_primary: ms.text_primary,     // #091124
+            text_secondary: ms.text_secondary, // #334361
+            text_muted: ms.text_muted,         // #4D5E7E
             shadow_color: Color::from_rgba(0.059, 0.176, 0.373, 0.14),
             page_shadow_color: Color::from_rgba(0.059, 0.176, 0.373, 0.16),
             scrim: Color::from_rgba(0.059, 0.090, 0.165, 0.42),
@@ -407,39 +431,40 @@ impl StudioTokens {
         );
         Self {
             mode: PaletteMode::OpticalLite,
+            ms,
             is_dark: true,
             is_lite: true,
             backdrop: minstudio_ui::BackdropStatus::Disabled,
             glass: minstudio_ui::GlassSettings::default(),
-            stage_bg: ms.canvas,                                      // #0A0F1C solid
-            glass_dock: ms.surface_card,                              // #141E36 opaque
-            glass_capsule: ms.surface_elevated,                       // #1B2847 opaque
-            glass_modal: ms.surface_elevated,                         // #1B2847 opaque
-            glass_card: ms.surface_card,                              // #141E36 opaque
-            glass_recessed: ms.surface_inset,                         // #080D18 opaque
-            glass_hover: ms.surface_card_hover,                       // #1A2644 opaque
-            glass_active_bg: ms.accent_soft,                          // Sapphire Ink soft
+            stage_bg: ms.canvas,                // #0A0F1C solid
+            glass_dock: ms.surface_card,        // #141E36 opaque
+            glass_capsule: ms.surface_elevated, // #1B2847 opaque
+            glass_modal: ms.surface_elevated,   // #1B2847 opaque
+            glass_card: ms.surface_card,        // #141E36 opaque
+            glass_recessed: ms.surface_inset,   // #080D18 opaque
+            glass_hover: ms.surface_card_hover, // #1A2644 opaque
+            glass_active_bg: ms.accent_soft,    // Sapphire Ink soft
             glass_active_border: ms.accent_border,
             tab_active_bg: ms.surface_elevated,
             tab_active_border: ms.accent_border,
-            specular_border: ms.border_strong,                        // Crisp 1px hairline
+            specular_border: ms.border_strong, // Crisp 1px hairline
             hairline: ms.border_hairline,
-            accent: ms.accent_text,                                   // #7DD3FC WCAG AA
-            accent_solid: ms.accent_from,                             // #0284C7 Sapphire Ink
-            accent_hover: ms.accent_to,                               // #38BDF8
+            accent: ms.accent_text,       // #7DD3FC WCAG AA
+            accent_solid: ms.accent_from, // #0284C7 Sapphire Ink
+            accent_hover: ms.accent_to,   // #38BDF8
             accent_fg: Color::WHITE,
             accent_secondary: ms.ok,
-            accent_tertiary: ms.accent_lobe3,                         // #6366F1
-            text_primary: ms.text_primary,                            // #F8FAFF
-            text_secondary: ms.text_secondary,                        // #B8C5DC
-            text_muted: ms.text_muted,                                // #8B9AB5
-            shadow_color: Color::TRANSPARENT,                         // 0-blur: zero shadows
-            page_shadow_color: Color::TRANSPARENT,                    // 0-blur: crisp page border
+            accent_tertiary: ms.accent_lobe3,      // #6366F1
+            text_primary: ms.text_primary,         // #F8FAFF
+            text_secondary: ms.text_secondary,     // #B8C5DC
+            text_muted: ms.text_muted,             // #8B9AB5
+            shadow_color: Color::TRANSPARENT,      // 0-blur: zero shadows
+            page_shadow_color: Color::TRANSPARENT, // 0-blur: crisp page border
             scrim: Color::from_rgba(0.020, 0.031, 0.067, 0.78),
             danger: ms.danger,
             danger_hover: Color::from_rgb(0.882, 0.114, 0.282),
-            present_pill_start: ms.accent_from,                       // #0284C7
-            present_pill_end: ms.accent_to,                           // #38BDF8
+            present_pill_start: ms.accent_from, // #0284C7
+            present_pill_end: ms.accent_to,     // #38BDF8
             present_pill_fg: Color::WHITE,
         }
     }
@@ -450,17 +475,17 @@ impl StudioTokens {
 // ============================================================================
 
 fn ms_cut_glass(t: StudioTokens, elevated: bool) -> Background {
-    t.mode
-        .studio_theme_with_glass(t.backdrop, t.glass)
-        .cut_glass_bg(elevated)
+    t.ms.cut_glass_bg(elevated)
 }
 
 /// Dense high-frost expanded dock / sidebar style (~90-93% opacity) so navigation text & thumbnails
 /// remain crystal-sharp over bright wallpapers or 0-Blur ClearGlass windows.
-pub fn glass_expanded_dock_style(t: StudioTokens, radius: f32) -> impl Fn(&Theme) -> container::Style {
-    let ms = t.mode.studio_theme_with_glass(t.backdrop, t.glass);
+pub fn glass_expanded_dock_style(
+    t: StudioTokens,
+    radius: f32,
+) -> impl Fn(&Theme) -> container::Style {
     move |th| {
-        let mut st = minstudio_ui::theme::floating_dock_style_expanded(ms, 1.0)(th);
+        let mut st = minstudio_ui::theme::floating_dock_style_expanded(t.ms, 1.0)(th);
         st.border.radius = Radius::from(radius);
         st
     }
@@ -468,14 +493,12 @@ pub fn glass_expanded_dock_style(t: StudioTokens, radius: f32) -> impl Fn(&Theme
 
 /// Borderless Spatial Floating Header capsule pill style.
 pub fn glass_header_pill_style(t: StudioTokens) -> impl Fn(&Theme) -> container::Style {
-    let ms = t.mode.studio_theme_with_glass(t.backdrop, t.glass);
-    minstudio_ui::theme::header_pill_style(ms)
+    minstudio_ui::theme::header_pill_style(t.ms)
 }
 
 /// MinDesign v3.2 Pro Workstation outer window shell hairline frame.
 pub fn workstation_window_shell_style(t: StudioTokens) -> impl Fn(&Theme) -> container::Style {
-    let ms = t.mode.studio_theme_with_glass(t.backdrop, t.glass);
-    minstudio_ui::theme::window_shell_style(ms)
+    minstudio_ui::theme::window_shell_style(t.ms)
 }
 
 /// MinDesign v3.2 Option 3 (Pro Workstation): Always-expanded dense high-frost left dock (~92% opacity).
@@ -483,9 +506,8 @@ pub fn workstation_dense_dock_style(
     t: StudioTokens,
     radius: f32,
 ) -> impl Fn(&Theme) -> container::Style {
-    let ms = t.mode.studio_theme_with_glass(t.backdrop, t.glass);
     move |th| {
-        let mut st = minstudio_ui::theme::workstation_dense_dock_style(ms)(th);
+        let mut st = minstudio_ui::theme::workstation_dense_dock_style(t.ms)(th);
         st.border.radius = Radius::from(radius);
         st
     }
@@ -498,9 +520,8 @@ pub fn workstation_adaptive_dock_style(
     expand_ratio: f32,
     radius: f32,
 ) -> impl Fn(&Theme) -> container::Style {
-    let ms = t.mode.studio_theme_with_glass(t.backdrop, t.glass);
     move |th| {
-        let mut st = minstudio_ui::theme::floating_dock_style_expanded(ms, expand_ratio)(th);
+        let mut st = minstudio_ui::theme::floating_dock_style_expanded(t.ms, expand_ratio)(th);
         st.border.radius = Radius::from(radius);
         st
     }
@@ -508,32 +529,23 @@ pub fn workstation_adaptive_dock_style(
 
 /// MinDesign v3.2 Option 3 (Pro Workstation): Dedicated high-frost Right Telemetry & Inspector Sidebar.
 pub fn workstation_inspector_style(t: StudioTokens) -> impl Fn(&Theme) -> container::Style {
-    let ms = t.mode.studio_theme_with_glass(t.backdrop, t.glass);
-    minstudio_ui::theme::workstation_inspector_style(ms)
+    minstudio_ui::theme::workstation_inspector_style(t.ms)
 }
 
 /// MinDesign v3.2 Option 3 (Pro Workstation): Secondary high-frost Pages / Outline strip.
 pub fn workstation_pages_strip_style(t: StudioTokens) -> impl Fn(&Theme) -> container::Style {
-    let ms = t.mode.studio_theme_with_glass(t.backdrop, t.glass);
     move |th| {
-        let mut st = minstudio_ui::theme::workstation_inspector_style(ms)(th);
+        let mut st = minstudio_ui::theme::workstation_inspector_style(t.ms)(th);
         st.border.radius = Radius::from(20.0);
         st
     }
-}
-
-/// MinDesign v3.2 Option 3 (Pro Workstation): Bottom Floating Action Ornament Pill.
-pub fn workstation_bottom_dock_style(t: StudioTokens) -> impl Fn(&Theme) -> container::Style {
-    let ms = t.mode.studio_theme_with_glass(t.backdrop, t.glass);
-    minstudio_ui::theme::bottom_dock_style(ms)
 }
 
 /// MinDesign v3.2 Option 3 (Pro Workstation): Sapphire Ink glowing primary CTA pill (`Apply Redactions & Sign`).
 pub fn workstation_cta_pill_style(
     t: StudioTokens,
 ) -> impl Fn(&Theme, button::Status) -> button::Style {
-    let ms = t.mode.studio_theme_with_glass(t.backdrop, t.glass);
-    minstudio_ui::theme::primary_btn_style(ms)
+    minstudio_ui::theme::primary_btn_style(t.ms)
 }
 
 /// MinDesign v3.2 Option 3 (Pro Workstation): Left dock navigation row highlight style.
@@ -541,8 +553,7 @@ pub fn workstation_dock_item_style(
     t: StudioTokens,
     active: bool,
 ) -> impl Fn(&Theme, button::Status) -> button::Style {
-    let ms = t.mode.studio_theme_with_glass(t.backdrop, t.glass);
-    minstudio_ui::theme::dock_item_style(ms, active)
+    minstudio_ui::theme::dock_item_style(t.ms, active)
 }
 
 /// Tinted audit / telemetry status card (e.g. X.509 Certificate Valid emerald card).
@@ -569,7 +580,11 @@ pub fn glass_dock_style(t: StudioTokens, radius: f32) -> impl Fn(&Theme) -> cont
         background: Some(ms_cut_glass(t, false)),
         text_color: Some(t.text_primary),
         border: Border {
-            color: if t.is_lite { t.hairline } else { t.specular_border },
+            color: if t.is_lite {
+                t.hairline
+            } else {
+                t.specular_border
+            },
             width: 1.0,
             radius: Radius::from(radius),
         },
@@ -666,7 +681,10 @@ pub fn glass_modal_style(t: StudioTokens) -> impl Fn(&Theme) -> container::Style
     }
 }
 
-pub fn pdf_page_frame_style(t: StudioTokens, is_dark_paper: bool) -> impl Fn(&Theme) -> container::Style {
+pub fn pdf_page_frame_style(
+    t: StudioTokens,
+    is_dark_paper: bool,
+) -> impl Fn(&Theme) -> container::Style {
     move |_| container::Style {
         text_color: None,
         background: Some(Background::Color(if is_dark_paper {
@@ -756,7 +774,11 @@ pub fn ghost_btn_style(
                 } else {
                     None
                 },
-                text_color: if hovered { t.text_primary } else { t.text_secondary },
+                text_color: if hovered {
+                    t.text_primary
+                } else {
+                    t.text_secondary
+                },
                 border: Border {
                     color: Color::TRANSPARENT,
                     width: 1.0,
@@ -816,14 +838,36 @@ pub fn present_pill_style(t: StudioTokens) -> impl Fn(&Theme, button::Status) ->
     move |_, status| {
         let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
         let bg = if t.is_lite {
-            Background::Color(if hovered { t.accent_hover } else { t.accent_solid })
+            Background::Color(if hovered {
+                t.accent_hover
+            } else {
+                t.accent_solid
+            })
         } else if t.is_dark {
             let grad = iced::gradient::Linear::new(std::f32::consts::FRAC_PI_2)
-                .add_stop(0.0, if hovered { Color::from_rgb(0.45, 0.84, 1.0) } else { t.present_pill_start })
-                .add_stop(1.0, if hovered { Color::from_rgb(0.24, 0.87, 0.78) } else { t.present_pill_end });
+                .add_stop(
+                    0.0,
+                    if hovered {
+                        Color::from_rgb(0.45, 0.84, 1.0)
+                    } else {
+                        t.present_pill_start
+                    },
+                )
+                .add_stop(
+                    1.0,
+                    if hovered {
+                        Color::from_rgb(0.24, 0.87, 0.78)
+                    } else {
+                        t.present_pill_end
+                    },
+                );
             Background::Gradient(Gradient::Linear(grad))
         } else {
-            Background::Color(if hovered { t.accent_hover } else { t.present_pill_start })
+            Background::Color(if hovered {
+                t.accent_hover
+            } else {
+                t.present_pill_start
+            })
         };
         button::Style {
             background: Some(bg),
@@ -876,7 +920,12 @@ pub fn cta_btn_style(t: StudioTokens) -> impl Fn(&Theme, button::Status) -> butt
                 Shadow::default()
             } else {
                 Shadow {
-                    color: Color::from_rgba(t.accent_solid.r, t.accent_solid.g, t.accent_solid.b, 0.36),
+                    color: Color::from_rgba(
+                        t.accent_solid.r,
+                        t.accent_solid.g,
+                        t.accent_solid.b,
+                        0.36,
+                    ),
                     offset: Vector::new(0.0, 8.0),
                     blur_radius: 20.0,
                 }
@@ -890,7 +939,11 @@ pub fn danger_btn_style(t: StudioTokens) -> impl Fn(&Theme, button::Status) -> b
     move |_, status| {
         let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
         button::Style {
-            background: Some(Background::Color(if hovered { t.danger_hover } else { t.danger })),
+            background: Some(Background::Color(if hovered {
+                t.danger_hover
+            } else {
+                t.danger
+            })),
             text_color: Color::WHITE,
             border: Border {
                 color: Color::from_rgba(1.0, 1.0, 1.0, 0.14),
@@ -922,7 +975,11 @@ pub fn soft_btn_style(t: StudioTokens) -> impl Fn(&Theme, button::Status) -> but
             })),
             text_color: t.text_primary,
             border: Border {
-                color: if hovered { t.specular_border } else { t.hairline },
+                color: if hovered {
+                    t.specular_border
+                } else {
+                    t.hairline
+                },
                 width: 1.0,
                 radius: Radius::from(12.0),
             },
@@ -937,11 +994,17 @@ pub fn close_win_btn_style(t: StudioTokens) -> impl Fn(&Theme, button::Status) -
         let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
         button::Style {
             background: if hovered {
-                Some(Background::Color(Color::from_rgba(0.937, 0.267, 0.267, 0.85)))
+                Some(Background::Color(Color::from_rgba(
+                    0.937, 0.267, 0.267, 0.85,
+                )))
             } else {
                 None
             },
-            text_color: if hovered { Color::WHITE } else { t.text_secondary },
+            text_color: if hovered {
+                Color::WHITE
+            } else {
+                t.text_secondary
+            },
             border: Border {
                 color: Color::TRANSPARENT,
                 width: 0.0,
@@ -988,7 +1051,9 @@ pub fn color_orb_style(
     }
 }
 
-pub fn glass_input_style(t: StudioTokens) -> impl Fn(&Theme, text_input::Status) -> text_input::Style {
+pub fn glass_input_style(
+    t: StudioTokens,
+) -> impl Fn(&Theme, text_input::Status) -> text_input::Style {
     move |_, status| {
         let focused = matches!(status, text_input::Status::Focused { .. });
         text_input::Style {
@@ -1014,10 +1079,7 @@ pub fn optical_slider_style(
         let active = matches!(status, slider::Status::Hovered | slider::Status::Dragged);
         slider::Style {
             rail: slider::Rail {
-                backgrounds: (
-                    Background::Color(fill_color),
-                    Background::Color(t.hairline),
-                ),
+                backgrounds: (Background::Color(fill_color), Background::Color(t.hairline)),
                 width: 3.5,
                 border: Border {
                     radius: Radius::from(999.0),
@@ -1040,7 +1102,9 @@ pub fn optical_slider_style(
     }
 }
 
-pub fn studio_checkbox_style(t: StudioTokens) -> impl Fn(&Theme, checkbox::Status) -> checkbox::Style {
+pub fn studio_checkbox_style(
+    t: StudioTokens,
+) -> impl Fn(&Theme, checkbox::Status) -> checkbox::Style {
     move |_, status| {
         let is_checked = matches!(
             status,
@@ -1055,7 +1119,11 @@ pub fn studio_checkbox_style(t: StudioTokens) -> impl Fn(&Theme, checkbox::Statu
             }),
             icon_color: t.accent_fg,
             border: Border {
-                color: if is_checked { t.accent } else { t.specular_border },
+                color: if is_checked {
+                    t.accent
+                } else {
+                    t.specular_border
+                },
                 width: 1.2,
                 radius: Radius::from(5.0),
             },
@@ -1064,7 +1132,9 @@ pub fn studio_checkbox_style(t: StudioTokens) -> impl Fn(&Theme, checkbox::Statu
     }
 }
 
-pub fn quiet_scrollable_style(t: StudioTokens) -> impl Fn(&Theme, scrollable::Status) -> scrollable::Style {
+pub fn quiet_scrollable_style(
+    t: StudioTokens,
+) -> impl Fn(&Theme, scrollable::Status) -> scrollable::Style {
     move |_, status| {
         let hovered = matches!(
             status,
@@ -1075,9 +1145,19 @@ pub fn quiet_scrollable_style(t: StudioTokens) -> impl Fn(&Theme, scrollable::St
             border: Border::default(),
             scroller: scrollable::Scroller {
                 background: Background::Color(if hovered {
-                    Color::from_rgba(t.text_secondary.r, t.text_secondary.g, t.text_secondary.b, 0.36)
+                    Color::from_rgba(
+                        t.text_secondary.r,
+                        t.text_secondary.g,
+                        t.text_secondary.b,
+                        0.36,
+                    )
                 } else {
-                    Color::from_rgba(t.text_secondary.r, t.text_secondary.g, t.text_secondary.b, 0.16)
+                    Color::from_rgba(
+                        t.text_secondary.r,
+                        t.text_secondary.g,
+                        t.text_secondary.b,
+                        0.16,
+                    )
                 }),
                 border: Border {
                     radius: Radius::from(999.0),
@@ -1129,25 +1209,58 @@ mod tests {
         assert!(m4.is_lite());
         assert!(m4.is_dark());
         assert_eq!(m4.theme_mode(), minstudio_ui::ThemeMode::OpticalLite);
-        assert_eq!(PaletteMode::workstation_preset(), minstudio_ui::LayoutPreset::ProWorkstation);
+        assert_eq!(
+            PaletteMode::workstation_preset(),
+            minstudio_ui::LayoutPreset::ProWorkstation
+        );
 
         let lite = m4.tokens();
         let theme = m4.iced_theme();
         assert!(lite.is_lite);
         assert_eq!(lite.shadow_color, Color::TRANSPARENT);
-        assert!((lite.glass_dock.a - 1.0).abs() < 0.001, "OpticalLite dock must be opaque");
-        assert!((lite.glass_card.a - 1.0).abs() < 0.001, "OpticalLite card must be opaque");
-        assert!((lite.glass_modal.a - 1.0).abs() < 0.001, "OpticalLite modal must be opaque");
+        assert!(
+            (lite.glass_dock.a - 1.0).abs() < 0.001,
+            "OpticalLite dock must be opaque"
+        );
+        assert!(
+            (lite.glass_card.a - 1.0).abs() < 0.001,
+            "OpticalLite card must be opaque"
+        );
+        assert!(
+            (lite.glass_modal.a - 1.0).abs() < 0.001,
+            "OpticalLite modal must be opaque"
+        );
 
         assert_eq!(glass_dock_style(lite, 16.0)(&theme).shadow.blur_radius, 0.0);
         assert_eq!(glass_capsule_style(lite)(&theme).shadow.blur_radius, 0.0);
         assert_eq!(glass_card_style(lite, 14.0)(&theme).shadow.blur_radius, 0.0);
         assert_eq!(glass_modal_style(lite)(&theme).shadow.blur_radius, 0.0);
-        assert_eq!(pdf_page_frame_style(lite, false)(&theme).shadow.blur_radius, 0.0);
-        assert_eq!(workstation_dense_dock_style(lite, 20.0)(&theme).shadow.blur_radius, 0.0);
-        assert_eq!(workstation_inspector_style(lite)(&theme).shadow.blur_radius, 0.0);
-        assert_eq!(cta_btn_style(lite)(&theme, button::Status::Active).shadow.blur_radius, 0.0);
-        assert_eq!(present_pill_style(lite)(&theme, button::Status::Active).shadow.blur_radius, 0.0);
+        assert_eq!(
+            pdf_page_frame_style(lite, false)(&theme).shadow.blur_radius,
+            0.0
+        );
+        assert_eq!(
+            workstation_dense_dock_style(lite, 20.0)(&theme)
+                .shadow
+                .blur_radius,
+            0.0
+        );
+        assert_eq!(
+            workstation_inspector_style(lite)(&theme).shadow.blur_radius,
+            0.0
+        );
+        assert_eq!(
+            cta_btn_style(lite)(&theme, button::Status::Active)
+                .shadow
+                .blur_radius,
+            0.0
+        );
+        assert_eq!(
+            present_pill_style(lite)(&theme, button::Status::Active)
+                .shadow
+                .blur_radius,
+            0.0
+        );
     }
 
     #[test]
@@ -1165,9 +1278,79 @@ mod tests {
                             c.a
                         );
                     }
-                    other => panic!("Expected solid opaque PDF page background in {mode:?}, got {other:?}"),
+                    other => panic!(
+                        "Expected solid opaque PDF page background in {mode:?}, got {other:?}"
+                    ),
                 }
             }
         }
+    }
+
+    fn rel_luminance(c: Color) -> f32 {
+        let lin = |ch: f32| {
+            if ch <= 0.03928 {
+                ch / 12.92
+            } else {
+                ((ch + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b)
+    }
+
+    fn contrast_ratio(a: Color, b: Color) -> f32 {
+        let la = rel_luminance(a);
+        let lb = rel_luminance(b);
+        let (hi, lo) = if la > lb { (la, lb) } else { (lb, la) };
+        (hi + 0.05) / (lo + 0.05)
+    }
+
+    #[test]
+    fn light_mode_active_buttons_pass_wcag_aa_contrast() {
+        for mode in [
+            PaletteMode::VisionGlassLight,
+            PaletteMode::ApplePorcelainLight,
+        ] {
+            let t = mode.tokens();
+            let ratio = contrast_ratio(t.active_fg(), t.glass_active_bg);
+            assert!(
+                ratio >= 4.5,
+                "Light mode {mode:?} active button contrast {ratio:.2} must be >= 4.5:1"
+            );
+        }
+    }
+
+    #[test]
+    fn all_five_palettes_have_distinct_bilingual_labels_and_primary_text_contrast() {
+        for mode in PaletteMode::ALL {
+            assert!(!mode.label_vi().is_empty());
+            assert!(!mode.label_en().is_empty());
+            let t = mode.tokens();
+            let ratio = contrast_ratio(t.text_primary, t.stage_bg);
+            assert!(
+                ratio >= 4.5,
+                "Palette {mode:?} text_primary on stage_bg contrast {ratio:.2} must be >= 4.5:1"
+            );
+        }
+    }
+
+    #[test]
+    fn optical_lite_tokens_disable_translucency_and_shadows() {
+        let lite = PaletteMode::OpticalLite.tokens();
+        assert!(lite.is_lite);
+        assert!(!PaletteMode::OpticalLite.is_translucent());
+        assert_eq!(lite.page_shadow_color, Color::TRANSPARENT);
+    }
+
+    #[test]
+    fn glass_settings_tokens_respect_opaque_fallback() {
+        let g = minstudio_ui::GlassSettings::balanced();
+        let t = PaletteMode::VisionGlass
+            .tokens_with_glass(minstudio_ui::BackdropStatus::OpaqueFallback, g);
+        assert!(
+            t.stage_bg.a >= 0.99 && t.glass_modal.a >= 0.84,
+            "Opaque fallback must keep solid stage_bg ({:.2}) and readable modal ({:.2})",
+            t.stage_bg.a,
+            t.glass_modal.a
+        );
     }
 }

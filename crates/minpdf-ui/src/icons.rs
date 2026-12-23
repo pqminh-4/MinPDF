@@ -1,5 +1,7 @@
 use iced::widget::svg;
 use iced::{Color, Element, Length};
+use std::collections::HashMap;
+use std::sync::OnceLock;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum IconKind {
@@ -413,9 +415,22 @@ impl IconKind {
     }
 }
 
+static ICON_HANDLE_CACHE: OnceLock<HashMap<IconKind, svg::Handle>> = OnceLock::new();
+
+pub fn cached_icon_handle(kind: IconKind) -> svg::Handle {
+    let map = ICON_HANDLE_CACHE.get_or_init(|| {
+        IconKind::ALL
+            .iter()
+            .map(|&k| (k, svg::Handle::from_memory(k.svg_markup().into_bytes())))
+            .collect()
+    });
+    map.get(&kind)
+        .cloned()
+        .unwrap_or_else(|| svg::Handle::from_memory(kind.svg_markup().into_bytes()))
+}
+
 pub fn icon<'a, Message: 'a>(kind: IconKind, size: f32) -> Element<'a, Message> {
-    let handle = svg::Handle::from_memory(kind.svg_markup().into_bytes());
-    svg(handle)
+    svg(cached_icon_handle(kind))
         .width(Length::Fixed(size))
         .height(Length::Fixed(size))
         .into()
@@ -426,8 +441,7 @@ pub fn icon_tinted<'a, Message: 'a>(
     size: f32,
     color: Color,
 ) -> Element<'a, Message> {
-    let handle = svg::Handle::from_memory(kind.svg_markup().into_bytes());
-    svg(handle)
+    svg(cached_icon_handle(kind))
         .width(Length::Fixed(size))
         .height(Length::Fixed(size))
         .style(move |_, _| svg::Style { color: Some(color) })
@@ -443,8 +457,18 @@ mod tests {
         assert_eq!(IconKind::ALL.len(), 63);
         for &k in IconKind::ALL {
             let xml = k.svg_markup();
-            assert!(xml.starts_with("<svg ") && xml.ends_with("</svg>"), "bad svg for {k:?}");
+            assert!(
+                xml.starts_with("<svg ") && xml.ends_with("</svg>"),
+                "bad svg for {k:?}"
+            );
             assert!(xml.contains("<path d=\""), "empty paths for {k:?}");
         }
+    }
+
+    #[test]
+    fn cached_icon_handle_reuses_handle_across_calls() {
+        let h1 = cached_icon_handle(IconKind::Save);
+        let h2 = cached_icon_handle(IconKind::Save);
+        assert_eq!(h1.id(), h2.id(), "SVG handle must be cached with stable ID");
     }
 }

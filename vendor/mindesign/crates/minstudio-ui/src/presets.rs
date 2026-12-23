@@ -8,8 +8,8 @@
 use crate::dock::FloatingDockState;
 use crate::fonts::UI_SEMIBOLD;
 use crate::theme::{
-    StudioTheme, bento_card_style, focus_hero_stage_style, focus_island_style,
-    tactile_slab_style, tactile_white_cta_style, workstation_inspector_style,
+    StudioTheme, bento_card_style, focus_hero_stage_style, focus_island_style, tactile_slab_style,
+    tactile_white_cta_style, workstation_inspector_style,
 };
 use iced::widget::{button, column, container, row, text};
 use iced::{Alignment, Element, Length, Padding};
@@ -208,17 +208,50 @@ mod tests {
 
     #[test]
     fn preset_defaults_match_approved_ecosystem_matrix() {
-        assert_eq!(LayoutPreset::default_for_app(AppId::MinStudio), LayoutPreset::TactileAurora);
-        assert_eq!(LayoutPreset::default_for_app(AppId::Min2Fa), LayoutPreset::SpatialBento);
-        assert_eq!(LayoutPreset::default_for_app(AppId::MinKey), LayoutPreset::UltraMinimalFocus);
-        assert_eq!(LayoutPreset::default_for_app(AppId::MinClean), LayoutPreset::SpatialBento);
-        assert_eq!(LayoutPreset::default_for_app(AppId::MinPdf), LayoutPreset::ProWorkstation);
-        assert_eq!(LayoutPreset::default_for_app(AppId::MinPack), LayoutPreset::ProWorkstation);
-        assert_eq!(LayoutPreset::default_for_app(AppId::MinImage), LayoutPreset::UltraMinimalFocus);
-        assert_eq!(LayoutPreset::default_for_app(AppId::MinDrop), LayoutPreset::TactileAurora);
-        assert_eq!(LayoutPreset::default_for_app(AppId::MinDownloader), LayoutPreset::ProWorkstation);
-        assert_eq!(LayoutPreset::default_for_app(AppId::MinCapture), LayoutPreset::SpatialBento);
-        assert_eq!(LayoutPreset::default_for_app(AppId::MinPlayer), LayoutPreset::TactileAurora);
+        assert_eq!(
+            LayoutPreset::default_for_app(AppId::MinStudio),
+            LayoutPreset::TactileAurora
+        );
+        assert_eq!(
+            LayoutPreset::default_for_app(AppId::Min2Fa),
+            LayoutPreset::SpatialBento
+        );
+        assert_eq!(
+            LayoutPreset::default_for_app(AppId::MinKey),
+            LayoutPreset::UltraMinimalFocus
+        );
+        assert_eq!(
+            LayoutPreset::default_for_app(AppId::MinClean),
+            LayoutPreset::SpatialBento
+        );
+        assert_eq!(
+            LayoutPreset::default_for_app(AppId::MinPdf),
+            LayoutPreset::ProWorkstation
+        );
+        assert_eq!(
+            LayoutPreset::default_for_app(AppId::MinPack),
+            LayoutPreset::ProWorkstation
+        );
+        assert_eq!(
+            LayoutPreset::default_for_app(AppId::MinImage),
+            LayoutPreset::UltraMinimalFocus
+        );
+        assert_eq!(
+            LayoutPreset::default_for_app(AppId::MinDrop),
+            LayoutPreset::TactileAurora
+        );
+        assert_eq!(
+            LayoutPreset::default_for_app(AppId::MinDownloader),
+            LayoutPreset::ProWorkstation
+        );
+        assert_eq!(
+            LayoutPreset::default_for_app(AppId::MinCapture),
+            LayoutPreset::SpatialBento
+        );
+        assert_eq!(
+            LayoutPreset::default_for_app(AppId::MinPlayer),
+            LayoutPreset::TactileAurora
+        );
     }
 
     #[test]

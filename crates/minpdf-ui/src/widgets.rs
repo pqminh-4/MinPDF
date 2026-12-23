@@ -76,11 +76,7 @@ pub fn color_orb<'a, Message: Clone + 'a>(
     size: f32,
     on_press: Message,
 ) -> Element<'a, Message> {
-    let ring = if t.is_dark {
-        Color::WHITE
-    } else {
-        t.accent
-    };
+    let ring = if t.is_dark { Color::WHITE } else { t.accent };
     button(Space::new().width(size).height(size))
         .padding(0)
         .width(Length::Fixed(size))
@@ -103,14 +99,20 @@ pub fn keycap<'a, Message: 'a>(t: StudioTokens, label: &'a str) -> Element<'a, M
     .into()
 }
 
+/// Panic-free `#RRGGBB` or `#RRGGBBAA` parser (safe against multi-byte UTF-8 input).
 pub fn parse_hex_color(hex: &str) -> Color {
     let clean = hex.trim().trim_start_matches('#');
-    if clean.len() == 6 {
+    if clean.is_ascii() && (clean.len() == 6 || clean.len() == 8) {
         if let (Ok(r), Ok(g), Ok(b)) = (
             u8::from_str_radix(&clean[0..2], 16),
             u8::from_str_radix(&clean[2..4], 16),
             u8::from_str_radix(&clean[4..6], 16),
         ) {
+            if clean.len() == 8 {
+                if let Ok(a) = u8::from_str_radix(&clean[6..8], 16) {
+                    return Color::from_rgba8(r, g, b, a as f32 / 255.0);
+                }
+            }
             return Color::from_rgb8(r, g, b);
         }
     }
@@ -131,16 +133,36 @@ pub fn mode_cycle_pill<'a, Message: Clone + 'a>(
         PaletteMode::OpticalLite => IconKind::Zap,
     };
     let tip = match (t.mode, vi) {
-        (PaletteMode::VisionGlass, true) => "Vision Glass (Tối xuyên thấu) · Nhấn để chuyển Vision Glass (Sáng)",
-        (PaletteMode::VisionGlass, false) => "Vision Glass (Dark See-Through) · Click for Vision Light",
-        (PaletteMode::VisionGlassLight, true) => "Vision Glass (Sáng xuyên thấu) · Nhấn để chuyển Obsidian Aurora",
-        (PaletteMode::VisionGlassLight, false) => "Vision Glass (Light See-Through) · Click for Obsidian Aurora",
-        (PaletteMode::VisionOsAuroraDark, true) => "Obsidian Aurora (Tối đặc) · Nhấn để chuyển Luminous Pearl",
-        (PaletteMode::VisionOsAuroraDark, false) => "Obsidian Aurora (Dark Opaque) · Click for Luminous Pearl",
-        (PaletteMode::ApplePorcelainLight, true) => "Luminous Pearl (Sáng đặc) · Nhấn để chuyển Optical Lite (0-Blur)",
-        (PaletteMode::ApplePorcelainLight, false) => "Luminous Pearl (Light Opaque) · Click for Optical Lite (0-Blur)",
-        (PaletteMode::OpticalLite, true) => "Optical Lite (0-Blur sắc nét) · Nhấn để quay lại Vision Glass (Tối)",
-        (PaletteMode::OpticalLite, false) => "Optical Lite (0-Blur crisp) · Click for Vision Glass (Dark)",
+        (PaletteMode::VisionGlass, true) => {
+            "Vision Glass (Tối xuyên thấu) · Nhấn để chuyển Vision Glass (Sáng)"
+        }
+        (PaletteMode::VisionGlass, false) => {
+            "Vision Glass (Dark See-Through) · Click for Vision Light"
+        }
+        (PaletteMode::VisionGlassLight, true) => {
+            "Vision Glass (Sáng xuyên thấu) · Nhấn để chuyển Obsidian Aurora"
+        }
+        (PaletteMode::VisionGlassLight, false) => {
+            "Vision Glass (Light See-Through) · Click for Obsidian Aurora"
+        }
+        (PaletteMode::VisionOsAuroraDark, true) => {
+            "Obsidian Aurora (Tối đặc) · Nhấn để chuyển Luminous Pearl"
+        }
+        (PaletteMode::VisionOsAuroraDark, false) => {
+            "Obsidian Aurora (Dark Opaque) · Click for Luminous Pearl"
+        }
+        (PaletteMode::ApplePorcelainLight, true) => {
+            "Luminous Pearl (Sáng đặc) · Nhấn để chuyển Optical Lite (0-Blur)"
+        }
+        (PaletteMode::ApplePorcelainLight, false) => {
+            "Luminous Pearl (Light Opaque) · Click for Optical Lite (0-Blur)"
+        }
+        (PaletteMode::OpticalLite, true) => {
+            "Optical Lite (0-Blur sắc nét) · Nhấn để quay lại Vision Glass (Tối)"
+        }
+        (PaletteMode::OpticalLite, false) => {
+            "Optical Lite (0-Blur crisp) · Click for Vision Glass (Dark)"
+        }
     };
 
     let btn = button(
@@ -212,10 +234,7 @@ pub fn telemetry_kv_row<'a, Message: 'a>(
             .size(11.0)
             .color(t.text_secondary),
         Space::new().width(Length::Fill),
-        text(value)
-            .font(MONO_MEDIUM)
-            .size(10.8)
-            .color(value_color),
+        text(value).font(MONO_MEDIUM).size(10.8).color(value_color),
     ]
     .spacing(6)
     .align_y(Alignment::Center)
@@ -235,30 +254,24 @@ pub fn status_badge_pill<'a, Message: 'a>(
         .into()
 }
 
-/// Option 3 (Pro Workstation): Direct 5-ThemeMode compact inline switcher (`Vision | Mist | Obsidian | Pearl | Lite`).
-pub fn theme_mode_strip<'a, Message: Clone + 'a>(
-    t: StudioTokens,
-    active: PaletteMode,
-    on_select: impl Fn(PaletteMode) -> Message,
-) -> Element<'a, Message> {
-    let mut strip = row![].spacing(2).align_y(Alignment::Center);
-    for mode in PaletteMode::ALL {
-        let is_active = mode == active;
-        strip = strip.push(
-            button(
-                text(mode.compact_label())
-                    .font(if is_active { UI_SEMIBOLD } else { UI_MEDIUM })
-                    .size(10.5)
-                    .color(if is_active {
-                        if t.is_dark { t.text_primary } else { Color::WHITE }
-                    } else {
-                        t.text_secondary
-                    }),
-            )
-            .padding(Padding::from([4, 8]))
-            .style(ghost_btn_style(t, is_active, 999.0))
-            .on_press(on_select(mode)),
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_hex_color_handles_rgb_rgba_and_multibyte_utf8_without_panic() {
+        assert_eq!(
+            parse_hex_color("#FF0080"),
+            Color::from_rgb8(0xFF, 0x00, 0x80)
+        );
+        let with_a = parse_hex_color("#10203080");
+        assert!((with_a.a - (0x80 as f32 / 255.0)).abs() < 0.01);
+        // 6-byte Vietnamese string previously panicked on byte-index slicing
+        let fallback = parse_hex_color("Việt");
+        assert_eq!(fallback, Color::from_rgb8(0x38, 0xBD, 0xF8));
+        assert_eq!(
+            parse_hex_color("#đỏ-123"),
+            Color::from_rgb8(0x38, 0xBD, 0xF8)
         );
     }
-    strip.into()
 }

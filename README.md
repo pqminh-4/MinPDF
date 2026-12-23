@@ -1,48 +1,49 @@
-# MinPDF — Liquid Glass Obsidian Edition
+# MinPDF Studio — 100% Pure Rust Native PDF Workstation
 
-> Trình đọc và chỉnh sửa PDF toàn diện siêu nhẹ xây dựng trên **Tauri v2 + Rust + React 19 + TypeScript**, mang ngôn ngữ thiết kế **Liquid Glass Obsidian — Cyber Cyan (`#22D3EE`) & Electric Sapphire (`#3B82F6`)**.
-
----
-
-## Tính Năng Nổi Bật
-
-- **Đọc PDF tốc độ cao 60fps**: Render ảo hóa `PDF.js`, hỗ trợ đa Tab, **Split-View** so sánh 2 tài liệu cuộn đồng bộ, **Obsidian Smart Dark Page Mode** (đảo nền tối dịu mắt giữ nguyên màu ảnh/biểu đồ), Mục lục/Bookmarks tùy chỉnh và Tìm kiếm toàn văn hỗ trợ **Regex (`Ctrl+F`)**.
-- **Trình chiếu thật (`F5`)**: Toàn màn hình thật tự căn vừa từng Slide, hiệu ứng chuyển cảnh (*Fade / Slide / Zoom*), con trỏ **Laser Cyber Cyan/Đỏ**, **bút vẽ thuyết trình trực tiếp**, tự động phát, màn hình đen/trắng (`B`/`W`), đồng hồ bấm giờ và lưới chọn nhanh mọi Slide (`G`).
-- **Chú thích, Vẽ tay & Đo đạc kỹ thuật**: Highlight, Gạch chân, Gạch sóng, Gạch ngang (có thanh thao tác nhanh khi bôi đen), Bút vẽ tay mượt, Hình học vector, Sticky Notes có phản hồi, Con dấu doanh nghiệp, và Bộ đo Khoảng cách / Chu vi / Diện tích hiệu chuẩn tỷ lệ.
-- **Sửa chữ gốc & Thêm văn bản Tiếng Việt Unicode**: Nhúng font Tiếng Việt offline qua `fontkit v3`, tự động lấy mẫu màu chữ & màu nền gốc, thanh công cụ nổi trực tiếp trên khối chữ + bảng Typography đầy đủ (căn lề, đậm/nghiêng/gạch chân/gạch ngang, giãn dòng, giãn chữ, nền/viền/đệm, xoay góc).
-- **Quản lý Trang, Gộp/Tách & Nén bằng Rust**: Kéo-thả sắp xếp trang, xoay, xóa, chèn trang trắng, cắt lề (`Crop`), Watermark, Header/Footer & số Bates, Gộp/Tách PDF lớn và Nén giảm dung lượng bằng động cơ Rust thuần (`lopdf`, `flate2`, `image`, `rayon`).
-- **AcroForm, Chữ ký điện tử, True Redaction & Bảo mật**: Điền & thiết kế Form, Két Chữ Ký Điện Tử (ký tay, gõ chữ ký nghệ thuật, tách nền giấy trắng tự động), Che xóa vĩnh viễn dữ liệu mật (**True Redaction** kèm quét Regex Email/SĐT/CCCD/Thẻ), mã hóa mật khẩu & tẩy sạch Metadata.
-- **OCR Tiếng Việt + Anh offline**: Nhận diện văn bản scan (`tesseract.js`), nhúng lớp chữ ẩn tìm kiếm được (**Sandwich PDF**) và xuất Markdown/HTML/Text/Ảnh.
-- **Tự động cập nhật ký số mật mã (Signed Auto-Update)**: Tích hợp `tauri-plugin-updater` xác thực chữ ký Ed25519 trực tiếp từ GitHub Releases.
+> Trình đọc, chú thích, bảo mật và chỉnh sửa PDF hiệu năng cao xây dựng hoàn toàn bằng **Rust + Iced 0.14 (`wgpu` DX12 DirectComposition) + Google PDFium C++ + `minpdf-core`**, sử dụng hệ thiết kế **MinDesign Pro Workstation** (Windows 11 Acrylic / Xuyên thấu 0-Blur / OpticalLite). Không .NET, không WebView2, đóng gói 1 tệp cài đặt **Solid Zstd-19 SFX**.
 
 ---
 
-## Khởi Chạy Phát Triển
+## Kiến Trúc Workspace Thống Nhất
 
-Yêu cầu: **Node.js 20+**, **pnpm**, **Rust (MSVC trên Windows)**.
-
-```powershell
-# Cài đặt thư viện
-pnpm install
-
-# Chạy chế độ Web / PWA Preview (http://127.0.0.1:1420)
-pnpm run dev:web
-
-# Chạy ứng dụng Desktop Native Windows (Tauri v2 + Rust)
-pnpm run tauri:dev
-
-# Chạy bộ kiểm thử tự động (TypeScript + Vitest + Rust Cargo)
-pnpm run typecheck
-pnpm run test:run
-Set-Location src-tauri; cargo test
+```text
+MinPDF/
+├── Cargo.toml                  # Workspace Rust duy nhất (5 crate MinPDF + 2 crate MinDesign)
+├── crates/
+│   ├── assets/                 # Biểu tượng (.ico/.png) & 3 bộ font Unicode Tiếng Việt nhúng
+│   ├── minpdf-core/            # Lõi PDF thuần Rust: ISO 32000 /Annots, AES-256, PKCS#7/PAdES, Redaction, Optimize, OS Font Scanner
+│   ├── minpdf-ui/              # Lớp tiện ích giao diện Iced 0.14 + cache icon Lucide SVG
+│   ├── minpdf-iced/            # Ứng dụng Desktop MinPDF.exe (PDFium FFI + Canvas + Trình chiếu + OTA Updater)
+│   ├── minpdf-setup-iced/      # Trình cài đặt & gỡ cài đặt bản địa MinSetup (UAC, Silent OTA, Registry)
+│   ├── minpdf-sfx/             # Bộ đóng gói & stub giải nén Solid Zstd-19 tự kiểm chứng SHA-256
+│   └── vendor/win-x64/         # pdfium.dll x64 (bỏ qua trong Git, pin SHA-256 trên CI)
+├── vendor/mindesign/           # MinDesign tokens, UI shaders/backdrop Win11 & bản vá DirectComposition cho iced_wgpu/iced_winit
+└── scripts/                    # build-native-installer.ps1 & verify-version-parity.ps1
 ```
 
-## Đóng Gói & Phát Hành Bản Cập Nhật (Signed Release)
+---
+
+## Khởi Chạy Phát Triển (Windows 10 / 11 x64)
+
+Yêu cầu: **Rust stable toolchain (MSVC x64)** và tệp `crates/vendor/win-x64/pdfium.dll` (Chromium `8206`).
 
 ```powershell
-# Đóng gói bản cài đặt Windows cục bộ (.exe / .msi)
-pnpm run tauri:build
+# Kiểm tra định dạng, Clippy nghiêm ngặt và toàn bộ kiểm thử tự động
+cargo fmt --all -- --check
+cargo clippy --locked --workspace --all-targets -- -D warnings
+cargo test --locked --workspace --no-fail-fast
 
-# Phát hành 1 chạm lên GitHub Releases kèm chữ ký Ed25519 & latest.json
-pnpm run release:gh -- 1.2.0 --notes "Mô tả thay đổi phiên bản mới"
+# Khởi chạy ứng dụng MinPDF Studio ở chế độ Debug
+cargo run --bin MinPDF
+
+# Đóng gói bộ cài đặt 1 tệp (MinPDF-<version>-Setup.exe + SHA256SUMS.txt + latest.json)
+.\scripts\verify-version-parity.ps1
+.\scripts\build-native-installer.ps1
 ```
+
+---
+
+## Kiểm Chứng Chuỗi Cung Ứng & Phát Hành
+
+- Mọi PR và push lên `main` đều chạy toàn bộ `verify-workspace` trên GitHub Actions (kiểm tra version parity, xác thực SHA-256 của `pdfium-win-x64.tgz` & `pdfium.dll`, `cargo fmt`, `cargo clippy -D warnings`, và `cargo test --locked --workspace`).
+- Đẩy tag `vX.Y.Z` khớp với `[workspace.package].version` để tự động tạo bản phát hành GitHub Release gồm `MinPDF-X.Y.Z-Setup.exe`, `SHA256SUMS.txt` và `latest.json`.

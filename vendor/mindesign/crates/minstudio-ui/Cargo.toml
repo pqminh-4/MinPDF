@@ -12,8 +12,6 @@ iced = { version = "0.14.0", features = [
     "wgpu",
     "canvas",
     "svg",
-    "image",
-    "tokio",
     "advanced",
     "advanced-shaping",
 ] }

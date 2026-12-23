@@ -1,8 +1,8 @@
 [package]
 name = "minpdf-iced"
-version = "3.1.1"
-edition = "2021"
-description = "MinPDF Studio Native 3.1 — 100% Pure Rust Iced 0.14 (wgpu) + Google PDFium + Rust Core"
+version.workspace = true
+edition.workspace = true
+description = "MinPDF Studio — 100% Pure Rust Iced 0.14 (wgpu) + Google PDFium + Rust PDF Core"
 build = "build.rs"
 
 [[bin]]
@@ -16,7 +16,7 @@ iced = { version = "0.14", features = ["wgpu", "canvas", "svg", "image", "tokio"
 libloading = "0.8"
 rfd = "0.15"
 arboard = "3.4"
-image = { version = "0.25", default-features = false, features = ["png"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 dirs = "5"
@@ -24,11 +24,25 @@ tokio = { version = "1", features = ["rt-multi-thread", "time"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
 semver = "1.0"
 sha2 = "0.10"
+hex = "0.4"
+ring = "0.17"
+regex = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = [
     "Win32_System_ProcessStatus",
     "Win32_System_Threading",
+    "Win32_Foundation",
+] }
+windows = { version = "0.62", features = [
+    "Media_Ocr",
+    "Graphics_Imaging",
+    "Globalization",
+    "Storage_Streams",
+    "Win32_Graphics_Gdi",
+    "Win32_Storage_Xps",
+    "Win32_UI_Controls_Dialogs",
     "Win32_Foundation",
 ] }
 

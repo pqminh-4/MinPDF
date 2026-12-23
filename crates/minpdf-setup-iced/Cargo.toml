@@ -1,19 +1,23 @@
 [package]
 name = "minpdf-setup-iced"
-version = "3.1.1"
-edition = "2021"
-description = "MinPDF Native 3.0 Pure Rust Iced VisionOS Liquid Glass Installer & Uninstaller"
+version.workspace = true
+edition.workspace = true
+description = "MinPDF Studio Pure Rust Iced MinSetup Native Installer & Uninstaller"
 build = "build.rs"
 
 [[bin]]
 name = "minpdf_setup"
 path = "src/main.rs"
 
+[features]
+default = []
+dev-preview = ["dep:image"]
+
 [dependencies]
 minpdf-ui = { path = "../minpdf-ui" }
 iced = { version = "0.14", features = ["wgpu", "svg", "image", "tokio", "advanced"] }
 rfd = "0.15"
-image = { version = "0.25", default-features = false, features = ["png"] }
+image = { version = "0.25", default-features = false, features = ["png"], optional = true }
 tokio = { version = "1", features = ["rt-multi-thread", "time"] }
 dirs = "5"
 mslnk = "0.1"
@@ -31,3 +35,6 @@ windows-sys = { version = "0.59", features = [
 
 [target.'cfg(windows)'.build-dependencies]
 winresource = "0.1"
+
+[dev-dependencies]
+tempfile = "3.13"

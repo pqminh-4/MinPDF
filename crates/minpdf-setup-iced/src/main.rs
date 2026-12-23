@@ -5,15 +5,16 @@ mod models;
 
 use engine::{
     default_install_dir, detect_existing_install, infer_scope_from_path, query_drive_free_text,
-    relaunch_elevated, requires_elevation, resolve_self_dir, run_install_blocking,
-    run_uninstall_blocking, schedule_temp_self_cleanup, try_spawn_temp_uninstaller,
+    relaunch_elevated, relaunch_uninstall_elevated, requires_elevation, resolve_self_dir,
+    run_install_blocking_with_progress, run_uninstall_blocking_with_progress, schedule_dir_cleanup,
+    schedule_temp_self_cleanup, try_spawn_temp_uninstaller,
 };
 use iced::alignment::{Horizontal, Vertical};
 use iced::widget::{
     button, checkbox, column, container, image, mouse_area, progress_bar, row, stack, text,
     text_input, Space,
 };
-use iced::{window, Alignment, Color, Element, Length, Padding, Size, Task, Theme};
+use iced::{window, Alignment, Color, Element, Length, Padding, Size, Subscription, Task, Theme};
 use minpdf_ui::icons::{icon_tinted, IconKind};
 use minpdf_ui::minstudio_ui::chrome::minstudio_logo;
 use minpdf_ui::minstudio_ui::fonts::{
@@ -29,9 +30,10 @@ use minpdf_ui::theme::{
 use minpdf_ui::widgets::{crafted_by_minstudio_badge, h_divider, mode_cycle_pill, v_divider};
 use minpdf_ui::{PaletteMode, LOGO_PNG_BYTES};
 use models::{tr, ExistingInstall, InstallOptions, InstallScope, SetupCliArgs, SetupScreen};
-use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 
 const COMPACT_SIZE: Size = Size::new(860.0, 520.0);
@@ -57,12 +59,15 @@ fn main() -> iced::Result {
     )
     .title(|_: &SetupApp| "MinPDF Studio — MinSetup".to_string())
     .theme(SetupApp::theme)
+    .subscription(SetupApp::subscription)
+    .default_font(UI_REGULAR)
     .window(window::Settings {
         size: COMPACT_SIZE,
         resizable: false,
         position: window::Position::Centered,
         decorations: false,
         transparent: false,
+        exit_on_close_request: false,
         ..window::Settings::default()
     });
 
@@ -74,15 +79,36 @@ fn main() -> iced::Result {
 }
 
 fn run_silent_headless(cli: &SetupCliArgs) -> i32 {
+    let existing = detect_existing_install();
+    let vi = cli.lang_vi.unwrap_or(true);
+
     if cli.uninstall {
-        let target = cli.install_dir.clone().unwrap_or_else(resolve_self_dir);
-        let scope = cli.scope.unwrap_or_else(|| infer_scope_from_path(&target));
+        let target = cli
+            .install_dir
+            .clone()
+            .or_else(|| existing.as_ref().map(|e| e.location.clone()))
+            .unwrap_or_else(resolve_self_dir);
+        let scope = cli
+            .scope
+            .or_else(|| existing.as_ref().map(|e| e.scope))
+            .unwrap_or_else(|| infer_scope_from_path(&target));
+
+        if !cli.elevated && requires_elevation(scope, &target) {
+            return if relaunch_uninstall_elevated(&target, scope, cli.remove_data, true, vi) {
+                0
+            } else {
+                1
+            };
+        }
+
         if !cli.uninstall_from_temp {
-            if let Ok(true) = try_spawn_temp_uninstaller(&target, scope, cli.remove_data, true) {
-                return 0;
+            match try_spawn_temp_uninstaller(&target, scope, cli.remove_data, true, vi) {
+                Ok(Some(code)) => return code,
+                Ok(None) => {}
+                Err(_) => return 1,
             }
         }
-        match run_uninstall_blocking(&target, scope, cli.remove_data) {
+        match run_uninstall_blocking_with_progress(&target, scope, cli.remove_data, |_| {}) {
             Ok(_) => {
                 schedule_temp_self_cleanup();
                 0
@@ -90,22 +116,57 @@ fn run_silent_headless(cli: &SetupCliArgs) -> i32 {
             Err(_) => 1,
         }
     } else {
-        let scope = cli.scope.unwrap_or(InstallScope::CurrentUser);
+        // Preserve existing AllUsers / custom install directory on silent OTA upgrades!
+        let scope = cli
+            .scope
+            .or_else(|| existing.as_ref().map(|e| e.scope))
+            .or_else(|| cli.install_dir.as_deref().map(infer_scope_from_path))
+            .unwrap_or(InstallScope::CurrentUser);
         let target = cli
             .install_dir
             .clone()
+            .or_else(|| existing.as_ref().map(|e| e.location.clone()))
             .unwrap_or_else(|| default_install_dir(scope));
+        let payload_dir = cli.payload_dir.clone().unwrap_or_else(resolve_self_dir);
         let opts = InstallOptions {
-            payload_dir: cli.payload_dir.clone().unwrap_or_else(resolve_self_dir),
-            install_dir: target,
+            payload_dir: payload_dir.clone(),
+            install_dir: target.clone(),
             scope,
             create_desktop_shortcut: !cli.no_shortcuts && cli.create_desktop.unwrap_or(true),
             create_start_menu_shortcut: !cli.no_shortcuts,
             register_pdf_association: !cli.no_assoc && cli.register_assoc.unwrap_or(true),
             register_context_menu: !cli.no_assoc && cli.register_context_menu.unwrap_or(true),
             register_apps_and_features: !cli.no_shortcuts,
+            vi,
         };
-        if run_install_blocking(&opts).is_ok() { 0 } else { 1 }
+
+        if !cli.elevated && requires_elevation(opts.scope, &opts.install_dir) {
+            return if relaunch_elevated(&opts, true, cli.relaunch) {
+                if cli.source_exe.is_some() {
+                    EXIT_ELEVATION_HANDOFF
+                } else {
+                    0
+                }
+            } else {
+                1
+            };
+        }
+
+        let ok = run_install_blocking_with_progress(&opts, |_| {}).is_ok();
+        if cli.elevated {
+            schedule_dir_cleanup(&payload_dir);
+        }
+        if ok && cli.relaunch {
+            let exe = target.join("MinPDF.exe");
+            if exe.is_file() {
+                let _ = Command::new(&exe).current_dir(&target).spawn();
+            }
+        }
+        if ok {
+            0
+        } else {
+            1
+        }
     }
 }
 
@@ -114,12 +175,16 @@ enum Message {
     DragWindow,
     Minimize,
     Close,
+    WindowCloseRequested(window::Id),
     TogglePalette,
     ToggleLanguage,
     ToggleCustomDrawer,
     SetScope(InstallScope),
     InstallDirChanged(String),
     BrowseFolder,
+    FolderPicked(Option<PathBuf>),
+    DiskSpaceUpdated(String),
+    ProgressTick,
     ToggleDesktop(bool),
     TogglePdfAssoc(bool),
     ToggleContextMenu(bool),
@@ -132,8 +197,13 @@ enum Message {
     OpenDefaultApps,
     Finish,
     Retry,
+    #[cfg(feature = "dev-preview")]
     CaptureStep(u8),
-    ScreenshotReady { step: u8, shot: window::Screenshot },
+    #[cfg(feature = "dev-preview")]
+    ScreenshotReady {
+        step: u8,
+        shot: window::Screenshot,
+    },
 }
 
 struct SetupApp {
@@ -145,6 +215,7 @@ struct SetupApp {
     custom_expanded: bool,
     scope: InstallScope,
     install_dir: String,
+    disk_free_text: String,
     existing: Option<ExistingInstall>,
     create_desktop: bool,
     register_assoc: bool,
@@ -152,15 +223,18 @@ struct SetupApp {
     launch_after: bool,
     remove_data: bool,
     progress: f32,
+    shared_progress: Arc<AtomicU32>,
     error_message: String,
 }
 
 impl SetupApp {
     fn boot(cli: SetupCliArgs) -> (Self, Task<Message>) {
-        let existing = if cli.uninstall { None } else { detect_existing_install() };
+        // Detect existing install even for --uninstall so `Setup.exe --uninstall` locates the real install dir!
+        let existing = detect_existing_install();
         let scope = cli
             .scope
             .or_else(|| existing.as_ref().map(|e| e.scope))
+            .or_else(|| cli.install_dir.as_deref().map(infer_scope_from_path))
             .unwrap_or(InstallScope::CurrentUser);
         let dir = cli
             .install_dir
@@ -179,16 +253,23 @@ impl SetupApp {
         } else {
             SetupScreen::Express
         };
+        let vi = cli.lang_vi.unwrap_or(true);
+        let dir_str = dir.to_string_lossy().to_string();
 
         let app = Self {
             cli: cli.clone(),
             palette: PaletteMode::VisionOsAuroraDark,
-            vi: true,
+            vi,
             logo: iced::widget::image::Handle::from_bytes(LOGO_PNG_BYTES.to_vec()),
             screen,
             custom_expanded: false,
             scope,
-            install_dir: dir.to_string_lossy().to_string(),
+            install_dir: dir_str,
+            disk_free_text: if vi {
+                format!("Cần ~{} MB", engine::ESTIMATED_SIZE_MB)
+            } else {
+                format!("Requires ~{} MB", engine::ESTIMATED_SIZE_MB)
+            },
             existing,
             create_desktop: cli.create_desktop.unwrap_or(!cli.no_shortcuts),
             register_assoc: cli.register_assoc.unwrap_or(!cli.no_assoc),
@@ -196,23 +277,58 @@ impl SetupApp {
             launch_after: true,
             remove_data: cli.remove_data,
             progress: 0.0,
+            shared_progress: Arc::new(AtomicU32::new(0.0f32.to_bits())),
             error_message: String::new(),
         };
 
-        let startup = if cli.capture_preview_dir.is_some() {
-            Task::perform(
+        let disk_task = Self::refresh_disk_space_task(dir, vi);
+        let mut startup_tasks = vec![disk_task];
+
+        #[cfg(feature = "dev-preview")]
+        if cli.capture_preview_dir.is_some() {
+            startup_tasks.push(Task::perform(
                 async { tokio::time::sleep(Duration::from_millis(550)).await },
                 |_| Message::CaptureStep(1),
-            )
-        } else if cli.elevated && !cli.uninstall {
-            Task::done(Message::StartInstall)
-        } else if cli.uninstall_from_temp {
-            Task::done(Message::StartUninstall)
-        } else {
-            Task::none()
-        };
+            ));
+        }
 
-        (app, startup)
+        if cli.elevated && !cli.uninstall {
+            startup_tasks.push(Task::done(Message::StartInstall));
+        } else if (cli.elevated && cli.uninstall) || cli.uninstall_from_temp {
+            startup_tasks.push(Task::done(Message::StartUninstall));
+        }
+
+        (app, Task::batch(startup_tasks))
+    }
+
+    fn refresh_disk_space_task(dir: PathBuf, vi: bool) -> Task<Message> {
+        Task::perform(
+            async move {
+                tokio::task::spawn_blocking(move || query_drive_free_text(&dir, vi))
+                    .await
+                    .unwrap_or_default()
+            },
+            Message::DiskSpaceUpdated,
+        )
+    }
+
+    fn is_busy(&self) -> bool {
+        matches!(
+            self.screen,
+            SetupScreen::Installing | SetupScreen::Uninstalling
+        )
+    }
+
+    fn subscription(&self) -> Subscription<Message> {
+        let close_sub = window::close_requests().map(Message::WindowCloseRequested);
+        if self.is_busy() {
+            Subscription::batch([
+                close_sub,
+                iced::time::every(Duration::from_millis(50)).map(|_| Message::ProgressTick),
+            ])
+        } else {
+            close_sub
+        }
     }
 
     fn theme(&self) -> Theme {
@@ -221,7 +337,11 @@ impl SetupApp {
 
     fn build_options(&self) -> InstallOptions {
         InstallOptions {
-            payload_dir: self.cli.payload_dir.clone().unwrap_or_else(resolve_self_dir),
+            payload_dir: self
+                .cli
+                .payload_dir
+                .clone()
+                .unwrap_or_else(resolve_self_dir),
             install_dir: PathBuf::from(self.install_dir.trim()),
             scope: self.scope,
             create_desktop_shortcut: self.create_desktop,
@@ -229,6 +349,15 @@ impl SetupApp {
             register_pdf_association: self.register_assoc,
             register_context_menu: self.register_context_menu,
             register_apps_and_features: true,
+            vi: self.vi,
+        }
+    }
+
+    fn cleanup_elevated_payload_if_needed(&self) {
+        if self.cli.elevated {
+            if let Some(ref pdir) = self.cli.payload_dir {
+                schedule_dir_cleanup(pdir);
+            }
         }
     }
 
@@ -237,42 +366,88 @@ impl SetupApp {
             Message::DragWindow => window::oldest().and_then(window::drag),
             Message::Minimize => window::oldest().and_then(|id| window::minimize(id, true)),
             Message::Close => {
+                if self.is_busy() {
+                    return Task::none();
+                }
+                self.cleanup_elevated_payload_if_needed();
                 if self.screen == SetupScreen::UninstallCompleted {
                     schedule_temp_self_cleanup();
                 }
                 window::oldest().and_then(window::close)
             }
+            Message::WindowCloseRequested(id) => {
+                if self.is_busy() {
+                    return Task::none();
+                }
+                self.cleanup_elevated_payload_if_needed();
+                if self.screen == SetupScreen::UninstallCompleted {
+                    schedule_temp_self_cleanup();
+                }
+                window::close(id)
+            }
             Message::TogglePalette => {
-                self.palette = self.palette.toggle();
+                // Installer uses opaque window (transparent: false); cycle opaque palettes only.
+                self.palette = match self.palette {
+                    PaletteMode::VisionOsAuroraDark => PaletteMode::ApplePorcelainLight,
+                    PaletteMode::ApplePorcelainLight => PaletteMode::OpticalLite,
+                    _ => PaletteMode::VisionOsAuroraDark,
+                };
                 Task::none()
             }
             Message::ToggleLanguage => {
                 self.vi = !self.vi;
-                Task::none()
+                Self::refresh_disk_space_task(PathBuf::from(self.install_dir.trim()), self.vi)
             }
             Message::ToggleCustomDrawer => {
                 self.custom_expanded = !self.custom_expanded;
-                let next_sz = if self.custom_expanded { EXPANDED_SIZE } else { COMPACT_SIZE };
+                let next_sz = if self.custom_expanded {
+                    EXPANDED_SIZE
+                } else {
+                    COMPACT_SIZE
+                };
                 window::oldest().and_then(move |id| window::resize(id, next_sz))
             }
             Message::SetScope(s) => {
                 self.scope = s;
-                self.install_dir = default_install_dir(s).to_string_lossy().to_string();
-                Task::none()
+                let next_dir = default_install_dir(s);
+                self.install_dir = next_dir.to_string_lossy().to_string();
+                Self::refresh_disk_space_task(next_dir, self.vi)
             }
             Message::InstallDirChanged(v) => {
-                self.install_dir = v;
+                self.install_dir = v.clone();
+                Self::refresh_disk_space_task(PathBuf::from(v.trim()), self.vi)
+            }
+            Message::BrowseFolder => Task::perform(
+                async {
+                    tokio::task::spawn_blocking(|| rfd::FileDialog::new().pick_folder())
+                        .await
+                        .ok()
+                        .flatten()
+                },
+                Message::FolderPicked,
+            ),
+            Message::FolderPicked(Some(dir)) => {
+                let tail = dir.file_name().and_then(|s| s.to_str()).unwrap_or("");
+                let target = if tail.eq_ignore_ascii_case("MinPDF") {
+                    dir
+                } else {
+                    dir.join("MinPDF")
+                };
+                self.scope = infer_scope_from_path(&target);
+                self.install_dir = target.to_string_lossy().to_string();
+                Self::refresh_disk_space_task(target, self.vi)
+            }
+            Message::FolderPicked(None) => Task::none(),
+            Message::DiskSpaceUpdated(txt) => {
+                if !txt.is_empty() {
+                    self.disk_free_text = txt;
+                }
                 Task::none()
             }
-            Message::BrowseFolder => {
-                if let Some(dir) = rfd::FileDialog::new().pick_folder() {
-                    let tail = dir.file_name().and_then(|s| s.to_str()).unwrap_or("");
-                    let target = if tail.eq_ignore_ascii_case("MinPDF") {
-                        dir
-                    } else {
-                        dir.join("MinPDF")
-                    };
-                    self.install_dir = target.to_string_lossy().to_string();
+            Message::ProgressTick => {
+                let p = f32::from_bits(self.shared_progress.load(Ordering::Relaxed));
+                if p > self.progress {
+                    self.progress = p.clamp(0.0, 100.0);
                 }
                 Task::none()
             }
@@ -299,7 +474,7 @@ impl SetupApp {
             Message::StartInstall => {
                 let opts = self.build_options();
                 if requires_elevation(opts.scope, &opts.install_dir) {
-                    if relaunch_elevated(&opts) {
+                    if relaunch_elevated(&opts, false, false) {
                         if self.cli.source_exe.is_some() {
                             std::process::exit(EXIT_ELEVATION_HANDOFF);
                         }
@@ -316,19 +491,27 @@ impl SetupApp {
 
                 self.custom_expanded = false;
                 self.screen = SetupScreen::Installing;
-                self.progress = 38.0;
+                self.progress = 5.0;
+                self.shared_progress
+                    .store(5.0f32.to_bits(), Ordering::Relaxed);
+                let progress_ref = Arc::clone(&self.shared_progress);
                 let resize = window::oldest().and_then(|id| window::resize(id, COMPACT_SIZE));
                 let work = Task::perform(
                     async move {
-                        tokio::task::spawn_blocking(move || run_install_blocking(&opts))
-                            .await
-                            .unwrap_or_else(|e| Err(e.to_string()))
+                        tokio::task::spawn_blocking(move || {
+                            run_install_blocking_with_progress(&opts, move |p| {
+                                progress_ref.store(p.to_bits(), Ordering::Relaxed);
+                            })
+                        })
+                        .await
+                        .unwrap_or_else(|e| Err(e.to_string()))
                     },
                     Message::InstallFinished,
                 );
                 Task::batch([resize, work])
             }
             Message::InstallFinished(res) => {
+                self.cleanup_elevated_payload_if_needed();
                 match res {
                     Ok(_) => {
                         self.progress = 100.0;
@@ -343,10 +526,36 @@ impl SetupApp {
             }
             Message::StartUninstall => {
                 let target = PathBuf::from(self.install_dir.trim());
+                if !self.cli.elevated && requires_elevation(self.scope, &target) {
+                    if relaunch_uninstall_elevated(
+                        &target,
+                        self.scope,
+                        self.remove_data,
+                        false,
+                        self.vi,
+                    ) {
+                        return window::oldest().and_then(window::close);
+                    }
+                    self.error_message = if self.vi {
+                        "Cần quyền Quản trị (UAC) để gỡ cài đặt bản Mọi người dùng (Program Files)."
+                            .into()
+                    } else {
+                        "Administrator UAC permission is required to uninstall All-Users (Program Files).".into()
+                    };
+                    self.screen = SetupScreen::Error;
+                    return Task::none();
+                }
+
                 if !self.cli.uninstall_from_temp {
-                    match try_spawn_temp_uninstaller(&target, self.scope, self.remove_data, false) {
-                        Ok(true) => return window::oldest().and_then(window::close),
-                        Ok(false) => {}
+                    match try_spawn_temp_uninstaller(
+                        &target,
+                        self.scope,
+                        self.remove_data,
+                        false,
+                        self.vi,
+                    ) {
+                        Ok(Some(_)) => return window::oldest().and_then(window::close),
+                        Ok(None) => {}
                         Err(e) => {
                             self.error_message = e;
                             self.screen = SetupScreen::Error;
@@ -356,13 +565,23 @@ impl SetupApp {
                 }
 
                 self.screen = SetupScreen::Uninstalling;
-                self.progress = 45.0;
+                self.progress = 8.0;
+                self.shared_progress
+                    .store(8.0f32.to_bits(), Ordering::Relaxed);
+                let progress_ref = Arc::clone(&self.shared_progress);
                 let scope = self.scope;
                 let remove_data = self.remove_data;
                 Task::perform(
                     async move {
                         tokio::task::spawn_blocking(move || {
-                            run_uninstall_blocking(&target, scope, remove_data)
+                            run_uninstall_blocking_with_progress(
+                                &target,
+                                scope,
+                                remove_data,
+                                move |p| {
+                                    progress_ref.store(p.to_bits(), Ordering::Relaxed);
+                                },
+                            )
                         })
                         .await
                         .unwrap_or_else(|e| Err(e.to_string()))
@@ -384,14 +603,19 @@ impl SetupApp {
                 Task::none()
             }
             Message::OpenDefaultApps => {
-                let _ = Command::new("cmd.exe").args(["/c", "start", "ms-settings:defaultapps"]).spawn();
+                let _ = Command::new("cmd.exe")
+                    .args(["/c", "start", "ms-settings:defaultapps"])
+                    .spawn();
                 Task::none()
             }
             Message::Finish => {
+                self.cleanup_elevated_payload_if_needed();
                 if self.screen == SetupScreen::Completed && self.launch_after {
                     let exe = PathBuf::from(self.install_dir.trim()).join("MinPDF.exe");
                     if exe.is_file() {
-                        let _ = Command::new(&exe).current_dir(self.install_dir.trim()).spawn();
+                        let _ = Command::new(&exe)
+                            .current_dir(self.install_dir.trim())
+                            .spawn();
                     }
                 } else if self.screen == SetupScreen::UninstallCompleted {
                     schedule_temp_self_cleanup();
@@ -407,10 +631,12 @@ impl SetupApp {
                 };
                 Task::none()
             }
+            #[cfg(feature = "dev-preview")]
             Message::CaptureStep(step) => {
                 let snap = move |s: u8| {
                     window::oldest().and_then(move |id| {
-                        window::screenshot(id).map(move |shot| Message::ScreenshotReady { step: s, shot })
+                        window::screenshot(id)
+                            .map(move |shot| Message::ScreenshotReady { step: s, shot })
                     })
                 };
                 match step {
@@ -440,19 +666,19 @@ impl SetupApp {
                     4 => {
                         self.palette = PaletteMode::OpticalLite;
                         self.screen = SetupScreen::Express;
-                        let next = Task::perform(
+                        Task::perform(
                             async { tokio::time::sleep(Duration::from_millis(450)).await },
                             |_| Message::CaptureStep(40),
-                        );
-                        next
+                        )
                     }
                     40 => snap(4),
                     _ => window::oldest().and_then(window::close),
                 }
             }
+            #[cfg(feature = "dev-preview")]
             Message::ScreenshotReady { step, shot } => {
                 if let Some(dir) = &self.cli.capture_preview_dir {
-                    let _ = fs::create_dir_all(dir);
+                    let _ = std::fs::create_dir_all(dir);
                     let name = match step {
                         1 => "setup_iced_01_split_hero_obsidian.png",
                         2 => "setup_iced_02_split_hero_custom.png",
@@ -523,7 +749,7 @@ impl SetupApp {
                     button(icon_tinted(IconKind::Close, 11.5, t.text_secondary))
                         .padding(Padding::from([5, 7]))
                         .style(close_win_btn_style(t))
-                        .on_press(Message::Close),
+                        .on_press_maybe((!self.is_busy()).then_some(Message::Close)),
                 ]
                 .spacing(7)
                 .align_y(Alignment::Center),
@@ -539,10 +765,14 @@ impl SetupApp {
 
         let right_content: Element<'_, Message> = match self.screen {
             SetupScreen::Express => self.view_express(t),
-            SetupScreen::Installing => self.view_progress(t, tr("InstallingTitle", vi), tr("StepInstall", vi)),
+            SetupScreen::Installing => {
+                self.view_progress(t, tr("InstallingTitle", vi), tr("StepInstall", vi))
+            }
             SetupScreen::Completed => self.view_completed(t),
             SetupScreen::UninstallConfirm => self.view_uninstall_confirm(t),
-            SetupScreen::Uninstalling => self.view_progress(t, tr("UninstallingTitle", vi), tr("UninstallingTitle", vi)),
+            SetupScreen::Uninstalling => {
+                self.view_progress(t, tr("UninstallingTitle", vi), tr("UninstallingTitle", vi))
+            }
             SetupScreen::UninstallCompleted => self.view_uninstall_done(t),
             SetupScreen::Error => self.view_error(t),
         };
@@ -568,17 +798,25 @@ impl SetupApp {
             left: 16.0,
         });
 
-        let shell = container(column![top_bar, split_body].width(Length::Fill).height(Length::Fill))
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .style(move |_| container::Style {
-                border: iced::Border {
-                    color: if t.is_lite { t.hairline } else { t.specular_border },
-                    width: 1.0,
-                    radius: 0.0.into(),
+        let shell = container(
+            column![top_bar, split_body]
+                .width(Length::Fill)
+                .height(Length::Fill),
+        )
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .style(move |_| container::Style {
+            border: iced::Border {
+                color: if t.is_lite {
+                    t.hairline
+                } else {
+                    t.specular_border
                 },
-                ..Default::default()
-            });
+                width: 1.0,
+                radius: 0.0.into(),
+            },
+            ..Default::default()
+        });
 
         stack![aurora_backdrop(self.palette), shell]
             .width(Length::Fill)
@@ -595,7 +833,10 @@ impl SetupApp {
             container(
                 row![
                     icon_tinted(kind, 11.5, t.accent),
-                    text(label).font(UI_MEDIUM).size(10.5).color(t.text_secondary),
+                    text(label)
+                        .font(UI_MEDIUM)
+                        .size(10.5)
+                        .color(t.text_secondary),
                 ]
                 .spacing(5)
                 .align_y(Alignment::Center),
@@ -618,7 +859,11 @@ impl SetupApp {
                     .color(ms.accent_text),
             )
             .padding(Padding::from([3, 8]))
-            .style(badge_pill_style(ms.accent_soft, ms.accent_border, ms.accent_text)),
+            .style(badge_pill_style(
+                ms.accent_soft,
+                ms.accent_border,
+                ms.accent_text
+            )),
         ]
         .spacing(8)
         .align_y(Alignment::Center);
@@ -638,7 +883,11 @@ impl SetupApp {
                     .color(ms.accent_text),
             )
             .padding(Padding::from([3, 11]))
-            .style(badge_pill_style(ms.accent_soft, ms.accent_border, ms.accent_text)),
+            .style(badge_pill_style(
+                ms.accent_soft,
+                ms.accent_border,
+                ms.accent_text
+            )),
             text(tr("HeroTagline", vi))
                 .font(UI_REGULAR)
                 .size(11.5)
@@ -708,7 +957,7 @@ impl SetupApp {
         let vi = self.vi;
         let ms = self.palette.studio_theme();
         let is_user = self.scope == InstallScope::CurrentUser;
-        let disk_text = query_drive_free_text(&PathBuf::from(&self.install_dir), vi);
+        let disk_text = self.disk_free_text.as_str();
 
         let heading = if self.existing.is_some() {
             tr("UpgradeHeading", vi)
@@ -721,19 +970,17 @@ impl SetupApp {
             tr("InstallNow", vi)
         };
 
-        let mut col = column![
-            column![
-                text(heading)
-                    .font(DISPLAY_BOLD)
-                    .size(20.0)
-                    .color(t.text_primary),
-                text(tr("SubtitleExpress", vi))
-                    .font(UI_REGULAR)
-                    .size(12.0)
-                    .color(t.text_secondary),
-            ]
-            .spacing(4),
+        let mut col = column![column![
+            text(heading)
+                .font(DISPLAY_BOLD)
+                .size(20.0)
+                .color(t.text_primary),
+            text(tr("SubtitleExpress", vi))
+                .font(UI_REGULAR)
+                .size(12.0)
+                .color(t.text_secondary),
         ]
+        .spacing(4),]
         .spacing(12)
         .width(Length::Fill)
         .height(Length::Fill);
@@ -744,9 +991,15 @@ impl SetupApp {
                     row![
                         icon_tinted(IconKind::RefreshCw, 13.0, t.accent),
                         text(if vi {
-                            format!("Đã phát hiện MinPDF v{} — Sẵn sàng cập nhật mượt", ex.version)
+                            format!(
+                                "Đã phát hiện MinPDF v{} — Sẵn sàng cập nhật mượt",
+                                ex.version
+                            )
                         } else {
-                            format!("Detected MinPDF v{} — Ready for seamless update", ex.version)
+                            format!(
+                                "Detected MinPDF v{} — Ready for seamless update",
+                                ex.version
+                            )
                         })
                         .font(UI_MEDIUM)
                         .size(11.5)
@@ -775,7 +1028,11 @@ impl SetupApp {
                                 IconKind::User,
                                 13.0,
                                 if is_user {
-                                    if t.is_dark { t.accent } else { Color::WHITE }
+                                    if t.is_dark {
+                                        t.accent
+                                    } else {
+                                        Color::WHITE
+                                    }
                                 } else {
                                     t.text_secondary
                                 }
@@ -795,7 +1052,11 @@ impl SetupApp {
                                 IconKind::Users,
                                 13.0,
                                 if !is_user {
-                                    if t.is_dark { t.accent } else { Color::WHITE }
+                                    if t.is_dark {
+                                        t.accent
+                                    } else {
+                                        Color::WHITE
+                                    }
                                 } else {
                                     t.text_secondary
                                 }
@@ -843,7 +1104,10 @@ impl SetupApp {
                 button(
                     row![
                         icon_tinted(IconKind::FolderOpen, 13.5, t.accent),
-                        text(tr("BrowseBtn", vi)).font(UI_MEDIUM).size(11.5).color(t.text_primary),
+                        text(tr("BrowseBtn", vi))
+                            .font(UI_MEDIUM)
+                            .size(11.5)
+                            .color(t.text_primary),
                     ]
                     .spacing(6)
                     .align_y(Alignment::Center),
@@ -871,7 +1135,10 @@ impl SetupApp {
                         Space::new().width(Length::Fill),
                         button(
                             row![
-                                text(tr("CustomizeHide", vi)).font(UI_MEDIUM).size(11.0).color(t.accent),
+                                text(tr("CustomizeHide", vi))
+                                    .font(UI_MEDIUM)
+                                    .size(11.0)
+                                    .color(t.accent),
                                 icon_tinted(IconKind::ChevronUp, 12.5, t.accent),
                             ]
                             .spacing(4)
@@ -916,7 +1183,11 @@ impl SetupApp {
                 active_opts.push(".pdf");
             }
             if self.register_context_menu {
-                active_opts.push(if vi { "Menu chuột phải" } else { "Context Menu" });
+                active_opts.push(if vi {
+                    "Menu chuột phải"
+                } else {
+                    "Context Menu"
+                });
             }
             let summary_row = container(
                 row![
@@ -934,7 +1205,10 @@ impl SetupApp {
                     Space::new().width(Length::Fill),
                     button(
                         row![
-                            text(tr("CustomizeShow", vi)).font(UI_MEDIUM).size(11.5).color(t.accent),
+                            text(tr("CustomizeShow", vi))
+                                .font(UI_MEDIUM)
+                                .size(11.5)
+                                .color(t.accent),
                             icon_tinted(IconKind::ChevronDown, 13.0, t.accent),
                         ]
                         .spacing(5)
@@ -979,7 +1253,12 @@ impl SetupApp {
         col.into()
     }
 
-    fn view_progress(&self, t: StudioTokens, title: &'static str, status: &'static str) -> Element<'_, Message> {
+    fn view_progress(
+        &self,
+        t: StudioTokens,
+        title: &'static str,
+        status: &'static str,
+    ) -> Element<'_, Message> {
         let ms = self.palette.studio_theme();
         column![
             Space::new().height(Length::Fill),
@@ -1002,7 +1281,10 @@ impl SetupApp {
                         .girth(10.0)
                         .style(glass_progress_style(ms)),
                     row![
-                        text(status).font(UI_MEDIUM).size(12.0).color(t.text_primary),
+                        text(status)
+                            .font(UI_MEDIUM)
+                            .size(12.0)
+                            .color(t.text_primary),
                         Space::new().width(Length::Fill),
                         text(format!("{:.0}%", self.progress))
                             .font(MONO_MEDIUM)
@@ -1029,9 +1311,15 @@ impl SetupApp {
         let vi = self.vi;
         let ms = self.palette.studio_theme();
         let mut tags = vec!["Start Menu"];
-        if self.create_desktop { tags.push("Desktop"); }
-        if self.register_assoc { tags.push(".pdf"); }
-        if self.register_context_menu { tags.push(if vi { "Chuột phải" } else { "Context Menu" }); }
+        if self.create_desktop {
+            tags.push("Desktop");
+        }
+        if self.register_assoc {
+            tags.push(".pdf");
+        }
+        if self.register_context_menu {
+            tags.push(if vi { "Chuột phải" } else { "Context Menu" });
+        }
         let tags_str = tags.join(" · ");
 
         column![
@@ -1059,13 +1347,24 @@ impl SetupApp {
             container(
                 column![
                     row![
-                        text(tr("SummaryPath", vi)).font(UI_MEDIUM).size(11.5).color(t.text_muted).width(104),
-                        text(self.install_dir.as_str()).font(MONO_MEDIUM).size(11.0).color(t.text_primary),
+                        text(tr("SummaryPath", vi))
+                            .font(UI_MEDIUM)
+                            .size(11.5)
+                            .color(t.text_muted)
+                            .width(104),
+                        text(self.install_dir.as_str())
+                            .font(MONO_MEDIUM)
+                            .size(11.0)
+                            .color(t.text_primary),
                     ]
                     .align_y(Alignment::Center),
                     h_divider(t),
                     row![
-                        text(tr("SummaryIntegrations", vi)).font(UI_MEDIUM).size(11.5).color(t.text_muted).width(104),
+                        text(tr("SummaryIntegrations", vi))
+                            .font(UI_MEDIUM)
+                            .size(11.5)
+                            .color(t.text_muted)
+                            .width(104),
                         text(tags_str).font(UI_MEDIUM).size(11.5).color(t.accent),
                     ]
                     .align_y(Alignment::Center),
@@ -1085,7 +1384,10 @@ impl SetupApp {
             button(
                 row![
                     icon_tinted(IconKind::ExternalLink, 12.0, t.accent),
-                    text(tr("OpenDefaultApps", vi)).font(UI_MEDIUM).size(11.5).color(t.accent),
+                    text(tr("OpenDefaultApps", vi))
+                        .font(UI_MEDIUM)
+                        .size(11.5)
+                        .color(t.accent),
                 ]
                 .spacing(6)
                 .align_y(Alignment::Center),
@@ -1151,7 +1453,10 @@ impl SetupApp {
             .align_y(Alignment::Center),
             container(
                 column![
-                    text(self.install_dir.as_str()).font(MONO_MEDIUM).size(11.5).color(t.text_primary),
+                    text(self.install_dir.as_str())
+                        .font(MONO_MEDIUM)
+                        .size(11.5)
+                        .color(t.text_primary),
                     h_divider(t),
                     checkbox(self.remove_data)
                         .label(tr("UninstallRemoveData", vi))
@@ -1167,11 +1472,16 @@ impl SetupApp {
             .style(glass_recessed_style(t, 14.0)),
             Space::new().height(Length::Fill),
             row![
-                button(text(tr("CancelAction", vi)).font(UI_MEDIUM).size(13.0).color(t.text_primary))
-                    .width(Length::Fill)
-                    .padding(Padding::from([11, 0]))
-                    .style(soft_btn_style(t))
-                    .on_press(Message::Close),
+                button(
+                    text(tr("CancelAction", vi))
+                        .font(UI_MEDIUM)
+                        .size(13.0)
+                        .color(t.text_primary)
+                )
+                .width(Length::Fill)
+                .padding(Padding::from([11, 0]))
+                .style(soft_btn_style(t))
+                .on_press(Message::Close),
                 button(
                     container(
                         row![
@@ -1220,10 +1530,15 @@ impl SetupApp {
                 .size(12.5)
                 .color(t.text_secondary),
             Space::new().height(10),
-            button(text(tr("CloseAction", vi)).font(UI_SEMIBOLD).size(13.0).color(t.text_primary))
-                .padding(Padding::from([10, 28]))
-                .style(soft_btn_style(t))
-                .on_press(Message::Finish),
+            button(
+                text(tr("CloseAction", vi))
+                    .font(UI_SEMIBOLD)
+                    .size(13.0)
+                    .color(t.text_primary)
+            )
+            .padding(Padding::from([10, 28]))
+            .style(soft_btn_style(t))
+            .on_press(Message::Finish),
             Space::new().height(Length::Fill),
         ]
         .spacing(12)
@@ -1262,11 +1577,16 @@ impl SetupApp {
             .style(glass_recessed_style(t, 14.0)),
             Space::new().height(Length::Fill),
             row![
-                button(text(tr("CloseAction", vi)).font(UI_MEDIUM).size(13.0).color(t.text_primary))
-                    .width(Length::Fill)
-                    .padding(Padding::from([10, 0]))
-                    .style(soft_btn_style(t))
-                    .on_press(Message::Close),
+                button(
+                    text(tr("CloseAction", vi))
+                        .font(UI_MEDIUM)
+                        .size(13.0)
+                        .color(t.text_primary)
+                )
+                .width(Length::Fill)
+                .padding(Padding::from([10, 0]))
+                .style(soft_btn_style(t))
+                .on_press(Message::Close),
                 button(
                     container(
                         text(tr("RetryAction", vi))

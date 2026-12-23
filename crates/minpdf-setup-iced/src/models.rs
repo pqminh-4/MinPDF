@@ -29,6 +29,7 @@ pub struct InstallOptions {
     pub register_pdf_association: bool,
     pub register_context_menu: bool,
     pub register_apps_and_features: bool,
+    pub vi: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -46,6 +47,7 @@ pub struct SetupCliArgs {
     pub install_dir: Option<PathBuf>,
     pub scope: Option<InstallScope>,
     pub silent: bool,
+    pub relaunch: bool,
     pub elevated: bool,
     pub uninstall: bool,
     pub uninstall_from_temp: bool,
@@ -55,6 +57,7 @@ pub struct SetupCliArgs {
     pub create_desktop: Option<bool>,
     pub register_assoc: Option<bool>,
     pub register_context_menu: Option<bool>,
+    pub lang_vi: Option<bool>,
     pub capture_preview_dir: Option<PathBuf>,
 }
 
@@ -76,16 +79,19 @@ impl SetupCliArgs {
                 "--payload-dir" => out.payload_dir = next_val().map(PathBuf::from),
                 "--source-exe" => out.source_exe = next_val().map(PathBuf::from),
                 "--payload-sha256" => out.payload_sha256 = next_val(),
-                "--install-dir" | "/d" => out.install_dir = next_val().map(PathBuf::from),
+                "--install-dir" | "--dir" | "/d" => out.install_dir = next_val().map(PathBuf::from),
                 "--scope" => {
                     if let Some(s) = next_val() {
                         match s.trim().to_ascii_lowercase().as_str() {
-                            "machine" | "allusers" | "all" => out.scope = Some(InstallScope::AllUsers),
+                            "machine" | "allusers" | "all" => {
+                                out.scope = Some(InstallScope::AllUsers)
+                            }
                             _ => out.scope = Some(InstallScope::CurrentUser),
                         }
                     }
                 }
-                "--silent" | "/s" | "-s" => out.silent = true,
+                "--silent" | "/silent" | "/s" | "-s" => out.silent = true,
+                "--relaunch" => out.relaunch = true,
                 "--elevated" => out.elevated = true,
                 "--uninstall" | "/uninstall" => out.uninstall = true,
                 "--uninstall-from-temp" => {
@@ -97,7 +103,18 @@ impl SetupCliArgs {
                 "--no-assoc" => out.no_assoc = true,
                 "--desktop" => out.create_desktop = next_val().map(|v| parse_bool(&v, true)),
                 "--assoc" => out.register_assoc = next_val().map(|v| parse_bool(&v, true)),
-                "--context-menu" => out.register_context_menu = next_val().map(|v| parse_bool(&v, true)),
+                "--context-menu" => {
+                    out.register_context_menu = next_val().map(|v| parse_bool(&v, true))
+                }
+                "--lang" => {
+                    if let Some(v) = next_val() {
+                        match v.trim().to_ascii_lowercase().as_str() {
+                            "en" | "en-us" => out.lang_vi = Some(false),
+                            "vi" | "vi-vn" => out.lang_vi = Some(true),
+                            _ => {}
+                        }
+                    }
+                }
                 "--capture-preview" => out.capture_preview_dir = next_val().map(PathBuf::from),
                 _ => {}
             }
@@ -126,10 +143,6 @@ pub fn tr(key: &str, vi: bool) -> &'static str {
         ("UpgradeHeading", false) => "Update MinPDF Studio",
         ("SubtitleExpress", true) => "Trình đọc & chỉnh sửa PDF thuần Rust 120fps, bảo mật 100% ngoại tuyến",
         ("SubtitleExpress", false) => "120fps Pure Rust PDF Reader & Pro Editor, 100% private offline",
-        ("ChipPdfium", _) => "PDFium 120fps",
-        ("ChipRust", _) => "Rust wgpu",
-        ("ChipOffline", true) => "100% Cục bộ",
-        ("ChipOffline", false) => "100% Offline",
         ("InstallNow", true) => "Cài đặt ngay",
         ("InstallNow", false) => "Install Now",
         ("UpgradeNow", true) => concat!("Cập nhật lên v", env!("CARGO_PKG_VERSION")),

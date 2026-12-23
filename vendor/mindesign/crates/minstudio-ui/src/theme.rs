@@ -2,7 +2,9 @@ use crate::backdrop::{BackdropBlurMode, BackdropStatus, window_clear_color};
 use iced::gradient::Linear;
 use iced::widget::{button, container, progress_bar, scrollable, slider, text_input};
 use iced::{Background, Border, Color, Gradient, Radians, Shadow, Theme, Vector};
-use minstudio_tokens::{AppId, DOCK_METRICS, MinPalette, MoodId, RgbaColor, ThemeMode, VISION_GLASS_SPEC};
+use minstudio_tokens::{
+    AppId, DOCK_METRICS, MinPalette, MoodId, RgbaColor, ThemeMode, VISION_GLASS_SPEC,
+};
 
 pub const fn to_iced(c: RgbaColor) -> Color {
     Color::from_rgba(c.r, c.g, c.b, c.a)
@@ -588,7 +590,11 @@ pub fn ghost_btn_style(
         };
         button::Style {
             background: Some(Background::Color(bg)),
-            text_color: if active { t.accent_text } else { t.text_primary },
+            text_color: if active {
+                t.accent_text
+            } else {
+                t.text_primary
+            },
             border: Border {
                 color: if active {
                     t.accent_border
@@ -879,7 +885,10 @@ pub fn focus_hero_stage_style(t: StudioTheme) -> impl Fn(&Theme) -> container::S
                 Linear::new(Radians(2.5))
                     .add_stop(0.0, Color::from_rgba(1.0, 1.0, 1.0, 0.14))
                     .add_stop(0.45, Color::from_rgba(0.08, 0.11, 0.20, frost))
-                    .add_stop(1.0, Color::from_rgba(0.04, 0.06, 0.13, (frost + 0.14).min(0.84))),
+                    .add_stop(
+                        1.0,
+                        Color::from_rgba(0.04, 0.06, 0.13, (frost + 0.14).min(0.84)),
+                    ),
             ))
         } else {
             let frost = 0.52 + 0.28 * t.glass.backdrop_frost.clamp(0.0, 1.0);
@@ -926,14 +935,23 @@ pub fn workstation_inspector_style(t: StudioTheme) -> impl Fn(&Theme) -> contain
         } else if t.is_dark {
             Background::Gradient(Gradient::Linear(
                 Linear::new(Radians(2.62))
-                    .add_stop(0.0, Color::from_rgba(0.095, 0.132, 0.225, (target_alpha - 0.04).max(0.70)))
+                    .add_stop(
+                        0.0,
+                        Color::from_rgba(0.095, 0.132, 0.225, (target_alpha - 0.04).max(0.70)),
+                    )
                     .add_stop(0.45, Color::from_rgba(0.052, 0.078, 0.148, target_alpha))
-                    .add_stop(1.0, Color::from_rgba(0.032, 0.048, 0.098, (target_alpha + 0.03).min(0.97))),
+                    .add_stop(
+                        1.0,
+                        Color::from_rgba(0.032, 0.048, 0.098, (target_alpha + 0.03).min(0.97)),
+                    ),
             ))
         } else {
             Background::Gradient(Gradient::Linear(
                 Linear::new(Radians(2.62))
-                    .add_stop(0.0, Color::from_rgba(1.0, 1.0, 1.0, (target_alpha + 0.03).min(0.98)))
+                    .add_stop(
+                        0.0,
+                        Color::from_rgba(1.0, 1.0, 1.0, (target_alpha + 0.03).min(0.98)),
+                    )
                     .add_stop(1.0, Color::from_rgba(0.94, 0.968, 1.0, target_alpha)),
             ))
         };
@@ -984,9 +1002,18 @@ pub fn tactile_slab_style(t: StudioTheme, elevated: bool) -> impl Fn(&Theme) -> 
             );
             Background::Gradient(Gradient::Linear(
                 Linear::new(Radians(2.48))
-                    .add_stop(0.0, Color::from_rgba(1.0, 1.0, 1.0, if elevated { 0.28 } else { 0.21 }))
-                    .add_stop(0.32, Color::from_rgba(0.085, 0.12, 0.22, if elevated { 0.64 } else { 0.46 }))
-                    .add_stop(0.84, Color::from_rgba(0.045, 0.070, 0.145, if elevated { 0.76 } else { 0.58 }))
+                    .add_stop(
+                        0.0,
+                        Color::from_rgba(1.0, 1.0, 1.0, if elevated { 0.28 } else { 0.21 }),
+                    )
+                    .add_stop(
+                        0.32,
+                        Color::from_rgba(0.085, 0.12, 0.22, if elevated { 0.64 } else { 0.46 }),
+                    )
+                    .add_stop(
+                        0.84,
+                        Color::from_rgba(0.045, 0.070, 0.145, if elevated { 0.76 } else { 0.58 }),
+                    )
                     .add_stop(1.0, aura_tint),
             ))
         } else {
@@ -999,7 +1026,10 @@ pub fn tactile_slab_style(t: StudioTheme, elevated: bool) -> impl Fn(&Theme) -> 
             Background::Gradient(Gradient::Linear(
                 Linear::new(Radians(2.48))
                     .add_stop(0.0, Color::from_rgba(1.0, 1.0, 1.0, 0.96))
-                    .add_stop(0.50, Color::from_rgba(0.96, 0.985, 1.0, if elevated { 0.86 } else { 0.72 }))
+                    .add_stop(
+                        0.50,
+                        Color::from_rgba(0.96, 0.985, 1.0, if elevated { 0.86 } else { 0.72 }),
+                    )
                     .add_stop(1.0, aura_tint),
             ))
         };

@@ -10,8 +10,69 @@ pub const SFX_MAGIC: &[u8; 8] = b"MPDFSFX2";
 pub const FOOTER_LEN: u64 = 48;
 /// Safety ceiling on total extracted payload size (1 GiB) to defend against decompression bombs.
 const MAX_EXTRACTED_BYTES: u64 = 1024 * 1024 * 1024;
+/// Safety ceiling on raw decompressed Zstd stream bytes (extracted limit + 64 MiB for tar headers/padding).
+const MAX_DECOMPRESSED_STREAM_BYTES: u64 = MAX_EXTRACTED_BYTES + 64 * 1024 * 1024;
 /// Safety ceiling on archive entry count.
 const MAX_ARCHIVE_ENTRIES: usize = 10_000;
+
+/// Reader wrapper that aborts immediately if a decompressed stream exceeds `max_bytes`.
+struct BombLimitedReader<R: Read> {
+    inner: R,
+    read_bytes: u64,
+    max_bytes: u64,
+}
+
+impl<R: Read> BombLimitedReader<R> {
+    fn new(inner: R, max_bytes: u64) -> Self {
+        Self {
+            inner,
+            read_bytes: 0,
+            max_bytes,
+        }
+    }
+}
+
+impl<R: Read> Read for BombLimitedReader<R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let n = self.inner.read(buf)?;
+        self.read_bytes = self.read_bytes.saturating_add(n as u64);
+        if self.read_bytes > self.max_bytes {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "Decompressed Zstd stream exceeds security limit (possible decompression bomb)",
+            ));
+        }
+        Ok(n)
+    }
+}
+
+#[cfg(windows)]
+fn replace_file_atomically(src: &Path, dst: &Path) -> io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::{
+        MoveFileExW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH,
+    };
+
+    let src_w: Vec<u16> = src.as_os_str().encode_wide().chain(Some(0)).collect();
+    let dst_w: Vec<u16> = dst.as_os_str().encode_wide().chain(Some(0)).collect();
+    let ok = unsafe {
+        MoveFileExW(
+            src_w.as_ptr(),
+            dst_w.as_ptr(),
+            MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
+        )
+    };
+    if ok != 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
+}
+
+#[cfg(not(windows))]
+fn replace_file_atomically(src: &Path, dst: &Path) -> io::Result<()> {
+    fs::rename(src, dst)
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SfxFooter {
@@ -135,7 +196,7 @@ pub fn pack_sfx(
             encoder.finish()?;
         }
 
-        if file_count == 0 || raw_bytes == 0 {
+        if file_count == 0 {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "Stage directory contains 0 regular files",
@@ -172,10 +233,10 @@ pub fn pack_sfx(
 
     match result {
         Ok(res) => {
-            if output_path.exists() {
-                let _ = fs::remove_file(output_path);
+            if let Err(e) = replace_file_atomically(&temp_path, output_path) {
+                let _ = fs::remove_file(&temp_path);
+                return Err(e);
             }
-            fs::rename(&temp_path, output_path)?;
             Ok(res)
         }
         Err(e) => {
@@ -273,9 +334,16 @@ fn pe_security_table_offset(file: &mut File, total_len: u64) -> Option<u64> {
         return None;
     }
     // For IMAGE_DIRECTORY_ENTRY_SECURITY, VirtualAddress is actually a FILE OFFSET!
-    let cert_file_offset = u32::from_le_bytes(opt[sec_dir_off..sec_dir_off + 4].try_into().ok()?) as u64;
-    let cert_size = u32::from_le_bytes(opt[sec_dir_off + 4..sec_dir_off + 8].try_into().ok()?) as u64;
-    if cert_file_offset >= FOOTER_LEN && cert_size > 0 && cert_file_offset <= total_len {
+    let cert_file_offset =
+        u32::from_le_bytes(opt[sec_dir_off..sec_dir_off + 4].try_into().ok()?) as u64;
+    let cert_size =
+        u32::from_le_bytes(opt[sec_dir_off + 4..sec_dir_off + 8].try_into().ok()?) as u64;
+    if cert_file_offset >= FOOTER_LEN
+        && cert_size > 0
+        && cert_file_offset
+            .checked_add(cert_size)
+            .is_some_and(|end| end <= total_len)
+    {
         Some(cert_file_offset)
     } else {
         None
@@ -331,8 +399,16 @@ pub fn read_footer(sfx_path: &Path) -> io::Result<SfxFooter> {
 
     // 2. Authenticode-signed PE: certificate table sits after the footer (+ 0..7 zero alignment bytes)
     if let Some(cert_offset) = pe_security_table_offset(&mut file, total_len) {
-        for pad in 0u64..=8 {
+        for pad in 0u64..8 {
             if let Some(end) = cert_offset.checked_sub(pad) {
+                if pad > 0 {
+                    let mut pad_buf = [0u8; 7];
+                    file.seek(SeekFrom::Start(end))?;
+                    file.read_exact(&mut pad_buf[..pad as usize])?;
+                    if !pad_buf[..pad as usize].iter().all(|&b| b == 0) {
+                        continue;
+                    }
+                }
                 if let Some(footer) = try_read_footer_ending_at(&mut file, end)? {
                     return Ok(footer);
                 }
@@ -347,7 +423,11 @@ pub fn read_footer(sfx_path: &Path) -> io::Result<SfxFooter> {
 }
 
 fn is_windows_reserved_name(segment: &str) -> bool {
-    let stem = segment.split('.').next().unwrap_or(segment);
+    let stem = segment
+        .split('.')
+        .next()
+        .unwrap_or(segment)
+        .trim_end_matches([' ', '.']);
     matches!(
         stem.to_ascii_uppercase().as_str(),
         "CON"
@@ -375,11 +455,24 @@ fn is_windows_reserved_name(segment: &str) -> bool {
     )
 }
 
-fn validate_safe_archive_path(rel_path: &Path) -> io::Result<()> {
+pub fn validate_safe_archive_path(rel_path: &Path) -> io::Result<()> {
     if rel_path.as_os_str().is_empty() || rel_path.is_absolute() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
-            format!("Unsafe empty or absolute archive path: {}", rel_path.display()),
+            format!(
+                "Unsafe empty or absolute archive path: {}",
+                rel_path.display()
+            ),
+        ));
+    }
+    let raw_str = rel_path.to_string_lossy();
+    if raw_str.contains('\\') {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!(
+                "Backslash path separator rejected in tar entry: {}",
+                rel_path.display()
+            ),
         ));
     }
     let mut normal_count = 0usize;
@@ -388,9 +481,12 @@ fn validate_safe_archive_path(rel_path: &Path) -> io::Result<()> {
             Component::Normal(seg) => {
                 normal_count += 1;
                 let s = seg.to_string_lossy();
+                let has_forbidden_char = s.chars().any(|c| {
+                    (c as u32) < 0x20
+                        || matches!(c, '<' | '>' | '"' | '|' | '?' | '*' | ':' | '\\' | '/')
+                });
                 if s.is_empty()
-                    || s.contains('\0')
-                    || s.contains(':')
+                    || has_forbidden_char
                     || s.ends_with(' ')
                     || s.ends_with('.')
                     || is_windows_reserved_name(&s)
@@ -404,7 +500,10 @@ fn validate_safe_archive_path(rel_path: &Path) -> io::Result<()> {
             _ => {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidData,
-                    format!("Unsafe archive path component rejected: {}", rel_path.display()),
+                    format!(
+                        "Unsafe archive path component rejected: {}",
+                        rel_path.display()
+                    ),
                 ));
             }
         }
@@ -422,11 +521,29 @@ fn validate_safe_archive_path(rel_path: &Path) -> io::Result<()> {
 /// then safely extracts regular files & directories into `dest_dir` with full
 /// symlink/hardlink/traversal/ADS/bomb protection and automatic cleanup on error.
 pub fn verify_and_extract(sfx_path: &Path, footer: &SfxFooter, dest_dir: &Path) -> io::Result<()> {
+    verify_and_extract_with_limits(
+        sfx_path,
+        footer,
+        dest_dir,
+        MAX_EXTRACTED_BYTES,
+        MAX_DECOMPRESSED_STREAM_BYTES,
+    )
+}
+
+fn verify_and_extract_with_limits(
+    sfx_path: &Path,
+    footer: &SfxFooter,
+    dest_dir: &Path,
+    max_extracted_bytes: u64,
+    max_decompressed_stream: u64,
+) -> io::Result<()> {
+    // Open ONE File handle and reuse it across Pass 1 (SHA-256) and Pass 2 (extract) to avoid TOCTOU.
+    let mut file = File::open(sfx_path)?;
+
     // PASS 1: Verify SHA-256 BEFORE creating directories or unpacking a single byte!
     {
-        let mut file = File::open(sfx_path)?;
         file.seek(SeekFrom::Start(footer.payload_offset))?;
-        let mut reader = BufReader::with_capacity(256 * 1024, file.take(footer.payload_len));
+        let mut reader = BufReader::with_capacity(256 * 1024, (&mut file).take(footer.payload_len));
         let mut hasher = Sha256::new();
         let mut buf = [0u8; 64 * 1024];
         let mut total_read = 0u64;
@@ -456,27 +573,30 @@ pub fn verify_and_extract(sfx_path: &Path, footer: &SfxFooter, dest_dir: &Path) 
     // PASS 2: Safe extraction with automatic drop-guard cleanup on any failure
     struct CleanupGuard<'a> {
         dir: &'a Path,
+        created_fresh: bool,
         armed: bool,
     }
     impl<'a> Drop for CleanupGuard<'a> {
         fn drop(&mut self) {
-            if self.armed {
+            if self.armed && self.created_fresh {
                 let _ = fs::remove_dir_all(self.dir);
             }
         }
     }
 
+    let created_fresh = !dest_dir.exists();
     fs::create_dir_all(dest_dir)?;
     let mut guard = CleanupGuard {
         dir: dest_dir,
+        created_fresh,
         armed: true,
     };
 
-    let mut file = File::open(sfx_path)?;
     file.seek(SeekFrom::Start(footer.payload_offset))?;
-    let bounded = BufReader::with_capacity(256 * 1024, file.take(footer.payload_len));
-    let mut decoder = zstd::stream::read::Decoder::new(bounded)?;
-    let mut archive = tar::Archive::new(&mut decoder);
+    let bounded = BufReader::with_capacity(256 * 1024, (&mut file).take(footer.payload_len));
+    let decoder = zstd::stream::read::Decoder::new(bounded)?;
+    let mut limited_decoder = BombLimitedReader::new(decoder, max_decompressed_stream);
+    let mut archive = tar::Archive::new(&mut limited_decoder);
 
     let mut total_extracted: u64 = 0;
     let mut entry_count: usize = 0;
@@ -504,7 +624,7 @@ pub fn verify_and_extract(sfx_path: &Path, footer: &SfxFooter, dest_dir: &Path) 
 
         let entry_size = entry.header().size()?;
         total_extracted = total_extracted.saturating_add(entry_size);
-        if total_extracted > MAX_EXTRACTED_BYTES {
+        if total_extracted > max_extracted_bytes {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
                 "Archive decompressed size exceeds security limit",
@@ -513,6 +633,10 @@ pub fn verify_and_extract(sfx_path: &Path, footer: &SfxFooter, dest_dir: &Path) 
 
         entry.unpack_in(dest_dir)?;
     }
+
+    // Drain any trailing decompressed data through the bomb limiter so hidden trailing bombs are caught too.
+    let mut drain = [0u8; 8192];
+    while limited_decoder.read(&mut drain)? > 0 {}
 
     guard.armed = false;
     Ok(())
@@ -563,7 +687,10 @@ mod tests {
         let bad_dir = dir.path().join("out_corrupt");
         let err = verify_and_extract(&output, &read_back, &bad_dir);
         assert!(err.is_err());
-        assert!(!bad_dir.exists(), "Verify-before-extract must not create dest_dir on hash mismatch");
+        assert!(
+            !bad_dir.exists(),
+            "Verify-before-extract must not create dest_dir on hash mismatch"
+        );
     }
 
     #[test]
@@ -592,7 +719,7 @@ mod tests {
 
         // Simulate `signtool.exe`: align to 8 bytes with zero padding + append PKCS#7 WIN_CERTIFICATE
         let mut signed = fs::read(&output).unwrap();
-        while signed.len() % 8 != 0 {
+        while !signed.len().is_multiple_of(8) {
             signed.push(0);
         }
         let cert_offset = signed.len() as u32;
@@ -605,10 +732,14 @@ mod tests {
         signed[sec_dir + 4..sec_dir + 8].copy_from_slice(&cert_size.to_le_bytes());
         fs::write(&output, &signed).unwrap();
 
-        let discovered = read_footer(&output).expect("Authenticode-signed SFX footer must still be found!");
+        let discovered =
+            read_footer(&output).expect("Authenticode-signed SFX footer must still be found!");
         assert_eq!(discovered, orig_footer);
         verify_and_extract(&output, &discovered, &extracted).unwrap();
-        assert_eq!(fs::read(extracted.join("MinPDF.exe")).unwrap(), b"hello signed native");
+        assert_eq!(
+            fs::read(extracted.join("MinPDF.exe")).unwrap(),
+            b"hello signed native"
+        );
     }
 
     #[test]
@@ -626,7 +757,8 @@ mod tests {
                 hdr.set_entry_type(EntryType::Symlink);
                 hdr.set_size(0);
                 hdr.set_cksum();
-                tb.append_link(&mut hdr, "escape_link", "C:\\Windows").unwrap();
+                tb.append_link(&mut hdr, "escape_link", "C:\\Windows")
+                    .unwrap();
                 tb.finish().unwrap();
             }
             enc.finish().unwrap();
@@ -644,7 +776,10 @@ mod tests {
         let out_dir = dir.path().join("evil_out");
         let res = verify_and_extract(&evil_exe, &footer, &out_dir);
         assert!(res.is_err(), "Symlink entry MUST be rejected");
-        assert!(!out_dir.exists(), "Drop guard MUST clean up dest_dir on extraction error");
+        assert!(
+            !out_dir.exists(),
+            "Drop guard MUST clean up dest_dir on extraction error"
+        );
 
         // Overflow payload_len = u64::MAX must be cleanly rejected
         let mut ovf = vec![0u8; 128];
@@ -654,5 +789,106 @@ mod tests {
         let ovf_exe = dir.path().join("ovf.exe");
         fs::write(&ovf_exe, &ovf).unwrap();
         assert!(read_footer(&ovf_exe).is_err());
+    }
+
+    #[test]
+    fn rejects_windows_reserved_trailing_spaces_and_forbidden_chars() {
+        for bad in [
+            "CON .txt",
+            "con   .exe",
+            "NUL.txt",
+            "LPT1 .bin",
+            "bad<name>.txt",
+            "bad*glob.txt",
+            "bad?mark.txt",
+            "bad|pipe.txt",
+            "bad\"quote.txt",
+            "ctrl\x07char.txt",
+            "ads:stream.txt",
+            "../escape.txt",
+            "sub\\..\\escape.txt",
+            "trailing_space ",
+            "trailing_dot.",
+        ] {
+            assert!(
+                validate_safe_archive_path(Path::new(bad)).is_err(),
+                "Expected path '{bad}' to be rejected"
+            );
+        }
+        assert!(validate_safe_archive_path(Path::new("MinPDF.exe")).is_ok());
+        assert!(validate_safe_archive_path(Path::new("sub/pdfium.dll")).is_ok());
+    }
+
+    #[test]
+    fn blocks_zstd_decompression_bomb_and_preserves_preexisting_dir() {
+        let dir = tempdir().unwrap();
+        let stub_bytes = b"MZ-STUB-BOMB-TEST";
+
+        // Build a valid tar containing a tiny file followed by 2 MiB of trailing zeros compressed via Zstd.
+        let mut compressed = Vec::new();
+        {
+            let mut enc = zstd::stream::write::Encoder::new(&mut compressed, 3).unwrap();
+            {
+                let mut tb = tar::Builder::new(&mut enc);
+                let mut hdr = tar::Header::new_gnu();
+                hdr.set_size(4);
+                hdr.set_mode(0o644);
+                hdr.set_cksum();
+                tb.append_data(&mut hdr, "tiny.txt", &b"abcd"[..]).unwrap();
+                tb.finish().unwrap();
+            }
+            // Append 2 MiB of zero bomb bytes inside the Zstd stream after tar EOF
+            let zeros = vec![0u8; 2 * 1024 * 1024];
+            enc.write_all(&zeros).unwrap();
+            enc.finish().unwrap();
+        }
+
+        let hash: [u8; 32] = Sha256::digest(&compressed).into();
+        let mut sfx_bytes = stub_bytes.to_vec();
+        sfx_bytes.extend_from_slice(&compressed);
+        sfx_bytes.extend_from_slice(&(compressed.len() as u64).to_le_bytes());
+        sfx_bytes.extend_from_slice(&hash);
+        sfx_bytes.extend_from_slice(SFX_MAGIC);
+
+        let bomb_exe = dir.path().join("bomb.exe");
+        fs::write(&bomb_exe, &sfx_bytes).unwrap();
+        let footer = read_footer(&bomb_exe).unwrap();
+
+        // Pre-existing directory with user file MUST NOT be wiped on failure!
+        let existing_dir = dir.path().join("preexisting");
+        fs::create_dir_all(&existing_dir).unwrap();
+        let sentinel = existing_dir.join("keep_me.txt");
+        fs::write(&sentinel, b"important").unwrap();
+
+        let res = verify_and_extract_with_limits(
+            &bomb_exe,
+            &footer,
+            &existing_dir,
+            256 * 1024,
+            512 * 1024,
+        );
+        assert!(res.is_err(), "Zstd bomb stream MUST be rejected");
+        assert!(
+            sentinel.is_file(),
+            "CleanupGuard MUST NOT delete a pre-existing directory on extraction failure"
+        );
+    }
+
+    #[test]
+    fn allows_zero_byte_marker_file_in_stage_dir() {
+        let dir = tempdir().unwrap();
+        let stub = dir.path().join("stub.exe");
+        let stage = dir.path().join("stage");
+        let output = dir.path().join("out.exe");
+        let extracted = dir.path().join("extracted");
+
+        fs::write(&stub, b"MZ-STUB-ZERO-BYTE").unwrap();
+        fs::create_dir_all(&stage).unwrap();
+        fs::write(stage.join(".marker"), b"").unwrap();
+
+        let (footer, raw_bytes, _) = pack_sfx(&stub, &stage, &output, 3).unwrap();
+        assert_eq!(raw_bytes, 0);
+        verify_and_extract(&output, &footer, &extracted).unwrap();
+        assert!(extracted.join(".marker").is_file());
     }
 }

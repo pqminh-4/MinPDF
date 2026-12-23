@@ -1,8 +1,8 @@
 [package]
 name = "minpdf-sfx"
-version = "3.1.1"
-edition = "2021"
-description = "MinPDF Native 3.0 Pure Rust Iced solid Zstd-19 self-extracting installer stub and packager"
+version.workspace = true
+edition.workspace = true
+description = "MinPDF Studio Pure Rust solid Zstd-19 self-extracting installer stub and packager"
 build = "build.rs"
 
 [lib]
@@ -22,9 +22,15 @@ zstd = { version = "0.13", features = ["zstdmt"] }
 tar = "0.4"
 sha2 = "0.10"
 hex = "0.4"
+ring = "0.17"
+serde_json = "1"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.59", features = ["Win32_UI_WindowsAndMessaging", "Win32_Foundation"] }
+windows-sys = { version = "0.59", features = [
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_Foundation",
+    "Win32_Storage_FileSystem",
+] }
 
 [target.'cfg(windows)'.build-dependencies]
 winresource = "0.1"

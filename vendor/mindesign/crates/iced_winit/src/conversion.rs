@@ -108,7 +108,20 @@ pub fn window_attributes(
 
         let using_tiny_skia = std::env::var("ICED_BACKEND")
             .is_ok_and(|v| v.eq_ignore_ascii_case("tiny-skia"));
-        if settings.transparent && !using_tiny_skia {
+        let non_dx12_wgpu = std::env::var("WGPU_BACKEND").ok().is_some_and(|v| {
+            let lower = v.trim().to_ascii_lowercase();
+            !lower.is_empty()
+                && !lower.contains("dx12")
+                && lower != "all"
+                && lower != "primary"
+        });
+        let disable_dcomp = std::env::var("MINSTUDIO_DISABLE_DCOMP")
+            .is_ok_and(|v| v == "1" || v.eq_ignore_ascii_case("true"));
+        if settings.transparent
+            && !using_tiny_skia
+            && !non_dx12_wgpu
+            && !disable_dcomp
+        {
             attributes = attributes.with_no_redirection_bitmap(true);
         }
 

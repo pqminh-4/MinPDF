@@ -1,23 +1,9 @@
 use crate::theme::PaletteMode;
 use iced::Element;
-use minstudio_ui::{BackdropStatus, GlassSettings, StudioTheme};
-
-/// MinDesign v3.1 VisionOS Frosted Translucent Veil & Volumetric Aurora shader (Signature: Sapphire Ink).
-/// Automatically degrades to a 0-blur solid canvas surface in `PaletteMode::OpticalLite`.
-#[derive(Debug, Clone, Copy)]
-pub struct AuroraShader {
-    pub mode: PaletteMode,
-}
-
-impl AuroraShader {
-    pub fn studio_theme(self) -> StudioTheme {
-        self.mode.studio_theme()
-    }
-}
+use minstudio_ui::{BackdropStatus, GlassSettings};
 
 pub fn aurora_backdrop<'a, Message: 'a>(mode: PaletteMode) -> Element<'a, Message> {
-    let theme = AuroraShader { mode }.studio_theme();
-    minstudio_ui::shaders::aurora_backdrop(theme)
+    minstudio_ui::shaders::aurora_backdrop(mode.studio_theme())
 }
 
 pub fn vision_backdrop<'a, Message: 'a>(

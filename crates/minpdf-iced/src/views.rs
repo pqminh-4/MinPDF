@@ -1,17 +1,23 @@
 use crate::app::{DocumentTab, Message, MinPdfApp, ModalKind};
-use crate::updater::{UpdateState, CURRENT_VERSION};
 use crate::canvas_surface::PdfOverlayCanvas;
 use crate::models::{
-    all_shortcuts, ActiveTool, LeftDockMode, RedactionStatus, RightInspectorTab,
-    WorkstationSection,
+    all_shortcuts, ActiveTool, DirtyConfirmAction, LeftDockMode, RedactionStatus,
+    RightInspectorTab, ViewLayoutMode, WorkstationSection,
 };
 use crate::presentation::PresentationOverlay;
+use crate::updater::{UpdateState, CURRENT_VERSION};
+use crate::views_group_c::{
+    build_attachments_dock_view, build_export_studio_card, build_inspector_forms_view,
+    build_ocr_studio_modal, build_page_organizer_modal, build_signature_vault_modal,
+    build_watermark_bates_modal,
+};
 use iced::alignment::{Horizontal, Vertical};
 use iced::widget::{
     button, canvas, checkbox, column, container, image, mouse_area, row, scrollable, slider, stack,
     text, text_input, Space,
 };
 use iced::{Alignment, Color, Element, Font, Length, Padding};
+use minpdf_core::sign::{SignatureVerificationStatus, SigningKeyAlgorithm};
 use minpdf_ui::icons::{icon_tinted, IconKind};
 use minpdf_ui::minstudio_ui::fonts::{
     DISPLAY_BOLD, DISPLAY_SEMIBOLD, MONO_MEDIUM, MONO_REGULAR, UI_MEDIUM, UI_SEMIBOLD,
@@ -26,9 +32,9 @@ use minpdf_ui::theme::{
     glass_dock_style, glass_expanded_dock_style, glass_header_pill_style, glass_input_style,
     glass_modal_style, glass_recessed_style, optical_slider_style, pdf_page_frame_style,
     present_pill_style, quiet_scrollable_style, scrim_style, soft_btn_style, status_card_style,
-    studio_checkbox_style, tab_chip_style, workstation_adaptive_dock_style,
-    workstation_cta_pill_style, workstation_dock_item_style, workstation_pages_strip_style,
-    workstation_window_shell_style, PaletteMode, StudioTokens,
+    studio_checkbox_style, workstation_adaptive_dock_style, workstation_cta_pill_style,
+    workstation_dock_item_style, workstation_pages_strip_style, workstation_window_shell_style,
+    PaletteMode, StudioTokens,
 };
 use minpdf_ui::widgets::{
     color_orb, crafted_by_minstudio_badge, h_divider, keycap, parse_hex_color, status_badge_pill,
@@ -120,7 +126,10 @@ pub fn build_root_view(app: &MinPdfApp) -> Element<'_, Message> {
                     },
                     ..Default::default()
                 }),
-                text(msg.as_str()).font(UI_MEDIUM).size(11.8).color(t.text_primary),
+                text(msg.as_str())
+                    .font(UI_MEDIUM)
+                    .size(11.8)
+                    .color(t.text_primary),
             ]
             .spacing(8)
             .align_y(Alignment::Center),
@@ -152,17 +161,16 @@ pub fn build_root_view(app: &MinPdfApp) -> Element<'_, Message> {
         layers.push(build_modal_overlay(app, t, modal));
     }
 
-    stack(layers).width(Length::Fill).height(Length::Fill).into()
+    stack(layers)
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .into()
 }
 
 // ============================================================================
 // TOP BORDERLESS SPATIAL HEADER (3 Detached Frosted Glass Capsules)
 // ============================================================================
-fn build_top_bar<'a>(
-    app: &'a MinPdfApp,
-    t: StudioTokens,
-    ms: StudioTheme,
-) -> Element<'a, Message> {
+fn build_top_bar<'a>(app: &'a MinPdfApp, t: StudioTokens, ms: StudioTheme) -> Element<'a, Message> {
     let vi = app.is_vietnamese;
     let has_doc = !app.tabs.is_empty();
     let logo_sz = if has_doc { 22.0 } else { 24.0 };
@@ -189,17 +197,18 @@ fn build_top_bar<'a>(
 
     if has_doc {
         left_row = left_row.push(v_divider(t, 16.0));
+        let mut tabs_row = row![].spacing(4).align_y(Alignment::Center);
         for (idx, tab) in app.tabs.iter().enumerate() {
             let active = idx == app.active_tab_idx;
-            let short_name = truncate_label(&tab.name, 16);
-            let mut chip_content = row![].spacing(5).align_y(Alignment::Center);
+            let short_name = truncate_label(&tab.name, 14);
+            let mut select_content = row![].spacing(5).align_y(Alignment::Center);
             if active || tab.is_dirty {
                 let dot_color = if tab.is_dirty {
                     t.accent_secondary
                 } else {
                     t.accent
                 };
-                chip_content = chip_content.push(
+                select_content = select_content.push(
                     container(Space::new().width(6).height(6)).style(move |_| container::Style {
                         background: Some(iced::Background::Color(dot_color)),
                         border: iced::Border {
@@ -210,31 +219,63 @@ fn build_top_bar<'a>(
                     }),
                 );
             }
-            chip_content = chip_content.push(
+            select_content = select_content.push(
                 text(short_name)
                     .font(if active { UI_SEMIBOLD } else { UI_MEDIUM })
-                    .size(11.5)
+                    .size(11.3)
                     .color(if active {
                         t.text_primary
                     } else {
                         t.text_secondary
                     }),
             );
-            chip_content = chip_content.push(
-                button(icon_tinted(IconKind::Close, 10.0, t.text_muted))
-                    .padding(Padding::from([2, 3]))
-                    .style(ghost_btn_style(t, false, 6.0))
-                    .on_press(Message::CloseTab(idx)),
-            );
 
-            left_row = left_row.push(
-                button(chip_content)
-                    .padding(Padding::from([4, 9]))
-                    .style(tab_chip_style(t, active))
-                    .on_press(Message::SelectTab(idx)),
-            );
+            // Avoid nested button-inside-button: styled outer chip with sibling Select + Close buttons!
+            let tab_chip = container(
+                row![
+                    button(select_content)
+                        .padding(Padding::from([3, 6]))
+                        .style(ghost_btn_style(t, false, 8.0))
+                        .on_press(Message::SelectTab(idx)),
+                    button(icon_tinted(IconKind::Close, 10.0, t.text_muted))
+                        .padding(Padding::from([3, 4]))
+                        .style(ghost_btn_style(t, false, 6.0))
+                        .on_press(Message::CloseTab(idx)),
+                ]
+                .spacing(2)
+                .align_y(Alignment::Center),
+            )
+            .padding(Padding::from([1, 3]))
+            .style(move |_| container::Style {
+                background: if active {
+                    Some(iced::Background::Color(t.tab_active_bg))
+                } else {
+                    None
+                },
+                border: iced::Border {
+                    color: if active {
+                        t.tab_active_border
+                    } else {
+                        Color::TRANSPARENT
+                    },
+                    width: 1.0,
+                    radius: 10.0.into(),
+                },
+                ..Default::default()
+            });
+
+            tabs_row = tabs_row.push(tab_chip);
         }
 
+        let max_tabs_w = (app.window_size.width * 0.30).clamp(150.0, 440.0);
+        let tabs_scroll = scrollable(tabs_row)
+            .direction(scrollable::Direction::Horizontal(
+                scrollable::Scrollbar::new().width(3).scroller_width(3),
+            ))
+            .width(Length::Shrink)
+            .style(quiet_scrollable_style(t));
+
+        left_row = left_row.push(container(tabs_scroll).max_width(max_tabs_w));
         left_row = left_row.push(
             button(icon_tinted(IconKind::Plus, 13.5, t.text_secondary))
                 .padding(Padding::from([4, 6]))
@@ -246,8 +287,8 @@ fn build_top_bar<'a>(
     // Center Precision Capsule: Active Document + Quick Highlight / True Redact / Sign X.509
     let center_el: Element<'a, Message> = if let Some(tab) = app.active_tab() {
         let is_hl = app.tool == ActiveTool::Highlight;
-        let is_redact = app.tool == ActiveTool::Redact
-            || app.active_section == WorkstationSection::TrueRedact;
+        let is_redact =
+            app.tool == ActiveTool::Redact || app.active_section == WorkstationSection::TrueRedact;
         let is_sign = app.right_inspector_tab == RightInspectorTab::SignX509
             || app.active_section == WorkstationSection::SignX509;
 
@@ -263,7 +304,11 @@ fn build_top_bar<'a>(
                         .font(UI_SEMIBOLD)
                         .size(11.2)
                         .color(if is_hl {
-                            if t.is_dark { t.accent } else { Color::WHITE }
+                            if t.is_dark {
+                                t.accent
+                            } else {
+                                Color::WHITE
+                            }
                         } else {
                             t.text_secondary
                         }),
@@ -276,7 +321,11 @@ fn build_top_bar<'a>(
                         .font(UI_SEMIBOLD)
                         .size(11.2)
                         .color(if is_redact {
-                            if t.is_dark { t.accent } else { Color::WHITE }
+                            if t.is_dark {
+                                t.accent
+                            } else {
+                                Color::WHITE
+                            }
                         } else {
                             t.text_secondary
                         }),
@@ -291,7 +340,11 @@ fn build_top_bar<'a>(
                         .font(UI_SEMIBOLD)
                         .size(11.2)
                         .color(if is_sign {
-                            if t.is_dark { t.accent } else { Color::WHITE }
+                            if t.is_dark {
+                                t.accent
+                            } else {
+                                Color::WHITE
+                            }
                         } else {
                             t.text_secondary
                         }),
@@ -342,22 +395,20 @@ fn build_top_bar<'a>(
     if let Some(tab) = app.active_tab() {
         let sig_valid = tab.has_valid_signature();
         let sig_pill = button(
-            row![
-                text(if sig_valid {
-                    "PAdES-B-LT ✓"
-                } else if vi {
-                    "Chưa ký"
-                } else {
-                    "Unsigned"
-                })
-                .font(MONO_MEDIUM)
-                .size(10.2)
-                .color(if sig_valid {
-                    ms.ok_text
-                } else {
-                    t.text_secondary
-                }),
-            ]
+            row![text(if sig_valid {
+                "PAdES-B-LT ✓"
+            } else if vi {
+                "Chưa ký"
+            } else {
+                "Unsigned"
+            })
+            .font(MONO_MEDIUM)
+            .size(10.2)
+            .color(if sig_valid {
+                ms.ok_text
+            } else {
+                t.text_secondary
+            }),]
             .align_y(Alignment::Center),
         )
         .padding(Padding::from([4, 9]))
@@ -392,14 +443,22 @@ fn build_top_bar<'a>(
         let is_dark_paper = app.paper_theme.is_dark_paper();
         let paper_pill = button(
             text(if is_dark_paper {
-                if vi { "Giấy Tối ON" } else { "Smart Dark ON" }
+                if vi {
+                    "Giấy Tối ON"
+                } else {
+                    "Smart Dark ON"
+                }
             } else {
                 app.paper_theme.label(vi)
             })
             .font(UI_MEDIUM)
             .size(10.8)
             .color(if is_dark_paper {
-                if t.is_dark { t.accent } else { Color::WHITE }
+                if t.is_dark {
+                    t.accent
+                } else {
+                    Color::WHITE
+                }
             } else {
                 t.text_secondary
             }),
@@ -473,17 +532,21 @@ fn build_top_bar<'a>(
     )
     .on_press(Message::WindowDrag);
 
-    let drag_left =
-        mouse_area(Space::new().width(Length::Fill).height(Length::Fixed(36.0)))
-            .on_press(Message::WindowDrag);
-    let drag_right =
-        mouse_area(Space::new().width(Length::Fill).height(Length::Fixed(36.0)))
-            .on_press(Message::WindowDrag);
+    let drag_left = mouse_area(Space::new().width(Length::Fill).height(Length::Fixed(36.0)))
+        .on_press(Message::WindowDrag);
+    let drag_right = mouse_area(Space::new().width(Length::Fill).height(Length::Fixed(36.0)))
+        .on_press(Message::WindowDrag);
 
     container(
-        row![left_capsule, drag_left, center_el, drag_right, right_capsule]
-            .align_y(Alignment::Center)
-            .spacing(6),
+        row![
+            left_capsule,
+            drag_left,
+            center_el,
+            drag_right,
+            right_capsule
+        ]
+        .align_y(Alignment::Center)
+        .spacing(6),
     )
     .width(Length::Fill)
     .padding(Padding {
@@ -504,7 +567,7 @@ fn build_workstation_left_dock<'a>(
     ms: StudioTheme,
 ) -> Element<'a, Message> {
     let vi = app.is_vietnamese;
-    let show_labels = app.dock_state.width >= 118.0;
+    let show_labels = app.dock_state.width >= 175.0;
     let frost_pct = (app.glass.menu_expanded_frost * 100.0).round() as u32;
 
     let (page_sub, zoom_badge, pages_sub, annot_count, is_signed, redact_count) =
@@ -571,11 +634,7 @@ fn build_workstation_left_dock<'a>(
             } else {
                 t.glass_recessed
             },
-            if active {
-                ms.accent_to
-            } else {
-                t.hairline
-            },
+            if active { ms.accent_to } else { t.hairline },
             if active {
                 ms.text_on_accent
             } else {
@@ -587,18 +646,16 @@ fn build_workstation_left_dock<'a>(
             let mut r = row![
                 icon_box,
                 column![
-                    text(title)
-                        .font(UI_SEMIBOLD)
-                        .size(12.0)
-                        .color(if active {
-                            if t.is_dark { t.text_primary } else { ms.accent_text }
-                        } else {
+                    text(title).font(UI_SEMIBOLD).size(12.0).color(if active {
+                        if t.is_dark {
                             t.text_primary
-                        }),
-                    text(sub)
-                        .font(UI_MEDIUM)
-                        .size(9.8)
-                        .color(t.text_muted),
+                        } else {
+                            ms.accent_text
+                        }
+                    } else {
+                        t.text_primary
+                    }),
+                    text(sub).font(UI_MEDIUM).size(9.8).color(t.text_muted),
                 ]
                 .spacing(1)
                 .width(Length::Fill),
@@ -672,10 +729,14 @@ fn build_workstation_left_dock<'a>(
             IconKind::Layers,
             if vi { "Trang thu nhỏ" } else { "Thumbnails" },
             pages_sub,
-            app.active_tab()
-                .map(|tab| (format!("{}", tab.visible_page_count()), t.glass_recessed, t.text_secondary)),
-            app.active_section == WorkstationSection::Thumbnails
-                || (app.left_dock_open && !app.tabs.is_empty() && app.active_section == WorkstationSection::Thumbnails),
+            app.active_tab().map(|tab| {
+                (
+                    format!("{}", tab.visible_page_count()),
+                    t.glass_recessed,
+                    t.text_secondary,
+                )
+            }),
+            app.active_section == WorkstationSection::Thumbnails,
             Message::SelectWorkstationSection(WorkstationSection::Thumbnails),
         ))
         .push(nav_item(
@@ -739,7 +800,10 @@ fn build_workstation_left_dock<'a>(
             },
         ));
 
-    items = items.push(Space::new().height(4)).push(h_divider(t)).push(Space::new().height(2));
+    items = items
+        .push(Space::new().height(4))
+        .push(h_divider(t))
+        .push(Space::new().height(2));
 
     items = items
         .push(nav_item(
@@ -996,10 +1060,14 @@ fn build_welcome_workstation<'a>(
         button(
             row![
                 icon_tinted(IconKind::Layers, 13.5, t.text_secondary),
-                text(if vi { "Gộp nhiều PDF" } else { "Merge PDFs" })
-                    .size(12.0)
-                    .font(UI_MEDIUM)
-                    .color(t.text_primary),
+                text(if vi {
+                    "Gộp nhiều PDF"
+                } else {
+                    "Merge PDFs"
+                })
+                .size(12.0)
+                .font(UI_MEDIUM)
+                .color(t.text_primary),
             ]
             .spacing(7)
             .align_y(Alignment::Center),
@@ -1012,12 +1080,10 @@ fn build_welcome_workstation<'a>(
 
     let center_stage = container(
         column![
-            container(
-                column![hero_badge, hero_brand, drop_portal, actions_row].spacing(18),
-            )
-            .max_width(720.0)
-            .padding(28)
-            .style(glass_dock_style(t, 22.0)),
+            container(column![hero_badge, hero_brand, drop_portal, actions_row].spacing(18),)
+                .max_width(720.0)
+                .padding(28)
+                .style(glass_dock_style(t, 22.0)),
             crafted_by_minstudio_badge(t),
         ]
         .spacing(14)
@@ -1198,7 +1264,12 @@ fn build_workspace_stage<'a>(
         center_stage
     };
 
-    if app.left_dock_open {
+    // Responsive layout guard: at narrow widths (< 1160px), yield the secondary Pages Strip when
+    // the Right Inspector is open so the PDF canvas and toolbar never get squeezed off-screen.
+    let show_pages_strip =
+        app.left_dock_open && (app.window_size.width >= 1160.0 || !app.right_inspector_open);
+
+    if show_pages_strip {
         row![build_pages_strip(app, t, tab), split_stage]
             .spacing(12)
             .width(Length::Fill)
@@ -1222,61 +1293,334 @@ fn build_center_document_stage<'a>(
 
     // 1. Floating Precision Tool & Zoom Header Capsule above the opaque PDFium canvas
     let precision_tools = row![
-        tool_icon_button(t, IconKind::Pointer, ActiveTool::Select.label(vi), app.tool == ActiveTool::Select, Message::SelectTool(ActiveTool::Select)),
-        tool_icon_button(t, IconKind::Hand, ActiveTool::Hand.label(vi), app.tool == ActiveTool::Hand, Message::SelectTool(ActiveTool::Hand)),
+        tool_icon_button(
+            t,
+            IconKind::Pointer,
+            ActiveTool::Select.label(vi),
+            app.tool == ActiveTool::Select,
+            Message::SelectTool(ActiveTool::Select)
+        ),
+        tool_icon_button(
+            t,
+            IconKind::Hand,
+            ActiveTool::Hand.label(vi),
+            app.tool == ActiveTool::Hand,
+            Message::SelectTool(ActiveTool::Hand)
+        ),
+        tool_icon_button(
+            t,
+            IconKind::Search,
+            ActiveTool::MarqueeZoom.label(vi),
+            app.tool == ActiveTool::MarqueeZoom,
+            Message::SelectTool(ActiveTool::MarqueeZoom)
+        ),
         v_divider(t, 15.0),
-        tool_icon_button(t, IconKind::Highlighter, ActiveTool::Highlight.label(vi), app.tool == ActiveTool::Highlight, Message::SelectTool(ActiveTool::Highlight)),
-        tool_icon_button(t, IconKind::Underline, ActiveTool::Underline.label(vi), app.tool == ActiveTool::Underline, Message::SelectTool(ActiveTool::Underline)),
-        tool_icon_button(t, IconKind::PenLine, ActiveTool::Ink.label(vi), app.tool == ActiveTool::Ink, Message::SelectTool(ActiveTool::Ink)),
-        tool_icon_button(t, IconKind::TypeBox, ActiveTool::AddText.label(vi), app.tool == ActiveTool::AddText, Message::SelectTool(ActiveTool::AddText)),
-        tool_icon_button(t, IconKind::Square, ActiveTool::Rect.label(vi), app.tool == ActiveTool::Rect, Message::SelectTool(ActiveTool::Rect)),
-        tool_icon_button(t, IconKind::ArrowUpRight, ActiveTool::Arrow.label(vi), app.tool == ActiveTool::Arrow, Message::SelectTool(ActiveTool::Arrow)),
-        tool_icon_button(t, IconKind::StickyNote, ActiveTool::Note.label(vi), app.tool == ActiveTool::Note, Message::SelectTool(ActiveTool::Note)),
-        tool_icon_button(t, IconKind::Stamp, ActiveTool::Stamp.label(vi), app.tool == ActiveTool::Stamp, Message::SelectTool(ActiveTool::Stamp)),
-        tool_icon_button(t, IconKind::EyeOff, ActiveTool::Redact.label(vi), app.tool == ActiveTool::Redact, Message::SelectTool(ActiveTool::Redact)),
-        tool_icon_button(t, IconKind::Eraser, ActiveTool::Eraser.label(vi), app.tool == ActiveTool::Eraser, Message::SelectTool(ActiveTool::Eraser)),
-        tool_icon_button(t, IconKind::Crop, ActiveTool::Crop.label(vi), app.tool == ActiveTool::Crop, Message::SelectTool(ActiveTool::Crop)),
+        tool_icon_button(
+            t,
+            IconKind::Highlighter,
+            ActiveTool::Highlight.label(vi),
+            app.tool == ActiveTool::Highlight,
+            Message::SelectTool(ActiveTool::Highlight)
+        ),
+        tool_icon_button(
+            t,
+            IconKind::Underline,
+            ActiveTool::Underline.label(vi),
+            app.tool == ActiveTool::Underline,
+            Message::SelectTool(ActiveTool::Underline)
+        ),
+        tool_icon_button(
+            t,
+            IconKind::Strikethrough,
+            ActiveTool::Strikeout.label(vi),
+            app.tool == ActiveTool::Strikeout,
+            Message::SelectTool(ActiveTool::Strikeout)
+        ),
+        tool_icon_button(
+            t,
+            IconKind::PenLine,
+            ActiveTool::Ink.label(vi),
+            app.tool == ActiveTool::Ink,
+            Message::SelectTool(ActiveTool::Ink)
+        ),
+        tool_icon_button(
+            t,
+            IconKind::TypeBox,
+            ActiveTool::AddText.label(vi),
+            app.tool == ActiveTool::AddText,
+            Message::SelectTool(ActiveTool::AddText)
+        ),
+        button(
+            text(if vi { "Sửa chữ" } else { "Edit Txt" })
+                .font(MONO_MEDIUM)
+                .size(9.4)
+                .color(if app.tool == ActiveTool::EditOriginalText {
+                    t.active_fg()
+                } else {
+                    t.text_secondary
+                }),
+        )
+        .padding(Padding::from([4, 6]))
+        .style(ghost_btn_style(
+            t,
+            app.tool == ActiveTool::EditOriginalText,
+            7.0
+        ))
+        .on_press(Message::SelectTool(ActiveTool::EditOriginalText)),
+        tool_icon_button(
+            t,
+            IconKind::Square,
+            ActiveTool::Rect.label(vi),
+            app.tool == ActiveTool::Rect,
+            Message::SelectTool(ActiveTool::Rect)
+        ),
+        tool_icon_button(
+            t,
+            IconKind::ArrowUpRight,
+            ActiveTool::Arrow.label(vi),
+            app.tool == ActiveTool::Arrow,
+            Message::SelectTool(ActiveTool::Arrow)
+        ),
+        tool_icon_button(
+            t,
+            IconKind::StickyNote,
+            ActiveTool::Note.label(vi),
+            app.tool == ActiveTool::Note,
+            Message::SelectTool(ActiveTool::Note)
+        ),
+        tool_icon_button(
+            t,
+            IconKind::Stamp,
+            ActiveTool::Stamp.label(vi),
+            app.tool == ActiveTool::Stamp,
+            Message::SelectTool(ActiveTool::Stamp)
+        ),
+        tool_icon_button(
+            t,
+            IconKind::EyeOff,
+            ActiveTool::Redact.label(vi),
+            app.tool == ActiveTool::Redact,
+            Message::SelectTool(ActiveTool::Redact)
+        ),
+        tool_icon_button(
+            t,
+            IconKind::Eraser,
+            ActiveTool::Eraser.label(vi),
+            app.tool == ActiveTool::Eraser,
+            Message::SelectTool(ActiveTool::Eraser)
+        ),
+        tool_icon_button(
+            t,
+            IconKind::Crop,
+            ActiveTool::Crop.label(vi),
+            app.tool == ActiveTool::Crop,
+            Message::SelectTool(ActiveTool::Crop)
+        ),
         v_divider(t, 15.0),
-        tool_icon_button(t, IconKind::Undo, if vi { "Hoàn tác (Ctrl+Z)" } else { "Undo (Ctrl+Z)" }, false, Message::Undo),
-        tool_icon_button(t, IconKind::Redo, if vi { "Làm lại (Ctrl+Y)" } else { "Redo (Ctrl+Y)" }, false, Message::Redo),
-        tool_icon_button(t, IconKind::Save, if vi { "Lưu PDF (Ctrl+S)" } else { "Save PDF (Ctrl+S)" }, false, Message::SaveActivePdf),
-        tool_icon_button(t, IconKind::Search, if vi { "Tìm kiếm (Ctrl+F)" } else { "Search (Ctrl+F)" }, app.right_inspector_tab == RightInspectorTab::Search && app.right_inspector_open, Message::OpenSearch),
-        tool_icon_button(t, IconKind::PanelRight, if vi { "Thanh thanh tra (Ctrl+I)" } else { "Telemetry Inspector (Ctrl+I)" }, app.right_inspector_open, Message::ToggleRightInspector),
+        button(text("OCR").font(MONO_MEDIUM).size(9.5).color(t.accent))
+            .padding(Padding::from([4, 7]))
+            .style(ghost_btn_style(
+                t,
+                app.active_modal == Some(ModalKind::OcrStudio),
+                7.0
+            ))
+            .on_press(Message::OpenModal(ModalKind::OcrStudio)),
+        button(
+            text(if vi { "Trang" } else { "Pages" })
+                .font(MONO_MEDIUM)
+                .size(9.5)
+                .color(t.text_secondary)
+        )
+        .padding(Padding::from([4, 7]))
+        .style(ghost_btn_style(
+            t,
+            app.active_modal == Some(ModalKind::PageOrganizer),
+            7.0
+        ))
+        .on_press(Message::OpenModal(ModalKind::PageOrganizer)),
+        button(
+            text("WM")
+                .font(MONO_MEDIUM)
+                .size(9.5)
+                .color(t.text_secondary)
+        )
+        .padding(Padding::from([4, 6]))
+        .style(ghost_btn_style(
+            t,
+            app.active_modal == Some(ModalKind::WatermarkBates),
+            7.0
+        ))
+        .on_press(Message::OpenModal(ModalKind::WatermarkBates)),
+        button(text("✍").size(11.0).color(t.text_secondary))
+            .padding(Padding::from([3, 6]))
+            .style(ghost_btn_style(
+                t,
+                app.active_modal == Some(ModalKind::SignatureVault),
+                7.0
+            ))
+            .on_press(Message::OpenModal(ModalKind::SignatureVault)),
+        button(
+            text(if vi { "Đo" } else { "Meas" })
+                .font(MONO_MEDIUM)
+                .size(9.4)
+                .color(if app.tool.is_measurement() {
+                    t.active_fg()
+                } else {
+                    t.text_secondary
+                })
+        )
+        .padding(Padding::from([4, 6]))
+        .style(ghost_btn_style(t, app.tool.is_measurement(), 7.0))
+        .on_press(Message::SelectTool(ActiveTool::MeasureDistance)),
+        button(
+            text(app.view_layout_mode.label(vi))
+                .font(MONO_MEDIUM)
+                .size(9.2)
+                .color(t.text_secondary),
+        )
+        .padding(Padding::from([4, 6]))
+        .style(ghost_btn_style(
+            t,
+            app.view_layout_mode != ViewLayoutMode::Continuous,
+            7.0
+        ))
+        .on_press(Message::CycleViewLayoutMode),
+        button(
+            text("Split")
+                .font(MONO_MEDIUM)
+                .size(9.2)
+                .color(if app.split_view_active {
+                    t.active_fg()
+                } else {
+                    t.text_secondary
+                })
+        )
+        .padding(Padding::from([4, 6]))
+        .style(ghost_btn_style(t, app.split_view_active, 7.0))
+        .on_press(Message::ToggleSplitView),
+        v_divider(t, 15.0),
+        tool_icon_button(
+            t,
+            IconKind::Undo,
+            if vi {
+                "Hoàn tác (Ctrl+Z)"
+            } else {
+                "Undo (Ctrl+Z)"
+            },
+            false,
+            Message::Undo
+        ),
+        tool_icon_button(
+            t,
+            IconKind::Redo,
+            if vi {
+                "Làm lại (Ctrl+Y)"
+            } else {
+                "Redo (Ctrl+Y)"
+            },
+            false,
+            Message::Redo
+        ),
+        tool_icon_button(
+            t,
+            IconKind::Save,
+            if vi {
+                "Lưu PDF (Ctrl+S)"
+            } else {
+                "Save PDF (Ctrl+S)"
+            },
+            false,
+            Message::SaveActivePdf
+        ),
+        tool_icon_button(
+            t,
+            IconKind::Search,
+            if vi {
+                "Tìm kiếm (Ctrl+F)"
+            } else {
+                "Search (Ctrl+F)"
+            },
+            app.right_inspector_tab == RightInspectorTab::Search && app.right_inspector_open,
+            Message::OpenSearch
+        ),
+        tool_icon_button(
+            t,
+            IconKind::PanelRight,
+            if vi {
+                "Thanh thanh tra (Ctrl+I)"
+            } else {
+                "Telemetry Inspector (Ctrl+I)"
+            },
+            app.right_inspector_open,
+            Message::ToggleRightInspector
+        ),
     ]
     .spacing(1)
     .align_y(Alignment::Center);
 
     let precision_bar = container(
-        container(precision_tools)
-            .padding(Padding::from([3, 7]))
-            .style(glass_capsule_style(t)),
+        container(
+            scrollable(precision_tools)
+                .direction(scrollable::Direction::Horizontal(
+                    scrollable::Scrollbar::new().width(2).scroller_width(2),
+                ))
+                .style(quiet_scrollable_style(t)),
+        )
+        .padding(Padding::from([3, 7]))
+        .style(glass_capsule_style(t)),
     )
     .width(Length::Fill)
     .align_x(Horizontal::Center);
 
-    // 2. Scrollable 100% Opaque PDFium Document Viewport
+    // 2. Scrollable 100% Opaque PDFium Document Viewport (with real Id + on_scroll tracking!)
     let visible_pages: Vec<(usize, &crate::models::PageDesc)> = tab
         .pages
         .iter()
         .filter(|p| !p.deleted)
         .enumerate()
         .collect();
-
-    let base_scale = tab.zoom * 1.02;
+    let metrics = tab.page_visual_metrics();
     let is_dark_paper = app.paper_theme.is_dark_paper();
 
     let mut pages_col = column![].spacing(22).align_x(Alignment::Center);
-    for (vis_idx, desc) in &visible_pages {
+    let mut rendered_frames: Vec<Element<'a, Message>> = Vec::new();
+    for ((vis_idx, desc), metric) in visible_pages.iter().zip(metrics.iter()) {
         let page_num = vis_idx + 1;
-        let total_rot = (desc.rotation_delta + tab.view_rotation_delta).rem_euclid(360);
-        let swap = total_rot == 90 || total_rot == 270;
-        let logical_w =
-            ((if swap { desc.height_pt } else { desc.width_pt }) as f32 * base_scale).max(200.0);
-        let logical_h =
-            ((if swap { desc.width_pt } else { desc.height_pt }) as f32 * base_scale).max(260.0);
+        if app.view_layout_mode == ViewLayoutMode::SinglePage && page_num != tab.current_page {
+            continue;
+        }
+        let logical_w = if app.view_layout_mode == ViewLayoutMode::TwoPageSpread {
+            (metric.logical_w * 0.68).max(180.0)
+        } else {
+            metric.logical_w
+        };
+        let logical_h = if app.view_layout_mode == ViewLayoutMode::TwoPageSpread {
+            (metric.logical_h * 0.68).max(220.0)
+        } else {
+            metric.logical_h
+        };
 
-        let bitmap_el: Element<'a, Message> = if let Some(rendered) = tab.rendered_pages.get(&page_num)
-        {
+        let bitmap_el: Element<'a, Message> = if desc.source_page.is_none() {
+            // Blank A4 page renders immediately as clean opaque paper (never stuck loading!)
+            let paper_bg = match app.paper_theme {
+                crate::models::PaperTheme::Original => Color::WHITE,
+                crate::models::PaperTheme::Sepia => Color::from_rgb8(0xF5, 0xEE, 0xD8),
+                crate::models::PaperTheme::Obsidian => Color::from_rgb8(0x0F, 0x16, 0x26),
+                crate::models::PaperTheme::Slate => Color::from_rgb8(0x18, 0x21, 0x31),
+            };
+            container(
+                Space::new()
+                    .width(Length::Fixed(logical_w))
+                    .height(Length::Fixed(logical_h)),
+            )
+            .width(Length::Fixed(logical_w))
+            .height(Length::Fixed(logical_h))
+            .style(move |_| container::Style {
+                background: Some(iced::Background::Color(paper_bg)),
+                ..Default::default()
+            })
+            .into()
+        } else if let Some(rendered) = tab.rendered_pages.get(&page_num) {
             image(rendered.handle.clone())
                 .width(Length::Fixed(logical_w))
                 .height(Length::Fixed(logical_h))
@@ -1310,12 +1654,18 @@ fn build_center_document_stage<'a>(
 
         let overlay = canvas(PdfOverlayCanvas {
             page_number: page_num,
+            page_w_pt: desc.width_pt,
+            page_h_pt: desc.height_pt,
+            measure_unit: app.measure_unit,
+            measure_scale: app.measure_scale(),
             tool: app.tool,
             stroke_color: &app.stroke_color,
+            active_stamp_label: &app.stamp_label,
             stroke_width: app.stroke_width,
             opacity: app.tool_opacity,
             dashed: app.tool_dashed,
             is_dark_paper,
+            crop_margins: desc.crop_margins,
             selected_id: tab.selected_item_id,
             annotations: &tab.annotations,
             text_edits: &tab.text_edits,
@@ -1335,10 +1685,26 @@ fn build_center_document_stage<'a>(
             .padding(1)
             .style(pdf_page_frame_style(t, is_dark_paper));
 
-        pages_col = pages_col.push(page_frame);
+        rendered_frames.push(page_frame.into());
     }
 
-    let pdf_stage = scrollable(
+    if app.view_layout_mode == ViewLayoutMode::TwoPageSpread {
+        let mut iter = rendered_frames.into_iter();
+        while let Some(left_p) = iter.next() {
+            if let Some(right_p) = iter.next() {
+                pages_col =
+                    pages_col.push(row![left_p, right_p].spacing(18).align_y(Alignment::Start));
+            } else {
+                pages_col = pages_col.push(left_p);
+            }
+        }
+    } else {
+        for frame in rendered_frames {
+            pages_col = pages_col.push(frame);
+        }
+    }
+
+    let primary_stage = scrollable(
         container(pages_col)
             .width(Length::Fill)
             .center_x(Length::Fill)
@@ -1349,9 +1715,97 @@ fn build_center_document_stage<'a>(
                 left: 18.0,
             }),
     )
+    .id(app.pdf_scroll_id.clone())
+    .on_scroll(Message::PdfViewportScrolled)
     .width(Length::Fill)
     .height(Length::Fill)
     .style(quiet_scrollable_style(t));
+
+    // Side-by-Side Split-View Comparison (`Ctrl+\`) synced to current page!
+    let pdf_stage: Element<'a, Message> = if app.split_view_active {
+        if let Some(sec_tab) = app.split_second_tab_idx.and_then(|i| app.tabs.get(i)) {
+            let target_p = tab.current_page.clamp(1, sec_tab.visible_page_count());
+            let mut tab_picker = row![
+                text(format!(
+                    "SPLIT: {} (p.{target_p})",
+                    truncate_label(&sec_tab.name, 18)
+                ))
+                .font(MONO_MEDIUM)
+                .size(10.0)
+                .color(t.accent),
+                Space::new().width(Length::Fill),
+            ]
+            .spacing(4)
+            .align_y(Alignment::Center);
+            for (ti, candidate) in app.tabs.iter().enumerate() {
+                let is_sec = app.split_second_tab_idx == Some(ti);
+                tab_picker = tab_picker.push(
+                    button(
+                        text(format!("#{}", ti + 1))
+                            .font(MONO_MEDIUM)
+                            .size(9.5)
+                            .color(if is_sec { t.active_fg() } else { t.text_muted }),
+                    )
+                    .padding(Padding::from([2, 6]))
+                    .style(ghost_btn_style(t, is_sec, 6.0))
+                    .on_press(Message::SelectSplitSecondTab(ti)),
+                );
+                let _ = candidate;
+            }
+            let sec_preview: Element<'a, Message> =
+                if let Some(rp) = sec_tab.rendered_pages.get(&target_p) {
+                    image(rp.handle.clone())
+                        .width(Length::Fill)
+                        .content_fit(iced::ContentFit::Contain)
+                        .into()
+                } else if let Some(th) = sec_tab.thumbnails.get(&target_p) {
+                    image(th.clone())
+                        .width(Length::Fill)
+                        .content_fit(iced::ContentFit::Contain)
+                        .into()
+                } else {
+                    container(
+                        text(if vi {
+                            "Chuyển sang tab đó 1 lần để nạp cache trang so sánh"
+                        } else {
+                            "Visit tab once to warm comparison page cache"
+                        })
+                        .size(11.0)
+                        .color(t.text_muted),
+                    )
+                    .padding(16)
+                    .center_x(Length::Fill)
+                    .into()
+                };
+            let right_split = container(
+                column![
+                    tab_picker,
+                    scrollable(
+                        container(sec_preview)
+                            .padding(4)
+                            .style(pdf_page_frame_style(t, is_dark_paper))
+                    )
+                    .height(Length::Fill)
+                    .style(quiet_scrollable_style(t)),
+                ]
+                .spacing(6),
+            )
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .padding(8)
+            .style(glass_recessed_style(t, 12.0));
+
+            row![primary_stage, right_split]
+                .spacing(10)
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .into()
+        } else {
+            primary_stage.into()
+        }
+    } else {
+        primary_stage.into()
+    };
 
     let viewport: Element<'a, Message> = if app.quick_selection.is_some() {
         stack![pdf_stage, build_quick_selection_pill(app, t)]
@@ -1359,7 +1813,7 @@ fn build_center_document_stage<'a>(
             .height(Length::Fill)
             .into()
     } else {
-        pdf_stage.into()
+        pdf_stage
     };
 
     // 3. Subtle Cryptographic Integrity & Document Spec Footer Strip
@@ -1367,10 +1821,11 @@ fn build_center_document_stage<'a>(
     let integrity_footer = container(
         row![
             text(format!(
-                "SHA256: {}  ·  ISO 32000-2  ·  {} {}",
+                "SHA256: {}  ·  ISO 32000-2  ·  {} {}/{}",
                 tab.doc_sha256_short,
                 if vi { "Trang" } else { "Page" },
-                format!("{}/{}", tab.current_page, tab.visible_page_count())
+                tab.current_page,
+                tab.visible_page_count()
             ))
             .font(MONO_REGULAR)
             .size(10.0)
@@ -1460,7 +1915,11 @@ fn build_pages_strip<'a>(
                 IconKind::LayoutGrid,
                 13.0,
                 if app.left_dock_mode == LeftDockMode::Thumbnails {
-                    if t.is_dark { t.accent } else { Color::WHITE }
+                    if t.is_dark {
+                        t.accent
+                    } else {
+                        Color::WHITE
+                    }
                 } else {
                     t.text_secondary
                 }
@@ -1477,7 +1936,11 @@ fn build_pages_strip<'a>(
                 IconKind::Bookmark,
                 13.0,
                 if app.left_dock_mode == LeftDockMode::Bookmarks {
-                    if t.is_dark { t.accent } else { Color::WHITE }
+                    if t.is_dark {
+                        t.accent
+                    } else {
+                        Color::WHITE
+                    }
                 } else {
                     t.text_secondary
                 }
@@ -1494,7 +1957,11 @@ fn build_pages_strip<'a>(
                 IconKind::AnnotationsList,
                 13.0,
                 if app.left_dock_mode == LeftDockMode::Annotations {
-                    if t.is_dark { t.accent } else { Color::WHITE }
+                    if t.is_dark {
+                        t.accent
+                    } else {
+                        Color::WHITE
+                    }
                 } else {
                     t.text_secondary
                 }
@@ -1507,6 +1974,21 @@ fn build_pages_strip<'a>(
                 8.0
             ))
             .on_press(Message::SetLeftDockMode(LeftDockMode::Annotations)),
+            button(text("📎").size(11.5).color(
+                if app.left_dock_mode == LeftDockMode::Attachments {
+                    t.active_fg()
+                } else {
+                    t.text_secondary
+                }
+            ),)
+            .width(Length::Fill)
+            .padding(Padding::from([4, 0]))
+            .style(ghost_btn_style(
+                t,
+                app.left_dock_mode == LeftDockMode::Attachments,
+                8.0
+            ))
+            .on_press(Message::SetLeftDockMode(LeftDockMode::Attachments)),
         ]
         .spacing(2),
     )
@@ -1516,14 +1998,36 @@ fn build_pages_strip<'a>(
     let body: Element<'a, Message> = match app.left_dock_mode {
         LeftDockMode::Thumbnails => {
             let mut list = column![].spacing(10).align_x(Alignment::Center);
-            for (idx, _) in tab.pages.iter().filter(|p| !p.deleted).enumerate() {
+            for (idx, desc) in tab.pages.iter().filter(|p| !p.deleted).enumerate() {
                 let page_num = idx + 1;
                 let is_cur = page_num == tab.current_page;
-                let thumb_el: Element<'a, Message> = if let Some(h) = tab.thumbnails.get(&page_num)
-                {
+                let rot = (desc.rotation_delta + tab.view_rotation_delta).rem_euclid(360);
+                let swap = rot == 90 || rot == 270;
+                let aspect = ((if swap { desc.width_pt } else { desc.height_pt })
+                    / (if swap { desc.height_pt } else { desc.width_pt }).max(1.0))
+                .clamp(0.5, 1.8) as f32;
+                let (box_w, box_h) = if aspect >= 1.0 {
+                    (114.0_f32, (114.0 * aspect).min(156.0))
+                } else {
+                    (118.0_f32, (118.0 * aspect).max(76.0))
+                };
+
+                let thumb_el: Element<'a, Message> = if desc.source_page.is_none() {
+                    container(
+                        text(if vi { "A4" } else { "Blank" })
+                            .font(MONO_MEDIUM)
+                            .size(10.0)
+                            .color(t.text_muted),
+                    )
+                    .width(Length::Fixed(box_w))
+                    .height(Length::Fixed(box_h))
+                    .center_x(Length::Fill)
+                    .center_y(Length::Fill)
+                    .into()
+                } else if let Some(h) = tab.thumbnails.get(&page_num) {
                     image(h.clone())
-                        .width(Length::Fixed(114.0))
-                        .height(Length::Fixed(154.0))
+                        .width(Length::Fixed(box_w))
+                        .height(Length::Fixed(box_h))
                         .content_fit(iced::ContentFit::Contain)
                         .into()
                 } else {
@@ -1533,50 +2037,65 @@ fn build_pages_strip<'a>(
                             .size(11.5)
                             .color(t.text_muted),
                     )
-                    .width(114)
-                    .height(154)
+                    .width(Length::Fixed(box_w))
+                    .height(Length::Fixed(box_h))
                     .center_x(Length::Fill)
                     .center_y(Length::Fill)
                     .style(glass_recessed_style(t, 6.0))
                     .into()
                 };
 
-                let thumb_frame =
-                    container(thumb_el)
-                        .padding(2)
-                        .style(move |_| container::Style {
-                            text_color: None,
-                            background: Some(iced::Background::Color(Color::WHITE)),
-                            border: iced::Border {
-                                color: if is_cur { t.accent } else { t.hairline },
-                                width: if is_cur { 2.0 } else { 1.0 },
-                                radius: 8.0.into(),
-                            },
-                            shadow: if t.is_lite {
-                                iced::Shadow::default()
-                            } else {
-                                iced::Shadow {
-                                    color: if is_cur {
-                                        Color::from_rgba(t.accent.r, t.accent.g, t.accent.b, 0.36)
-                                    } else {
-                                        t.shadow_color
-                                    },
-                                    offset: iced::Vector::new(0.0, 4.0),
-                                    blur_radius: 12.0,
-                                }
-                            },
-                            snap: t.is_lite,
-                        });
+                let thumb_frame = container(thumb_el)
+                    .padding(2)
+                    .style(move |_| container::Style {
+                        text_color: None,
+                        background: Some(iced::Background::Color(Color::WHITE)),
+                        border: iced::Border {
+                            color: if is_cur { t.accent } else { t.hairline },
+                            width: if is_cur { 2.0 } else { 1.0 },
+                            radius: 8.0.into(),
+                        },
+                        shadow: if t.is_lite {
+                            iced::Shadow::default()
+                        } else {
+                            iced::Shadow {
+                                color: if is_cur {
+                                    Color::from_rgba(t.accent.r, t.accent.g, t.accent.b, 0.36)
+                                } else {
+                                    t.shadow_color
+                                },
+                                offset: iced::Vector::new(0.0, 4.0),
+                                blur_radius: 12.0,
+                            }
+                        },
+                        snap: t.is_lite,
+                    });
+
+                // Avoid nested button-inside-button: thumbnail preview is clickable to jump,
+                // and rotate/delete controls sit cleanly as sibling buttons below!
+                let thumb_btn = button(thumb_frame)
+                    .padding(0)
+                    .style(ghost_btn_style(t, false, 10.0))
+                    .on_press(Message::GoToPage(page_num));
 
                 let label_row = row![
-                    text(if vi {
-                        format!("Trang {page_num}")
-                    } else {
-                        format!("Page {page_num}")
-                    })
-                    .font(if is_cur { UI_SEMIBOLD } else { UI_MEDIUM })
-                    .size(10.5)
-                    .color(if is_cur { t.accent } else { t.text_secondary }),
+                    button(
+                        text(if vi {
+                            format!("Trang {page_num}")
+                        } else {
+                            format!("Page {page_num}")
+                        })
+                        .font(if is_cur { UI_SEMIBOLD } else { UI_MEDIUM })
+                        .size(10.5)
+                        .color(if is_cur {
+                            t.accent
+                        } else {
+                            t.text_secondary
+                        }),
+                    )
+                    .padding(Padding::from([2, 3]))
+                    .style(ghost_btn_style(t, false, 6.0))
+                    .on_press(Message::GoToPage(page_num)),
                     Space::new().width(Length::Fill),
                     button(icon_tinted(IconKind::RotateCw, 10.5, t.text_muted))
                         .padding(2)
@@ -1591,14 +2110,12 @@ fn build_pages_strip<'a>(
                 .align_y(Alignment::Center);
 
                 list = list.push(
-                    button(
-                        column![thumb_frame, label_row]
+                    container(
+                        column![thumb_btn, label_row]
                             .spacing(5)
                             .align_x(Alignment::Center),
                     )
-                    .padding(Padding::from([5, 5]))
-                    .style(ghost_btn_style(t, false, 11.0))
-                    .on_press(Message::GoToPage(page_num)),
+                    .padding(Padding::from([4, 4])),
                 );
             }
             scrollable(list)
@@ -1623,31 +2140,77 @@ fn build_pages_strip<'a>(
             .on_press(Message::AddQuickBookmark)]
             .spacing(5);
 
-            for bm in &tab.bookmarks {
-                list = list.push(
-                    button(
+            for (idx, bm) in tab.bookmarks.iter().enumerate() {
+                if app.bookmark_rename_idx == Some(idx) {
+                    list = list.push(
                         row![
-                            text(truncate_label(&bm.title, 16))
-                                .size(11.0)
-                                .color(t.text_primary),
-                            Space::new().width(Length::Fill),
-                            text(format!("p.{}", bm.page_number))
-                                .size(9.8)
-                                .font(MONO_REGULAR)
-                                .color(t.text_muted),
+                            text_input(
+                                if vi {
+                                    "Tên dấu trang..."
+                                } else {
+                                    "Bookmark title..."
+                                },
+                                &app.bookmark_rename_draft,
+                            )
+                            .size(10.8)
+                            .padding(Padding::from([4, 6]))
+                            .style(glass_input_style(t))
+                            .on_input(Message::BookmarkRenameDraftChanged)
+                            .on_submit(Message::CommitRenameBookmark),
+                            button(icon_tinted(IconKind::Check, 11.0, t.accent))
+                                .padding(4)
+                                .style(ghost_btn_style(t, false, 6.0))
+                                .on_press(Message::CommitRenameBookmark),
                         ]
+                        .spacing(3)
                         .align_y(Alignment::Center),
-                    )
-                    .width(Length::Fill)
-                    .padding(Padding {
-                        top: 5.0,
-                        right: 7.0,
-                        bottom: 5.0,
-                        left: 7.0 + (bm.depth.min(3) as f32 * 8.0),
-                    })
-                    .style(ghost_btn_style(t, false, 8.0))
-                    .on_press(Message::GoToPage(bm.page_number)),
-                );
+                    );
+                } else {
+                    list = list.push(
+                        row![
+                            button(
+                                row![
+                                    text(truncate_label(&bm.title, 12))
+                                        .size(10.8)
+                                        .color(t.text_primary),
+                                    Space::new().width(Length::Fill),
+                                    text(format!("p.{}", bm.page_number))
+                                        .size(9.5)
+                                        .font(MONO_REGULAR)
+                                        .color(t.text_muted),
+                                ]
+                                .align_y(Alignment::Center),
+                            )
+                            .width(Length::Fill)
+                            .padding(Padding {
+                                top: 4.0,
+                                right: 5.0,
+                                bottom: 4.0,
+                                left: 6.0 + (bm.depth.min(2) as f32 * 6.0),
+                            })
+                            .style(ghost_btn_style(t, false, 7.0))
+                            .on_press(Message::GoToPage(bm.page_number)),
+                            button(icon_tinted(IconKind::ChevronUp, 9.5, t.text_muted))
+                                .padding(2)
+                                .style(ghost_btn_style(t, false, 5.0))
+                                .on_press(Message::MoveBookmark { idx, delta: -1 }),
+                            button(icon_tinted(IconKind::ChevronDown, 9.5, t.text_muted))
+                                .padding(2)
+                                .style(ghost_btn_style(t, false, 5.0))
+                                .on_press(Message::MoveBookmark { idx, delta: 1 }),
+                            button(icon_tinted(IconKind::PenLine, 9.5, t.text_muted))
+                                .padding(2)
+                                .style(ghost_btn_style(t, false, 5.0))
+                                .on_press(Message::StartRenameBookmark(idx)),
+                            button(icon_tinted(IconKind::Close, 9.5, t.text_muted))
+                                .padding(2)
+                                .style(ghost_btn_style(t, false, 5.0))
+                                .on_press(Message::DeleteBookmark(idx)),
+                        ]
+                        .spacing(1)
+                        .align_y(Alignment::Center),
+                    );
+                }
             }
             scrollable(list)
                 .height(Length::Fill)
@@ -1655,7 +2218,45 @@ fn build_pages_strip<'a>(
                 .into()
         }
         LeftDockMode::Annotations => {
-            let mut list = column![].spacing(5);
+            let filter_q = app.annot_filter_query.trim().to_lowercase();
+            let mut list = column![
+                text_input(
+                    if vi {
+                        "Lọc chú thích..."
+                    } else {
+                        "Filter annotations..."
+                    },
+                    &app.annot_filter_query,
+                )
+                .size(10.5)
+                .padding(Padding::from([4, 7]))
+                .style(glass_input_style(t))
+                .on_input(Message::AnnotFilterChanged),
+                row![
+                    button(
+                        text("MD")
+                            .font(MONO_MEDIUM)
+                            .size(9.2)
+                            .color(t.text_secondary)
+                    )
+                    .width(Length::Fill)
+                    .padding(Padding::from([3, 6]))
+                    .style(soft_btn_style(t))
+                    .on_press(Message::ExportAnnotationsFormat("md".into())),
+                    button(
+                        text("JSON")
+                            .font(MONO_MEDIUM)
+                            .size(9.2)
+                            .color(t.text_secondary)
+                    )
+                    .width(Length::Fill)
+                    .padding(Padding::from([3, 6]))
+                    .style(soft_btn_style(t))
+                    .on_press(Message::ExportAnnotationsFormat("json".into())),
+                ]
+                .spacing(4),
+            ]
+            .spacing(5);
             if tab.annotations.is_empty() && tab.text_edits.is_empty() {
                 list = list.push(
                     text(if vi {
@@ -1668,33 +2269,103 @@ fn build_pages_strip<'a>(
                 );
             } else {
                 for ann in &tab.annotations {
-                    list = list.push(
-                        container(
-                            row![
-                                column![
-                                    text(format!("{} · p.{}", ann.kind.to_uppercase(), ann.page_number))
-                                        .size(9.5)
-                                        .font(MONO_MEDIUM)
-                                        .color(t.accent),
-                                    text(if ann.text.is_empty() {
-                                        "Vector overlay"
+                    if !filter_q.is_empty()
+                        && !ann.text.to_lowercase().contains(&filter_q)
+                        && !ann.kind.to_lowercase().contains(&filter_q)
+                    {
+                        continue;
+                    }
+                    let is_sel = tab.selected_item_id == Some(ann.id);
+                    let mut card_col = column![row![
+                        button(
+                            column![
+                                text(format!(
+                                    "{} · p.{}{}",
+                                    ann.kind.to_uppercase(),
+                                    ann.page_number,
+                                    if ann.native_obj_num.is_some() {
+                                        " · ISO"
                                     } else {
-                                        ann.text.as_str()
-                                    })
-                                    .size(10.8)
-                                    .color(t.text_primary),
-                                ]
-                                .spacing(2),
-                                Space::new().width(Length::Fill),
-                                button(icon_tinted(IconKind::Close, 10.0, t.text_muted))
-                                    .padding(2)
-                                    .style(ghost_btn_style(t, false, 6.0))
-                                    .on_press(Message::DeleteAnnotation(ann.id)),
+                                        ""
+                                    }
+                                ))
+                                .size(9.2)
+                                .font(MONO_MEDIUM)
+                                .color(t.accent),
+                                text(if ann.text.is_empty() {
+                                    "ISO 32000 Annot"
+                                } else {
+                                    ann.text.as_str()
+                                })
+                                .size(10.6)
+                                .color(t.text_primary),
                             ]
-                            .align_y(Alignment::Center),
+                            .spacing(2),
                         )
-                        .padding(Padding::from([6, 8]))
-                        .style(glass_recessed_style(t, 9.0)),
+                        .width(Length::Fill)
+                        .padding(0)
+                        .style(ghost_btn_style(t, false, 6.0))
+                        .on_press(Message::SelectAnnotationItem {
+                            id: ann.id,
+                            page: ann.page_number,
+                        }),
+                        button(icon_tinted(IconKind::Close, 10.0, t.text_muted))
+                            .padding(2)
+                            .style(ghost_btn_style(t, false, 6.0))
+                            .on_press(Message::DeleteAnnotation(ann.id)),
+                    ]
+                    .align_y(Alignment::Center)]
+                    .spacing(4);
+
+                    for rep in &ann.replies {
+                        card_col = card_col.push(
+                            container(
+                                column![
+                                    text(format!("↳ {}", rep.author))
+                                        .font(MONO_MEDIUM)
+                                        .size(8.8)
+                                        .color(t.text_muted),
+                                    text(rep.text.as_str()).size(10.0).color(t.text_secondary),
+                                ]
+                                .spacing(1),
+                            )
+                            .width(Length::Fill)
+                            .padding(Padding::from([3, 6]))
+                            .style(glass_recessed_style(t, 6.0)),
+                        );
+                    }
+
+                    if is_sel {
+                        card_col = card_col.push(
+                            row![
+                                text_input(
+                                    if vi {
+                                        "Phản hồi /IRT..."
+                                    } else {
+                                        "Add reply..."
+                                    },
+                                    &app.reply_draft,
+                                )
+                                .size(10.2)
+                                .padding(Padding::from([4, 6]))
+                                .style(glass_input_style(t))
+                                .on_input(Message::ReplyDraftChanged)
+                                .on_submit(Message::AddAnnotationReply(ann.id)),
+                                button(text("+").size(11.0).color(t.active_fg()))
+                                    .padding(Padding::from([3, 7]))
+                                    .style(ghost_btn_style(t, true, 6.0))
+                                    .on_press(Message::AddAnnotationReply(ann.id)),
+                            ]
+                            .spacing(3)
+                            .align_y(Alignment::Center),
+                        );
+                    }
+
+                    list = list.push(
+                        container(card_col)
+                            .width(Length::Fill)
+                            .padding(Padding::from([6, 8]))
+                            .style(glass_recessed_style(t, 9.0)),
                     );
                 }
             }
@@ -1703,6 +2374,7 @@ fn build_pages_strip<'a>(
                 .style(quiet_scrollable_style(t))
                 .into()
         }
+        LeftDockMode::Attachments => build_attachments_dock_view(app, t, tab),
     };
 
     let footer = button(
@@ -1748,7 +2420,11 @@ fn build_right_workstation_inspector<'a>(
                     .font(if active { UI_SEMIBOLD } else { UI_MEDIUM })
                     .size(10.5)
                     .color(if active {
-                        if t.is_dark { t.accent } else { Color::WHITE }
+                        if t.is_dark {
+                            t.accent
+                        } else {
+                            Color::WHITE
+                        }
                     } else {
                         t.text_secondary
                     }),
@@ -1765,10 +2441,11 @@ fn build_right_workstation_inspector<'a>(
 
     let mode_strip = container(
         row![
-            tab_btn(if vi { "Kiểm tra" } else { "Audit" }, RightInspectorTab::Audit),
-            tab_btn(if vi { "Ký X.509" } else { "Sign" }, RightInspectorTab::SignX509),
-            tab_btn(if vi { "Che PII" } else { "Redact" }, RightInspectorTab::Redact),
+            tab_btn(if vi { "Kiểm" } else { "Audit" }, RightInspectorTab::Audit),
+            tab_btn(if vi { "Ký" } else { "Sign" }, RightInspectorTab::SignX509),
+            tab_btn(if vi { "PII" } else { "Redact" }, RightInspectorTab::Redact),
             tab_btn(if vi { "Tìm" } else { "Find" }, RightInspectorTab::Search),
+            tab_btn("Form", RightInspectorTab::Forms),
         ]
         .spacing(2),
     )
@@ -1780,6 +2457,7 @@ fn build_right_workstation_inspector<'a>(
         RightInspectorTab::SignX509 => build_inspector_sign_view(app, t, ms, tab),
         RightInspectorTab::Redact => build_inspector_redact_view(app, t, ms, tab),
         RightInspectorTab::Search => build_inspector_search_view(app, t, tab),
+        RightInspectorTab::Forms => build_inspector_forms_view(app, t, ms, tab),
     };
 
     // Sticky Workstation Primary & Secondary Actions (matches reference bottom-right CTA stack!)
@@ -1874,47 +2552,36 @@ fn build_inspector_audit_view<'a>(
 ) -> Element<'a, Message> {
     let vi = app.is_vietnamese;
 
-    // 1. SIGNATURE & REDACTION AUDIT CARD
+    // 1. SIGNATURE & REDACTION AUDIT CARD (Truthful 4-state cryptographic status!)
     let sig_card: Element<'a, Message> = if let Some(sig) = tab.signatures.last() {
-        let valid = sig.byte_range_valid;
-        let (bg, bd, fg) = if valid {
-            (ms.ok_bg, ms.ok, ms.ok_text)
-        } else {
-            (ms.danger_bg, ms.danger, ms.danger_text)
-        };
-        let cn = if sig.signer_name.is_empty() {
-            sig.field_name.as_str()
-        } else {
+        let (badge_title, bg, bd, fg) = signature_status_badge(sig.verification_status, ms, vi);
+        let cn = if !sig.cert_subject.is_empty() {
+            sig.cert_subject.as_str()
+        } else if !sig.signer_name.is_empty() {
             sig.signer_name.as_str()
+        } else {
+            sig.field_name.as_str()
         };
         let sub = if sig.sub_filter.is_empty() {
-            "PAdES-B-LT"
+            "PAdES-B-B"
         } else {
             sig.sub_filter.as_str()
         };
+        let alg_line = if sig.cert_algorithm.is_empty() {
+            format!("{sub} · SHA-256")
+        } else {
+            format!("{sub} · {}", sig.cert_algorithm)
+        };
         container(
             column![
-                text(if valid {
-                    if vi {
-                        "✓ Chứng thư X.509 Hợp lệ"
-                    } else {
-                        "✓ X.509 Certificate Valid"
-                    }
-                } else if vi {
-                    "⚠ Chữ ký X.509 Bị Thay Đổi"
-                } else {
-                    "⚠ X.509 Signature Altered"
-                })
-                .font(UI_SEMIBOLD)
-                .size(12.0)
-                .color(fg),
+                text(badge_title).font(UI_SEMIBOLD).size(11.8).color(fg),
                 text(format!("CN={}", truncate_label(cn, 26)))
                     .font(MONO_REGULAR)
                     .size(10.0)
                     .color(t.text_primary),
-                text(format!("{sub} · SHA-256"))
+                text(alg_line)
                     .font(MONO_REGULAR)
-                    .size(9.8)
+                    .size(9.6)
                     .color(t.text_secondary),
             ]
             .spacing(3),
@@ -1950,7 +2617,7 @@ fn build_inspector_audit_view<'a>(
                     text(if vi { "Ký ngay" } else { "Sign" })
                         .font(UI_SEMIBOLD)
                         .size(10.5)
-                        .color(t.accent),
+                        .color(t.active_fg()),
                 )
                 .padding(Padding::from([4, 9]))
                 .style(ghost_btn_style(t, true, 999.0))
@@ -1979,7 +2646,11 @@ fn build_inspector_audit_view<'a>(
             text(if vi { "+ Vẽ vùng" } else { "+ Mark" })
                 .font(MONO_MEDIUM)
                 .size(9.5)
-                .color(t.accent),
+                .color(if app.tool == ActiveTool::Redact {
+                    t.active_fg()
+                } else {
+                    t.accent
+                }),
         )
         .padding(Padding::from([2, 6]))
         .style(ghost_btn_style(t, app.tool == ActiveTool::Redact, 6.0))
@@ -2003,10 +2674,7 @@ fn build_inspector_audit_view<'a>(
             .size(11.0)
             .color(t.text_primary),
             Space::new().width(Length::Fill),
-            text(st_label)
-                .font(MONO_MEDIUM)
-                .size(10.0)
-                .color(st_col),
+            text(st_label).font(MONO_MEDIUM).size(10.0).color(st_col),
         ]
         .spacing(5)
         .align_y(Alignment::Center);
@@ -2046,12 +2714,7 @@ fn build_inspector_audit_view<'a>(
                 .on_press(Message::ScrubMetadata)
                 .into()
             } else {
-                Element::from(
-                    text("CLEAN")
-                        .font(MONO_MEDIUM)
-                        .size(10.0)
-                        .color(ms.ok_text),
-                )
+                Element::from(text("CLEAN").font(MONO_MEDIUM).size(10.0).color(ms.ok_text))
             },
         ]
         .align_y(Alignment::Center),
@@ -2109,19 +2772,104 @@ fn build_inspector_audit_view<'a>(
                     )
                     .width(Length::Fill)
                     .padding(Padding::from([4, 0]))
-                    .style(ghost_btn_style(t, app.text_bold, 8.0))
+                    .style(ghost_btn_style(t, app.text_bold, 7.0))
                     .on_press(Message::ToggleTextBold),
                     button(
-                        container(text("Mono").size(11.0).font(MONO_MEDIUM))
+                        container(text("I").size(12.0).font(UI_SEMIBOLD))
                             .width(Length::Fill)
                             .center_x(Length::Fill),
                     )
                     .width(Length::Fill)
                     .padding(Padding::from([4, 0]))
-                    .style(ghost_btn_style(t, app.text_mono, 8.0))
+                    .style(ghost_btn_style(t, app.text_italic, 7.0))
+                    .on_press(Message::ToggleTextItalic),
+                    button(
+                        container(text("U").size(12.0).font(UI_SEMIBOLD))
+                            .width(Length::Fill)
+                            .center_x(Length::Fill),
+                    )
+                    .width(Length::Fill)
+                    .padding(Padding::from([4, 0]))
+                    .style(ghost_btn_style(t, app.text_underline, 7.0))
+                    .on_press(Message::ToggleTextUnderline),
+                    button(
+                        container(text("S").size(12.0).font(UI_SEMIBOLD))
+                            .width(Length::Fill)
+                            .center_x(Length::Fill),
+                    )
+                    .width(Length::Fill)
+                    .padding(Padding::from([4, 0]))
+                    .style(ghost_btn_style(t, app.text_strike, 7.0))
+                    .on_press(Message::ToggleTextStrike),
+                    button(
+                        container(text("Mono").size(10.0).font(MONO_MEDIUM))
+                            .width(Length::Fill)
+                            .center_x(Length::Fill),
+                    )
+                    .width(Length::Fill)
+                    .padding(Padding::from([4, 0]))
+                    .style(ghost_btn_style(t, app.text_mono, 7.0))
                     .on_press(Message::ToggleTextMono),
                 ]
-                .spacing(6),
+                .spacing(4),
+                row![
+                    button(
+                        text(format!("Align: {}", app.text_align))
+                            .font(MONO_MEDIUM)
+                            .size(9.5)
+                    )
+                    .padding(Padding::from([3, 7]))
+                    .style(soft_btn_style(t))
+                    .on_press(Message::CycleTextAlign),
+                    button(text("Box BG").font(MONO_MEDIUM).size(9.5))
+                        .padding(Padding::from([3, 7]))
+                        .style(soft_btn_style(t))
+                        .on_press(Message::ToggleTextBgFill),
+                    button(text("↻15°").font(MONO_MEDIUM).size(9.5))
+                        .padding(Padding::from([3, 6]))
+                        .style(soft_btn_style(t))
+                        .on_press(Message::TextRotationDelta(15.0)),
+                    button(text("Dup").font(MONO_MEDIUM).size(9.5))
+                        .padding(Padding::from([3, 6]))
+                        .style(soft_btn_style(t))
+                        .on_press(Message::DuplicateSelectedItem),
+                ]
+                .spacing(4),
+                {
+                    let mut font_row =
+                        row![button(text("Built-in").font(MONO_MEDIUM).size(9.2).color(
+                            if app.active_font_path.is_none() {
+                                t.active_fg()
+                            } else {
+                                t.text_secondary
+                            }
+                        ),)
+                        .padding(Padding::from([3, 6]))
+                        .style(ghost_btn_style(t, app.active_font_path.is_none(), 6.0))
+                        .on_press(Message::SelectTextSystemFont(None))]
+                        .spacing(4);
+                    for sf in app.system_fonts.iter().take(6) {
+                        let is_act =
+                            app.active_font_path.as_deref() == Some(sf.default_path.as_str());
+                        font_row = font_row.push(
+                            button(text(truncate_label(&sf.family, 10)).size(9.5).color(
+                                if is_act {
+                                    t.active_fg()
+                                } else {
+                                    t.text_secondary
+                                },
+                            ))
+                            .padding(Padding::from([3, 6]))
+                            .style(ghost_btn_style(t, is_act, 6.0))
+                            .on_press(Message::SelectTextSystemFont(Some(sf.default_path.clone()))),
+                        );
+                    }
+                    scrollable(font_row)
+                        .direction(scrollable::Direction::Horizontal(
+                            scrollable::Scrollbar::new().width(2).scroller_width(2),
+                        ))
+                        .style(quiet_scrollable_style(t))
+                },
                 text_input(
                     if vi {
                         "Nhấp lên trang để thêm chữ..."
@@ -2149,7 +2897,7 @@ fn build_inspector_audit_view<'a>(
                     Message::SetStrokeColor(hex.to_string()),
                 ));
             }
-            column![
+            let mut prop_col = column![
                 workstation_section_label(
                     t,
                     if vi {
@@ -2192,18 +2940,179 @@ fn build_inspector_audit_view<'a>(
                 ]
                 .spacing(3),
                 checkbox(app.tool_dashed)
-                    .label(if vi { "Nét đứt (Dashed)" } else { "Dashed line" })
+                    .label(if vi {
+                        "Nét đứt (Dashed)"
+                    } else {
+                        "Dashed line"
+                    })
                     .size(14.0)
                     .text_size(11.0)
                     .style(studio_checkbox_style(t))
                     .on_toggle(Message::SetToolDashed),
+                checkbox(app.flatten_on_save)
+                    .label(if vi {
+                        "Làm phẳng chú thích khi Lưu (Flatten)"
+                    } else {
+                        "Flatten annotations on Save"
+                    })
+                    .size(14.0)
+                    .text_size(11.0)
+                    .style(studio_checkbox_style(t))
+                    .on_toggle(Message::ToggleFlattenOnSave),
+                row![
+                    button(text("Squig").font(MONO_MEDIUM).size(9.0))
+                        .padding(Padding::from([3, 5]))
+                        .style(ghost_btn_style(t, app.tool == ActiveTool::Squiggly, 6.0))
+                        .on_press(Message::SelectTool(ActiveTool::Squiggly)),
+                    button(text("Ellip").font(MONO_MEDIUM).size(9.0))
+                        .padding(Padding::from([3, 5]))
+                        .style(ghost_btn_style(t, app.tool == ActiveTool::Ellipse, 6.0))
+                        .on_press(Message::SelectTool(ActiveTool::Ellipse)),
+                    button(text("Line").font(MONO_MEDIUM).size(9.0))
+                        .padding(Padding::from([3, 5]))
+                        .style(ghost_btn_style(t, app.tool == ActiveTool::Line, 6.0))
+                        .on_press(Message::SelectTool(ActiveTool::Line)),
+                    button(text("Poly").font(MONO_MEDIUM).size(9.0))
+                        .padding(Padding::from([3, 5]))
+                        .style(ghost_btn_style(t, app.tool == ActiveTool::Polygon, 6.0))
+                        .on_press(Message::SelectTool(ActiveTool::Polygon)),
+                    button(text("Call").font(MONO_MEDIUM).size(9.0))
+                        .padding(Padding::from([3, 5]))
+                        .style(ghost_btn_style(t, app.tool == ActiveTool::Callout, 6.0))
+                        .on_press(Message::SelectTool(ActiveTool::Callout)),
+                ]
+                .spacing(3),
+                row![
+                    button(
+                        text(if vi { "Đo KC" } else { "Dist" })
+                            .font(MONO_MEDIUM)
+                            .size(9.0)
+                    )
+                    .padding(Padding::from([3, 5]))
+                    .style(ghost_btn_style(
+                        t,
+                        app.tool == ActiveTool::MeasureDistance,
+                        6.0
+                    ))
+                    .on_press(Message::SelectTool(ActiveTool::MeasureDistance)),
+                    button(
+                        text(if vi { "Chu vi" } else { "Perim" })
+                            .font(MONO_MEDIUM)
+                            .size(9.0)
+                    )
+                    .padding(Padding::from([3, 5]))
+                    .style(ghost_btn_style(
+                        t,
+                        app.tool == ActiveTool::MeasurePerimeter,
+                        6.0
+                    ))
+                    .on_press(Message::SelectTool(ActiveTool::MeasurePerimeter)),
+                    button(
+                        text(if vi { "Diện tích" } else { "Area" })
+                            .font(MONO_MEDIUM)
+                            .size(9.0)
+                    )
+                    .padding(Padding::from([3, 5]))
+                    .style(ghost_btn_style(t, app.tool == ActiveTool::MeasureArea, 6.0))
+                    .on_press(Message::SelectTool(ActiveTool::MeasureArea)),
+                    button(
+                        text(app.measure_unit.suffix())
+                            .font(MONO_MEDIUM)
+                            .size(9.2)
+                            .color(t.accent)
+                    )
+                    .padding(Padding::from([3, 6]))
+                    .style(soft_btn_style(t))
+                    .on_press(Message::CycleMeasureUnit),
+                    button(
+                        text(if vi { "+Ảnh" } else { "+Img" })
+                            .font(MONO_MEDIUM)
+                            .size(9.0)
+                    )
+                    .padding(Padding::from([3, 5]))
+                    .style(soft_btn_style(t))
+                    .on_press(Message::InsertImageOverlayDialog),
+                ]
+                .spacing(3),
+                if app.tool.is_measurement() {
+                    Element::from(
+                        row![
+                            text(if vi { "Tỷ lệ đo:" } else { "Scale:" })
+                                .size(10.2)
+                                .color(t.text_secondary),
+                            text_input("1.0", &app.measure_scale_input)
+                                .width(Length::Fixed(64.0))
+                                .size(10.5)
+                                .padding(Padding::from([3, 6]))
+                                .style(glass_input_style(t))
+                                .on_input(Message::MeasureScaleChanged),
+                        ]
+                        .spacing(6)
+                        .align_y(Alignment::Center),
+                    )
+                } else {
+                    Space::new().height(0).into()
+                },
             ]
-            .spacing(8)
-            .into()
+            .spacing(8);
+
+            // Editable Sticky Note content OR Stamp Presets + Custom Stamp text!
+            let sel_ann = tab.selected_annotation();
+            if app.tool == ActiveTool::Stamp || sel_ann.is_some_and(|a| a.kind == "stamp") {
+                let mut preset_row = row![].spacing(4);
+                for preset in ["ĐÃ DUYỆT", "APPROVED", "CONFIDENTIAL", "DRAFT"] {
+                    let act = app.stamp_label.eq_ignore_ascii_case(preset);
+                    preset_row = preset_row.push(
+                        button(text(preset).font(MONO_MEDIUM).size(9.0).color(if act {
+                            t.active_fg()
+                        } else {
+                            t.text_secondary
+                        }))
+                        .padding(Padding::from([3, 5]))
+                        .style(ghost_btn_style(t, act, 6.0))
+                        .on_press(Message::SetStampLabel(preset.to_string())),
+                    );
+                }
+                let stamp_val = sel_ann
+                    .filter(|a| a.kind == "stamp")
+                    .map(|a| a.text.as_str())
+                    .unwrap_or(app.stamp_label.as_str());
+                prop_col = prop_col.push(preset_row).push(
+                    text_input(
+                        if vi {
+                            "Nội dung con dấu..."
+                        } else {
+                            "Custom stamp text..."
+                        },
+                        stamp_val,
+                    )
+                    .size(11.2)
+                    .padding(Padding::from([5, 8]))
+                    .style(glass_input_style(t))
+                    .on_input(Message::SetStampLabel),
+                );
+            } else if let Some(ann) = sel_ann.filter(|a| a.kind == "note") {
+                prop_col = prop_col.push(
+                    text_input(
+                        if vi {
+                            "Nội dung ghi chú dán..."
+                        } else {
+                            "Sticky note text..."
+                        },
+                        &ann.text,
+                    )
+                    .size(11.2)
+                    .padding(Padding::from([5, 8]))
+                    .style(glass_input_style(t))
+                    .on_input(Message::EditSelectedAnnotationText),
+                );
+            }
+
+            prop_col.into()
         };
 
     // 4. JETBRAINS MONO TABULAR DOCUMENT TELEMETRY
-    let dpi = (72.0 * tab.zoom * 1.35).round() as u32;
+    let dpi = (72.0 * tab.zoom * app.scale_factor).round() as u32;
     let size_kb = tab.file_size_bytes() as f64 / 1024.0;
     let size_str = if size_kb >= 1024.0 {
         format!("{:.2} MB", size_kb / 1024.0)
@@ -2243,7 +3152,7 @@ fn build_inspector_audit_view<'a>(
             enc_str,
             t.text_primary,
         ),
-        telemetry_kv_row(t, "Digest", "SHA-256 ✓".to_string(), ms.ok_text),
+        telemetry_kv_row(t, "SHA-256", tab.doc_sha256_short.clone(), t.text_secondary,),
         telemetry_kv_row(
             t,
             if vi { "Bộ nhớ" } else { "Memory" },
@@ -2305,43 +3214,40 @@ fn build_inspector_sign_view<'a>(
         );
     } else {
         for sig in &tab.signatures {
-            let valid = sig.byte_range_valid;
-            let (bg, bd, fg) = if valid {
-                (ms.ok_bg, ms.ok, ms.ok_text)
+            let (badge_title, bg, bd, fg) = signature_status_badge(sig.verification_status, ms, vi);
+            let fp_preview = if sig.cert_fingerprint_sha256.len() >= 14 {
+                format!("{}...", sig.cert_fingerprint_sha256[..14].to_lowercase())
+            } else if sig.sha256_hex.len() >= 14 {
+                format!("{}...", sig.sha256_hex[..14].to_lowercase())
             } else {
-                (ms.danger_bg, ms.danger, ms.danger_text)
+                "—".to_string()
             };
-            let sha_preview = if sig.sha256_hex.len() >= 14 {
-                format!("{}...", &sig.sha256_hex[..14].to_lowercase())
+            let subj = if !sig.cert_subject.is_empty() {
+                sig.cert_subject.as_str()
             } else {
-                sig.sha256_hex.clone()
+                sig.signer_name.as_str()
+            };
+            let issuer = if !sig.cert_issuer.is_empty() {
+                sig.cert_issuer.as_str()
+            } else {
+                "—"
             };
             sig_list = sig_list.push(
                 container(
                     column![
-                        text(if valid {
-                            format!("✓ {}", sig.signer_name)
-                        } else {
-                            format!("⚠ {}", sig.signer_name)
-                        })
-                        .font(UI_SEMIBOLD)
-                        .size(11.5)
-                        .color(fg),
-                        text(format!("{} · {}", sig.field_name, sig.sub_filter))
+                        text(badge_title).font(UI_SEMIBOLD).size(11.2).color(fg),
+                        text(format!("CN={subj} · {}", sig.cert_algorithm))
+                            .font(UI_MEDIUM)
+                            .size(10.5)
+                            .color(t.text_primary),
+                        text(format!("Issuer: {issuer} · {}", sig.sub_filter))
                             .font(MONO_REGULAR)
-                            .size(9.5)
+                            .size(9.3)
                             .color(t.text_secondary),
-                        text(format!(
-                            "SHA256: {sha_preview} · {}",
-                            if sig.covers_whole_document {
-                                "Full Doc"
-                            } else {
-                                "Incremental"
-                            }
-                        ))
-                        .font(MONO_REGULAR)
-                        .size(9.5)
-                        .color(t.text_muted),
+                        text(format!("FP: {fp_preview}"))
+                            .font(MONO_REGULAR)
+                            .size(9.2)
+                            .color(t.text_muted),
                     ]
                     .spacing(2),
                 )
@@ -2352,13 +3258,182 @@ fn build_inspector_sign_view<'a>(
         }
     }
 
+    // X.509 Certificate Manager (.p12/.pfx Import OR Self-Signed RSA-2048 / ECDSA-P256 Generator)
+    let mut cert_mgr = column![workstation_section_label(
+        t,
+        if vi {
+            "CHỨNG THƯ SỐ X.509 (.P12 / TỰ KÝ)"
+        } else {
+            "X.509 SIGNING CERTIFICATE (.P12 / SELF-SIGNED)"
+        }
+    )]
+    .spacing(6);
+
+    if let Some(ref id) = app.active_signing_identity {
+        let fp_short = if id.fingerprint_sha256.len() >= 12 {
+            &id.fingerprint_sha256[..12]
+        } else {
+            &id.fingerprint_sha256
+        };
+        cert_mgr = cert_mgr.push(
+            container(
+                column![
+                    text(format!("✓ {} ({})", id.subject_cn, id.algorithm))
+                        .font(UI_SEMIBOLD)
+                        .size(11.0)
+                        .color(ms.ok_text),
+                    text(format!(
+                        "{} · FP:{fp_short}",
+                        if id.is_self_signed {
+                            if vi {
+                                "Tự ký"
+                            } else {
+                                "Self-Signed"
+                            }
+                        } else {
+                            id.issuer_cn.as_str()
+                        }
+                    ))
+                    .font(MONO_REGULAR)
+                    .size(9.3)
+                    .color(t.text_secondary),
+                ]
+                .spacing(2),
+            )
+            .width(Length::Fill)
+            .padding(8)
+            .style(status_card_style(ms.ok_bg, ms.ok, 9.0)),
+        );
+    }
+
+    cert_mgr = cert_mgr.push(
+        text_input(
+            if vi {
+                "Tổ chức chứng thư (O=)"
+            } else {
+                "Certificate Organization (O=)"
+            },
+            &app.cert_gen_org,
+        )
+        .size(10.8)
+        .padding(Padding::from([5, 8]))
+        .style(glass_input_style(t))
+        .on_input(Message::CertOrgChanged),
+    );
+
+    cert_mgr = cert_mgr.push(
+        row![
+            button(
+                text(if vi { "Nạp .p12/.pfx" } else { "Import .p12" })
+                    .size(10.5)
+                    .color(t.text_primary),
+            )
+            .width(Length::Fill)
+            .padding(Padding::from([5, 8]))
+            .style(soft_btn_style(t))
+            .on_press(Message::ImportP12CertDialog),
+            button(
+                text(if vi {
+                    "Tạo Tự Ký"
+                } else {
+                    "Gen Self-Sign"
+                })
+                .size(10.5)
+                .color(t.active_fg()),
+            )
+            .width(Length::Fill)
+            .padding(Padding::from([5, 8]))
+            .style(ghost_btn_style(t, true, 8.0))
+            .on_press(Message::GenerateSelfSignedCert),
+        ]
+        .spacing(5),
+    );
+
+    cert_mgr = cert_mgr.push(
+        row![
+            button(text("ECDSA-P256").font(MONO_MEDIUM).size(9.5).color(
+                if app.cert_gen_algo == SigningKeyAlgorithm::EcdsaP256 {
+                    t.active_fg()
+                } else {
+                    t.text_secondary
+                }
+            ),)
+            .width(Length::Fill)
+            .padding(Padding::from([4, 6]))
+            .style(ghost_btn_style(
+                t,
+                app.cert_gen_algo == SigningKeyAlgorithm::EcdsaP256,
+                7.0
+            ))
+            .on_press(Message::CertAlgoSelected(SigningKeyAlgorithm::EcdsaP256)),
+            button(text("RSA-2048").font(MONO_MEDIUM).size(9.5).color(
+                if app.cert_gen_algo == SigningKeyAlgorithm::Rsa2048 {
+                    t.active_fg()
+                } else {
+                    t.text_secondary
+                }
+            ),)
+            .width(Length::Fill)
+            .padding(Padding::from([4, 6]))
+            .style(ghost_btn_style(
+                t,
+                app.cert_gen_algo == SigningKeyAlgorithm::Rsa2048,
+                7.0
+            ))
+            .on_press(Message::CertAlgoSelected(SigningKeyAlgorithm::Rsa2048)),
+            button(
+                text(if vi { "Xuất .p12" } else { "Export" })
+                    .font(MONO_MEDIUM)
+                    .size(9.5)
+                    .color(t.text_secondary),
+            )
+            .padding(Padding::from([4, 7]))
+            .style(soft_btn_style(t))
+            .on_press(Message::ExportP12Cert),
+        ]
+        .spacing(4),
+    );
+
+    if app.pending_p12_path.is_some() || app.active_signing_identity.is_some() {
+        cert_mgr = cert_mgr.push(
+            row![
+                text_input(
+                    if vi {
+                        "Mật khẩu .p12/.pfx"
+                    } else {
+                        ".p12/.pfx password"
+                    },
+                    &app.cert_p12_password,
+                )
+                .secure(true)
+                .size(10.8)
+                .padding(Padding::from([5, 8]))
+                .style(glass_input_style(t))
+                .on_input(Message::CertP12PasswordChanged)
+                .on_submit(Message::UnlockPendingP12),
+                button(
+                    text(if vi { "Mở" } else { "Unlock" })
+                        .size(10.5)
+                        .color(t.active_fg()),
+                )
+                .padding(Padding::from([5, 8]))
+                .style(ghost_btn_style(t, true, 7.0))
+                .on_press(Message::UnlockPendingP12),
+            ]
+            .spacing(4)
+            .align_y(Alignment::Center),
+        );
+    }
+
     let form = column![
+        cert_mgr,
+        h_divider(t),
         workstation_section_label(
             t,
             if vi {
-                "KÝ SỐ GIA TĂNG (ISO 32000)"
+                "KÝ SỐ GIA TĂNG (PAdES-B-B)"
             } else {
-                "INCREMENTAL X.509 SIGNING"
+                "INCREMENTAL PAdES-B-B SIGNING"
             }
         ),
         text(if vi {
@@ -2423,7 +3498,11 @@ fn build_inspector_redact_view<'a>(
                     IconKind::EyeOff,
                     13.5,
                     if app.tool == ActiveTool::Redact {
-                        if t.is_dark { t.accent } else { Color::WHITE }
+                        if t.is_dark {
+                            t.accent
+                        } else {
+                            Color::WHITE
+                        }
                     } else {
                         t.text_primary
                     }
@@ -2544,6 +3623,60 @@ fn build_inspector_redact_view<'a>(
             }
         ),
         tool_btn,
+        container(
+            column![
+                text(if vi {
+                    "QUÉT PII TỰ ĐỘNG (EMAIL / SĐT / CCCD / THẺ)"
+                } else {
+                    "1-CLICK PII AUTO-SCANNER (REGEX)"
+                })
+                .font(MONO_MEDIUM)
+                .size(9.5)
+                .color(t.accent),
+                text_input(
+                    if vi {
+                        "Regex tùy chỉnh (tùy chọn, VD: HD-\\d{4})"
+                    } else {
+                        "Custom regex (optional, e.g. INV-\\d{4})"
+                    },
+                    &app.pii_custom_regex,
+                )
+                .size(10.8)
+                .padding(Padding::from([5, 8]))
+                .style(glass_input_style(t))
+                .on_input(Message::PiiRegexChanged),
+                row![
+                    button(
+                        text(if vi {
+                            "Quét PII tự động"
+                        } else {
+                            "Auto-Scan PII"
+                        })
+                        .font(UI_SEMIBOLD)
+                        .size(10.8)
+                        .color(t.active_fg()),
+                    )
+                    .width(Length::Fill)
+                    .padding(Padding::from([6, 8]))
+                    .style(ghost_btn_style(t, true, 8.0))
+                    .on_press(Message::ScanPiiDocument),
+                    button(
+                        text(if vi { "+ KQ Tìm" } else { "+ Find Hits" })
+                            .font(UI_MEDIUM)
+                            .size(10.5)
+                            .color(t.text_primary),
+                    )
+                    .padding(Padding::from([6, 8]))
+                    .style(soft_btn_style(t))
+                    .on_press(Message::QueueAllSearchMatches),
+                ]
+                .spacing(5),
+            ]
+            .spacing(6),
+        )
+        .width(Length::Fill)
+        .padding(9)
+        .style(glass_recessed_style(t, 10.0)),
         text(if vi {
             "Nhãn phủ trên hộp che kín"
         } else {
@@ -2671,6 +3804,48 @@ fn build_inspector_search_view<'a>(
         ]
         .spacing(6),
         row![
+            button(
+                text("Aa")
+                    .font(MONO_MEDIUM)
+                    .size(9.8)
+                    .color(if app.search_case_sensitive {
+                        t.active_fg()
+                    } else {
+                        t.text_secondary
+                    }),
+            )
+            .padding(Padding::from([3, 7]))
+            .style(ghost_btn_style(t, app.search_case_sensitive, 6.0))
+            .on_press(Message::SearchToggleCase(!app.search_case_sensitive)),
+            button(
+                text(if vi { "Nguyên từ" } else { "Whole Word" })
+                    .font(MONO_MEDIUM)
+                    .size(9.5)
+                    .color(if app.search_whole_word {
+                        t.active_fg()
+                    } else {
+                        t.text_secondary
+                    }),
+            )
+            .padding(Padding::from([3, 7]))
+            .style(ghost_btn_style(t, app.search_whole_word, 6.0))
+            .on_press(Message::SearchToggleWholeWord(!app.search_whole_word)),
+            button(
+                text(".* Regex")
+                    .font(MONO_MEDIUM)
+                    .size(9.5)
+                    .color(if app.search_use_regex {
+                        t.active_fg()
+                    } else {
+                        t.text_secondary
+                    }),
+            )
+            .padding(Padding::from([3, 7]))
+            .style(ghost_btn_style(t, app.search_use_regex, 6.0))
+            .on_press(Message::SearchToggleRegex(!app.search_use_regex)),
+        ]
+        .spacing(4),
+        row![
             text(format!(
                 "{} {}",
                 tab.search_matches.len(),
@@ -2716,16 +3891,18 @@ fn build_bottom_workstation_dock<'a>(
     t: StudioTokens,
     ms: StudioTheme,
 ) -> Element<'a, Message> {
-    let frost_pct = (app.glass.backdrop_frost * 100.0).round() as u32;
-    let menu_pct = (app.glass.menu_expanded_frost * 100.0).round() as u32;
-
-    let mut dock_row = row![text(format!(
-        "PDFium Native · {:.1} MB",
-        app.working_set_mb.max(12.0)
-    ))
+    let mut dock_row = row![text(if let Some(busy) = &app.busy_label {
+        busy.clone()
+    } else {
+        format!("PDFium Native · {:.1} MB", app.working_set_mb.max(12.0))
+    })
     .font(MONO_MEDIUM)
     .size(10.5)
-    .color(t.text_secondary)]
+    .color(if app.busy_label.is_some() {
+        t.accent
+    } else {
+        t.text_secondary
+    })]
     .spacing(7)
     .align_y(Alignment::Center);
 
@@ -2787,15 +3964,13 @@ fn build_bottom_workstation_dock<'a>(
             );
     }
 
-    let _ = (frost_pct, menu_pct);
-
     if let UpdateState::Available(manifest) = &app.update_state {
         dock_row = dock_row.push(v_divider(t, 14.0)).push(
             button(
                 text(format!("↑ v{}", manifest.version))
                     .font(MONO_MEDIUM)
                     .size(10.2)
-                    .color(t.accent),
+                    .color(t.active_fg()),
             )
             .padding(Padding::from([3, 8]))
             .style(ghost_btn_style(t, true, 999.0))
@@ -2885,10 +4060,7 @@ fn build_quick_selection_pill(_app: &MinPdfApp, t: StudioTokens) -> Element<'_, 
 // ============================================================================
 // LIVE GLASS CLARITY & EXPANDED MENU FROST POPOVER
 // ============================================================================
-fn build_glass_settings_popover<'a>(
-    app: &'a MinPdfApp,
-    t: StudioTokens,
-) -> Element<'a, Message> {
+fn build_glass_settings_popover<'a>(app: &'a MinPdfApp, t: StudioTokens) -> Element<'a, Message> {
     let vi = app.is_vietnamese;
     let frost_pct = (app.glass.backdrop_frost * 100.0).round() as u32;
     let menu_pct = (app.glass.menu_expanded_frost * 100.0).round() as u32;
@@ -3008,9 +4180,13 @@ fn build_glass_settings_popover<'a>(
                             .font(MONO_MEDIUM)
                             .color(t.accent),
                     ],
-                    slider(0.0..=1.0, app.glass.backdrop_frost, Message::SetBackdropFrost)
-                        .step(0.01_f32)
-                        .style(optical_slider_style(t, t.accent)),
+                    slider(
+                        0.0..=1.0,
+                        app.glass.backdrop_frost,
+                        Message::SetBackdropFrost
+                    )
+                    .step(0.01_f32)
+                    .style(optical_slider_style(t, t.accent)),
                 ]
                 .spacing(4),
                 column![
@@ -3060,17 +4236,17 @@ fn build_glass_settings_popover<'a>(
     .into()
 }
 
-fn build_updater_settings_row<'a>(
-    app: &'a MinPdfApp,
-    t: StudioTokens,
-) -> Element<'a, Message> {
+fn build_updater_settings_row<'a>(app: &'a MinPdfApp, t: StudioTokens) -> Element<'a, Message> {
     let vi = app.is_vietnamese;
+    let mut release_notes: Option<&'a str> = None;
     let status_text: String = match &app.update_state {
         UpdateState::Idle => {
             if vi {
-                format!("Phiên bản hiện tại: v{CURRENT_VERSION} · Tự động kiểm chứng SHA-256")
+                format!(
+                    "Phiên bản hiện tại: v{CURRENT_VERSION} · Tự động kiểm chứng Ed25519 + SHA-256"
+                )
             } else {
-                format!("Current version: v{CURRENT_VERSION} · SHA-256 verified OTA")
+                format!("Current version: v{CURRENT_VERSION} · Ed25519 + SHA-256 verified OTA")
             }
         }
         UpdateState::Checking => {
@@ -3089,15 +4265,34 @@ fn build_updater_settings_row<'a>(
         }
         UpdateState::Available(m) => {
             let mb = m.size_bytes as f64 / 1_048_576.0;
-            if vi {
-                format!("Có bản mới v{} ({:.1} MB · SHA-256 đã xác thực)", m.version, mb)
+            let notes = if vi {
+                m.notes_vi.trim()
             } else {
-                format!("New release v{} ({:.1} MB · SHA-256 verified)", m.version, mb)
+                m.notes_en.trim()
+            };
+            if !notes.is_empty() {
+                release_notes = Some(notes);
+            }
+            let sig_note = if m.has_ed25519_signature() {
+                if vi {
+                    "Ed25519 đã xác thực · kiểm SHA-256 khi tải"
+                } else {
+                    "Ed25519 verified · SHA-256 checked on download"
+                }
+            } else if vi {
+                "sẽ kiểm SHA-256 khi tải"
+            } else {
+                "SHA-256 verified on download"
+            };
+            if vi {
+                format!("Có bản mới v{} ({:.1} MB · {sig_note})", m.version, mb)
+            } else {
+                format!("New release v{} ({:.1} MB · {sig_note})", m.version, mb)
             }
         }
         UpdateState::Downloading(ver) => {
             if vi {
-                format!("Đang tải & xác thực SHA-256 MinPDF v{ver}...")
+                format!("Đang tải & kiểm chứng SHA-256 MinPDF v{ver}...")
             } else {
                 format!("Downloading & verifying SHA-256 MinPDF v{ver}...")
             }
@@ -3105,31 +4300,37 @@ fn build_updater_settings_row<'a>(
         UpdateState::Error(err) => err.clone(),
     };
 
-    let mut action_row = row![
-        column![
-            text(if vi {
-                "Cập nhật Tự động (GitHub Releases · SHA-256)"
-            } else {
-                "Auto-Update (GitHub Releases · SHA-256)"
-            })
-            .size(11.5)
-            .font(UI_MEDIUM)
-            .color(t.text_primary),
-            text(status_text).size(10.5).color(t.text_secondary),
-        ]
-        .spacing(2)
-        .width(Length::Fill),
+    let mut info_col = column![
+        text(if vi {
+            "Cập nhật Tự động (GitHub Releases · Ed25519 + SHA-256)"
+        } else {
+            "Auto-Update (GitHub Releases · Ed25519 + SHA-256)"
+        })
+        .size(11.5)
+        .font(UI_MEDIUM)
+        .color(t.text_primary),
+        text(status_text).size(10.5).color(t.text_secondary),
     ]
-    .spacing(8)
-    .align_y(Alignment::Center);
+    .spacing(2)
+    .width(Length::Fill);
+
+    if let Some(notes) = release_notes {
+        info_col = info_col.push(text(notes).size(10.0).color(t.text_muted));
+    }
+
+    let mut action_row = row![info_col].spacing(8).align_y(Alignment::Center);
 
     match &app.update_state {
         UpdateState::Available(_) => {
             action_row = action_row.push(
                 button(
-                    text(if vi { "Cập nhật ngay" } else { "Update Now" })
-                        .size(11.0)
-                        .color(t.accent_fg),
+                    text(if vi {
+                        "Cập nhật ngay"
+                    } else {
+                        "Update Now"
+                    })
+                    .size(11.0)
+                    .color(t.accent_fg),
                 )
                 .padding(Padding::from([6, 12]))
                 .style(cta_btn_style(t))
@@ -3173,134 +4374,280 @@ fn build_presentation_view(app: &MinPdfApp, t: StudioTokens) -> Element<'_, Mess
         Color::from_rgb8(0x06, 0x09, 0x12)
     };
 
-    let slide_el: Element<'_, Message> =
-        if app.presentation_blackout || app.presentation_whiteout {
-            Space::new().width(Length::Fill).height(Length::Fill).into()
-        } else if let Some(handle) = &app.presentation_slide {
-            container(
-                image(handle.clone())
-                    .width(Length::Fill)
-                    .height(Length::Fill)
-                    .content_fit(iced::ContentFit::Contain),
-            )
-            .padding(24)
-            .center_x(Length::Fill)
-            .center_y(Length::Fill)
-            .into()
-        } else {
-            container(
-                text(if vi {
-                    "Đang tải slide trình chiếu..."
-                } else {
-                    "Loading presentation slide..."
+    // Compute exact aspect-fitted slide bounds inside fullscreen stage so PresentationOverlay
+    // coordinates align 1:1 with the slide content instead of floating over letterbox bars.
+    let (slide_w, slide_h) = app
+        .active_tab()
+        .and_then(|tab| {
+            tab.pages
+                .iter()
+                .filter(|p| !p.deleted)
+                .nth(page.saturating_sub(1))
+                .map(|desc| {
+                    let rot = (desc.rotation_delta + tab.view_rotation_delta).rem_euclid(360);
+                    let swap = rot == 90 || rot == 270;
+                    let pw = (if swap { desc.height_pt } else { desc.width_pt }).max(1.0) as f32;
+                    let ph = (if swap { desc.width_pt } else { desc.height_pt }).max(1.0) as f32;
+                    let avail_w = (app.window_size.width - 48.0).max(320.0);
+                    let avail_h = (app.window_size.height - 96.0).max(240.0);
+                    let scale = (avail_w / pw).min(avail_h / ph);
+                    ((pw * scale).max(120.0), (ph * scale).max(120.0))
                 })
-                .size(16.0)
-                .color(t.text_secondary),
-            )
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .center_x(Length::Fill)
-            .center_y(Length::Fill)
-            .into()
-        };
+        })
+        .unwrap_or((
+            (app.window_size.width - 48.0).max(320.0),
+            (app.window_size.height - 96.0).max(240.0),
+        ));
 
     let overlay: Element<'_, Message> = Element::from(
         canvas(PresentationOverlay {
             laser_enabled: app.presentation_laser,
             pen_enabled: app.presentation_pen,
             laser_pos: app.presentation_laser_pos,
+            laser_trail: &app.presentation_laser_trail,
+            laser_color_hex: &app.presentation_laser_color,
+            pen_color_hex: &app.presentation_pen_color,
             strokes: &app.presentation_strokes,
         })
-        .width(Length::Fill)
-        .height(Length::Fill),
+        .width(Length::Fixed(slide_w))
+        .height(Length::Fixed(slide_h)),
     )
     .map(Message::PresentationCanvas);
 
+    let slide_stage: Element<'_, Message> = if app.presentation_grid_open {
+        let mut grid_col = column![].spacing(12);
+        if let Some(tab) = app.active_tab() {
+            let pages_vis: Vec<usize> = (1..=tab.visible_page_count()).collect();
+            for chunk in pages_vis.chunks(4) {
+                let mut r = row![].spacing(12);
+                for &pnum in chunk {
+                    let is_cur = pnum == page;
+                    let thumb_view: Element<'_, Message> =
+                        if let Some(h) = tab.thumbnails.get(&pnum) {
+                            image(h.clone())
+                                .width(Length::Fixed(150.0))
+                                .height(Length::Fixed(110.0))
+                                .content_fit(iced::ContentFit::Contain)
+                                .into()
+                        } else {
+                            container(
+                                text(format!("Slide {pnum}"))
+                                    .font(MONO_MEDIUM)
+                                    .size(12.0)
+                                    .color(Color::WHITE),
+                            )
+                            .width(Length::Fixed(150.0))
+                            .height(Length::Fixed(110.0))
+                            .center_x(Length::Fill)
+                            .center_y(Length::Fill)
+                            .into()
+                        };
+                    r = r.push(
+                        button(
+                            column![
+                                thumb_view,
+                                text(format!("{pnum} / {total}"))
+                                    .font(MONO_MEDIUM)
+                                    .size(10.5)
+                                    .color(if is_cur { t.accent } else { Color::WHITE }),
+                            ]
+                            .spacing(4)
+                            .align_x(Alignment::Center),
+                        )
+                        .padding(8)
+                        .style(ghost_btn_style(t, is_cur, 10.0))
+                        .on_press(Message::PresentationJumpTo(pnum)),
+                    );
+                }
+                grid_col = grid_col.push(r);
+            }
+        }
+        container(
+            scrollable(grid_col)
+                .height(Length::Fill)
+                .style(quiet_scrollable_style(t)),
+        )
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .padding(40)
+        .center_x(Length::Fill)
+        .into()
+    } else if app.presentation_blackout || app.presentation_whiteout {
+        Space::new().width(Length::Fill).height(Length::Fill).into()
+    } else if let Some(handle) = &app.presentation_slide {
+        container(stack![
+            image(handle.clone())
+                .width(Length::Fixed(slide_w))
+                .height(Length::Fixed(slide_h))
+                .content_fit(iced::ContentFit::Fill),
+            overlay,
+        ])
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .center_x(Length::Fill)
+        .center_y(Length::Fill)
+        .into()
+    } else {
+        container(
+            text(if vi {
+                "Đang tải slide trình chiếu..."
+            } else {
+                "Loading presentation slide..."
+            })
+            .size(16.0)
+            .color(t.text_secondary),
+        )
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .center_x(Length::Fill)
+        .center_y(Length::Fill)
+        .into()
+    };
+
+    let mins = app.presentation_elapsed_secs / 60;
+    let secs = app.presentation_elapsed_secs % 60;
+    let progress_frac = (page as f32 / total.max(1) as f32).clamp(0.0, 1.0);
+    let progress_w = (app.window_size.width * progress_frac).max(2.0);
+    let show_hud = app.presentation_hud_idle_secs < 4
+        || app.presentation_grid_open
+        || app.presentation_pen
+        || app.presentation_laser;
+
     let hud = container(
         row![
-            button(icon_tinted(IconKind::ChevronLeft, 14.5, Color::WHITE))
-                .padding(6)
+            button(icon_tinted(IconKind::ChevronLeft, 14.0, Color::WHITE))
+                .padding(5)
                 .style(ghost_btn_style(t, false, 999.0))
                 .on_press(Message::PresentationPrev),
-            text(format!("{page} / {total}"))
-                .size(12.5)
+            text(format!("{page}/{total} · {mins:02}:{secs:02}"))
+                .size(11.5)
                 .font(MONO_MEDIUM)
                 .color(Color::WHITE),
-            button(icon_tinted(IconKind::ChevronRight, 14.5, Color::WHITE))
-                .padding(6)
+            button(icon_tinted(IconKind::ChevronRight, 14.0, Color::WHITE))
+                .padding(5)
                 .style(ghost_btn_style(t, false, 999.0))
                 .on_press(Message::PresentationNext),
-            v_divider(t, 16.0),
+            v_divider(t, 14.0),
             button(
                 row![
                     icon_tinted(
                         IconKind::Crosshair,
-                        13.5,
-                        Color::from_rgb8(0xFB, 0x71, 0x85)
+                        13.0,
+                        parse_hex_color(&app.presentation_laser_color)
                     ),
-                    text("Laser (L)").size(11.5).color(Color::WHITE),
+                    text("L").size(11.0).color(Color::WHITE),
                 ]
-                .spacing(5)
+                .spacing(4)
                 .align_y(Alignment::Center),
             )
-            .padding(Padding::from([5, 10]))
+            .padding(Padding::from([4, 8]))
             .style(ghost_btn_style(t, app.presentation_laser, 999.0))
             .on_press(Message::PresentationToggleLaser),
             button(
                 row![
-                    icon_tinted(IconKind::PenLine, 13.5, t.accent),
-                    text(if vi { "Bút (P)" } else { "Pen (P)" })
-                        .size(11.5)
-                        .color(Color::WHITE),
+                    icon_tinted(
+                        IconKind::PenLine,
+                        13.0,
+                        parse_hex_color(&app.presentation_pen_color)
+                    ),
+                    text("P").size(11.0).color(Color::WHITE),
                 ]
-                .spacing(5)
+                .spacing(4)
                 .align_y(Alignment::Center),
             )
-            .padding(Padding::from([5, 10]))
+            .padding(Padding::from([4, 8]))
             .style(ghost_btn_style(t, app.presentation_pen, 999.0))
             .on_press(Message::PresentationTogglePen),
             button(
-                row![
-                    icon_tinted(IconKind::Trash, 13.0, Color::WHITE),
-                    text(if vi { "Xóa (C)" } else { "Clear (C)" })
-                        .size(11.5)
-                        .color(Color::WHITE),
-                ]
-                .spacing(5)
-                .align_y(Alignment::Center),
+                text("●")
+                    .size(11.0)
+                    .color(Color::from_rgb8(0xF4, 0x3F, 0x5E))
             )
-            .padding(Padding::from([5, 10]))
+            .padding(Padding::from([3, 5]))
             .style(ghost_btn_style(t, false, 999.0))
-            .on_press(Message::PresentationClearInk),
+            .on_press(if app.presentation_pen {
+                Message::PresentationSetPenColor("#F43F5E".into())
+            } else {
+                Message::PresentationSetLaserColor("#F43F5E".into())
+            }),
+            button(
+                text("●")
+                    .size(11.0)
+                    .color(Color::from_rgb8(0x38, 0xBD, 0xF8))
+            )
+            .padding(Padding::from([3, 5]))
+            .style(ghost_btn_style(t, false, 999.0))
+            .on_press(if app.presentation_pen {
+                Message::PresentationSetPenColor("#38BDF8".into())
+            } else {
+                Message::PresentationSetLaserColor("#38BDF8".into())
+            }),
+            button(
+                text("●")
+                    .size(11.0)
+                    .color(Color::from_rgb8(0x10, 0xB9, 0x81))
+            )
+            .padding(Padding::from([3, 5]))
+            .style(ghost_btn_style(t, false, 999.0))
+            .on_press(if app.presentation_pen {
+                Message::PresentationSetPenColor("#10B981".into())
+            } else {
+                Message::PresentationSetLaserColor("#10B981".into())
+            }),
+            button(
+                text(if vi { "Lưới (G)" } else { "Grid (G)" })
+                    .size(10.8)
+                    .color(Color::WHITE)
+            )
+            .padding(Padding::from([4, 8]))
+            .style(ghost_btn_style(t, app.presentation_grid_open, 999.0))
+            .on_press(Message::PresentationToggleGrid),
+            button(
+                text(app.presentation_transition.label(vi))
+                    .size(10.5)
+                    .color(Color::WHITE)
+            )
+            .padding(Padding::from([4, 8]))
+            .style(ghost_btn_style(t, false, 999.0))
+            .on_press(Message::PresentationCycleTransition),
+            button(
+                text(if app.presentation_autoplay {
+                    "Auto ON"
+                } else {
+                    "Auto"
+                })
+                .size(10.5)
+                .color(Color::WHITE)
+            )
+            .padding(Padding::from([4, 8]))
+            .style(ghost_btn_style(t, app.presentation_autoplay, 999.0))
+            .on_press(Message::PresentationToggleAutoPlay),
+            button(text("Loop").size(10.5).color(Color::WHITE))
+                .padding(Padding::from([4, 7]))
+                .style(ghost_btn_style(t, app.presentation_loop, 999.0))
+                .on_press(Message::PresentationToggleLoop),
+            button(icon_tinted(IconKind::Trash, 12.5, Color::WHITE))
+                .padding(5)
+                .style(ghost_btn_style(t, false, 999.0))
+                .on_press(Message::PresentationClearInk),
+            button(icon_tinted(IconKind::ScreenDark, 12.5, Color::WHITE))
+                .padding(5)
+                .style(ghost_btn_style(t, app.presentation_blackout, 999.0))
+                .on_press(Message::PresentationToggleBlackout),
+            v_divider(t, 14.0),
             button(
                 row![
-                    icon_tinted(IconKind::ScreenDark, 13.0, Color::WHITE),
-                    text(if vi { "Đen (B)" } else { "Black (B)" })
-                        .size(11.5)
-                        .color(Color::WHITE),
+                    icon_tinted(IconKind::Close, 12.0, Color::WHITE),
+                    text("Esc").size(11.0).color(Color::WHITE),
                 ]
-                .spacing(5)
+                .spacing(4)
                 .align_y(Alignment::Center),
             )
-            .padding(Padding::from([5, 10]))
-            .style(ghost_btn_style(t, app.presentation_blackout, 999.0))
-            .on_press(Message::PresentationToggleBlackout),
-            v_divider(t, 16.0),
-            button(
-                row![
-                    icon_tinted(IconKind::Close, 12.5, Color::WHITE),
-                    text(if vi { "Thoát (Esc)" } else { "Exit (Esc)" })
-                        .size(11.5)
-                        .color(Color::WHITE),
-                ]
-                .spacing(5)
-                .align_y(Alignment::Center),
-            )
-            .padding(Padding::from([5, 10]))
+            .padding(Padding::from([4, 9]))
             .style(ghost_btn_style(t, false, 999.0))
             .on_press(Message::ExitPresentation),
         ]
-        .spacing(6)
+        .spacing(4)
         .align_y(Alignment::Center),
     )
     .padding(Padding::from([6, 12]))
@@ -3310,28 +4657,48 @@ fn build_presentation_view(app: &MinPdfApp, t: StudioTokens) -> Element<'_, Mess
         StudioTokens::vision_os_aurora_dark()
     }));
 
-    container(stack![
-        slide_el,
-        overlay,
-        container(hud)
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .align_x(Horizontal::Center)
-            .align_y(Vertical::Bottom)
-            .padding(Padding {
-                top: 0.0,
-                right: 0.0,
-                bottom: 22.0,
-                left: 0.0
-            }),
-    ])
+    let progress_bar = container(
+        container(
+            Space::new()
+                .width(Length::Fixed(progress_w))
+                .height(Length::Fixed(3.0)),
+        )
+        .style(move |_| container::Style {
+            background: Some(iced::Background::Color(t.accent)),
+            ..Default::default()
+        }),
+    )
     .width(Length::Fill)
     .height(Length::Fill)
-    .style(move |_| container::Style {
-        background: Some(iced::Background::Color(stage_bg)),
-        ..Default::default()
-    })
-    .into()
+    .align_x(Horizontal::Left)
+    .align_y(Vertical::Bottom);
+
+    let mut stage_layers: Vec<Element<'_, Message>> = vec![slide_stage, progress_bar.into()];
+    if show_hud {
+        stage_layers.push(
+            container(hud)
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .align_x(Horizontal::Center)
+                .align_y(Vertical::Bottom)
+                .padding(Padding {
+                    top: 0.0,
+                    right: 0.0,
+                    bottom: 22.0,
+                    left: 0.0,
+                })
+                .into(),
+        );
+    }
+
+    container(iced::widget::Stack::with_children(stage_layers))
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .style(move |_| container::Style {
+            background: Some(iced::Background::Color(stage_bg)),
+            ..Default::default()
+        })
+        .into()
 }
 
 // ============================================================================
@@ -3341,28 +4708,41 @@ fn build_modal_overlay(app: &MinPdfApp, t: StudioTokens, modal: ModalKind) -> El
     let vi = app.is_vietnamese;
     let dialog: Element<'_, Message> = match modal {
         ModalKind::CommandPalette => {
-            let cmd_btn = |label: &'static str, keys: &'static str, msg: Message| {
-                button(
-                    row![
-                        text(label).size(12.5).color(t.text_primary),
-                        Space::new().width(Length::Fill),
-                        keycap(t, keys),
-                    ]
-                    .align_y(Alignment::Center),
-                )
-                .width(Length::Fill)
-                .padding(Padding::from([8, 12]))
-                .style(ghost_btn_style(t, false, 10.0))
-                .on_press(msg)
-            };
+            let filter = app.command_query.trim().to_lowercase();
+            let mut cmd_list = column![].spacing(4);
+            for (keys, label_vi, label_en, msg) in app.command_palette_entries() {
+                let label = if vi { label_vi } else { label_en };
+                if !filter.is_empty()
+                    && !filter.starts_with(':')
+                    && !label_vi.to_lowercase().contains(&filter)
+                    && !label_en.to_lowercase().contains(&filter)
+                    && !keys.to_lowercase().contains(&filter)
+                {
+                    continue;
+                }
+                cmd_list = cmd_list.push(
+                    button(
+                        row![
+                            text(label).size(12.5).color(t.text_primary),
+                            Space::new().width(Length::Fill),
+                            keycap(t, keys),
+                        ]
+                        .align_y(Alignment::Center),
+                    )
+                    .width(Length::Fill)
+                    .padding(Padding::from([8, 12]))
+                    .style(ghost_btn_style(t, false, 10.0))
+                    .on_press(Message::RunPaletteCommand(Box::new(msg))),
+                );
+            }
 
             container(
                 column![
                     text_input(
                         if vi {
-                            "Gõ :số_trang (VD :2) để nhảy trang, hoặc chọn lệnh nhanh..."
+                            "Gõ :số_trang (VD :2) để nhảy trang, hoặc lọc lệnh nhanh..."
                         } else {
-                            "Type :page (e.g. :2) to jump, or choose a quick command..."
+                            "Type :page (e.g. :2) to jump, or filter quick commands..."
                         },
                         &app.command_query,
                     )
@@ -3371,90 +4751,175 @@ fn build_modal_overlay(app: &MinPdfApp, t: StudioTokens, modal: ModalKind) -> El
                     .style(glass_input_style(t))
                     .on_input(Message::CommandQueryChanged)
                     .on_submit(Message::SubmitCommandPalette),
-                    cmd_btn(
-                        if vi { "Mở tệp PDF mới" } else { "Open PDF File" },
-                        "Ctrl+O",
-                        Message::OpenFileDialog
-                    ),
-                    cmd_btn(
-                        if vi {
-                            "Tạo tài liệu mẫu 3 trang Tiếng Việt"
-                        } else {
-                            "Create 3-Page Sample PDF"
-                        },
-                        "Sample",
-                        Message::OpenSamplePdf
-                    ),
-                    cmd_btn(
-                        if vi {
-                            "Lưu tài liệu nguyên tử"
-                        } else {
-                            "Atomic Save PDF"
-                        },
-                        "Ctrl+S",
-                        Message::SaveActivePdf
-                    ),
-                    cmd_btn(
-                        if vi {
-                            "Ký số X.509 ISO 32000"
-                        } else {
-                            "Sign X.509 ISO 32000"
-                        },
-                        "X.509",
-                        Message::SelectWorkstationSection(WorkstationSection::SignX509)
-                    ),
-                    cmd_btn(
-                        if vi {
-                            "Bật công cụ Che kín PII thật"
-                        } else {
-                            "Activate True PII Redaction"
-                        },
-                        "X",
-                        Message::SelectWorkstationSection(WorkstationSection::TrueRedact)
-                    ),
-                    cmd_btn(
-                        if vi {
-                            "Bật/Tắt Giấy tối Smart Obsidian"
-                        } else {
-                            "Toggle Obsidian Paper"
-                        },
-                        "Ctrl+Shift+D",
-                        Message::CyclePaperTheme
-                    ),
-                    cmd_btn(
-                        if vi {
-                            "Đổi 5 chế độ giao diện Vision / Mist / Obsidian / Pearl / Lite"
-                        } else {
-                            "Cycle 5 Theme Modes (Vision / Mist / Obsidian / Pearl / Lite)"
-                        },
-                        "Theme",
-                        Message::TogglePalette,
-                    ),
-                    cmd_btn(
-                        if vi {
-                            "Trình chiếu toàn màn hình (Laser F5)"
-                        } else {
-                            "Fullscreen Presentation (Laser F5)"
-                        },
-                        "F5",
-                        Message::StartPresentation
-                    ),
-                    cmd_btn(
-                        if vi {
-                            "Nén PDF, Gộp & Metadata (Rust Core)"
-                        } else {
-                            "Rust Compress, Merge & Metadata"
-                        },
-                        "Alt+C",
-                        Message::OpenModal(ModalKind::RustTools)
-                    ),
+                    scrollable(cmd_list)
+                        .height(Length::Shrink)
+                        .style(quiet_scrollable_style(t)),
                 ]
-                .spacing(6),
+                .spacing(8),
             )
             .width(Length::Fixed(520.0))
+            .max_height((app.window_size.height - 96.0).max(280.0))
             .padding(16)
             .style(glass_modal_style(t))
             .into()
+        }
+        ModalKind::UnlockPdf => {
+            let doc_name = app
+                .unlock_pending
+                .as_ref()
+                .map(|(n, _, _)| n.as_str())
+                .unwrap_or("Encrypted PDF");
+            let mut col = column![
+                row![
+                    icon_tinted(IconKind::ShieldCheck, 18.0, t.accent),
+                    text(if vi {
+                        "Mở khóa tài liệu PDF được mã hóa"
+                    } else {
+                        "Unlock Password-Protected PDF"
+                    })
+                    .size(15.0)
+                    .font(DISPLAY_SEMIBOLD)
+                    .color(t.text_primary),
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center),
+                text(doc_name)
+                    .font(MONO_MEDIUM)
+                    .size(11.5)
+                    .color(t.text_secondary),
+                text_input(
+                    if vi {
+                        "Nhập mật khẩu mở tệp PDF..."
+                    } else {
+                        "Enter PDF password..."
+                    },
+                    &app.unlock_password_input,
+                )
+                .secure(true)
+                .size(12.5)
+                .padding(Padding::from([9, 12]))
+                .style(glass_input_style(t))
+                .on_input(Message::UnlockPasswordChanged)
+                .on_submit(Message::SubmitUnlockPdf),
+            ]
+            .spacing(12);
+            if let Some(ref err) = app.unlock_error {
+                col = col.push(
+                    text(err.as_str())
+                        .size(11.5)
+                        .color(t.ms.danger_text),
+                );
+            }
+            col = col.push(
+                row![
+                    button(
+                        text(if vi { "Hủy" } else { "Cancel" })
+                            .size(12.0)
+                            .color(t.text_primary),
+                    )
+                    .padding(Padding::from([8, 14]))
+                    .style(soft_btn_style(t))
+                    .on_press(Message::CloseModal),
+                    Space::new().width(Length::Fill),
+                    button(
+                        text(if vi { "Mở khóa PDF" } else { "Unlock PDF" })
+                            .size(12.0)
+                            .color(t.accent_fg),
+                    )
+                    .padding(Padding::from([8, 16]))
+                    .style(cta_btn_style(t))
+                    .on_press(Message::SubmitUnlockPdf),
+                ]
+                .spacing(8),
+            );
+            container(col)
+                .width(Length::Fixed(430.0))
+                .padding(20)
+                .style(glass_modal_style(t))
+                .into()
+        }
+        ModalKind::ConfirmUnsaved(action) => {
+            let (title, body) = match action {
+                DirtyConfirmAction::CloseTab(_) => (
+                    if vi { "Tài liệu chưa được lưu" } else { "Unsaved Document Changes" },
+                    if vi {
+                        "Tab hiện tại có thay đổi chưa lưu. Bạn muốn lưu trước khi đóng không?"
+                    } else {
+                        "This tab has unsaved changes. Would you like to save before closing?"
+                    },
+                ),
+                DirtyConfirmAction::CloseWindow => (
+                    if vi { "Có tài liệu chưa lưu" } else { "Unsaved Documents Open" },
+                    if vi {
+                        "Một hoặc nhiều tab đang có thay đổi chưa lưu. Bạn muốn lưu trước khi thoát MinPDF không?"
+                    } else {
+                        "One or more open tabs have unsaved edits. Save before exiting MinPDF?"
+                    },
+                ),
+                DirtyConfirmAction::InstallUpdate => (
+                    if vi { "Lưu trước khi cập nhật?" } else { "Save Before Updating?" },
+                    if vi {
+                        "Cài bản cập nhật sẽ đóng MinPDF. Bạn muốn lưu các tài liệu chưa lưu trước không?"
+                    } else {
+                        "Installing the update will close MinPDF. Save your unsaved documents first?"
+                    },
+                ),
+            };
+            container(
+                column![
+                    row![
+                        icon_tinted(IconKind::AlertTriangle, 18.0, t.ms.warn),
+                        text(title)
+                            .size(15.0)
+                            .font(DISPLAY_SEMIBOLD)
+                            .color(t.text_primary),
+                    ]
+                    .spacing(8)
+                    .align_y(Alignment::Center),
+                    text(body).size(12.2).color(t.text_secondary),
+                    row![
+                        button(
+                            text(if vi { "Hủy" } else { "Cancel" })
+                                .size(12.0)
+                                .color(t.text_primary),
+                        )
+                        .padding(Padding::from([8, 14]))
+                        .style(soft_btn_style(t))
+                        .on_press(Message::ConfirmUnsavedCancel),
+                        Space::new().width(Length::Fill),
+                        button(
+                            text(if vi { "Bỏ thay đổi" } else { "Discard" })
+                                .size(12.0)
+                                .color(Color::WHITE),
+                        )
+                        .padding(Padding::from([8, 14]))
+                        .style(minpdf_ui::theme::danger_btn_style(t))
+                        .on_press(Message::ConfirmUnsavedDiscardAndProceed),
+                        button(
+                            text(if vi { "Lưu & Tiếp tục" } else { "Save & Continue" })
+                                .size(12.0)
+                                .color(t.accent_fg),
+                        )
+                        .padding(Padding::from([8, 14]))
+                        .style(cta_btn_style(t))
+                        .on_press(Message::ConfirmUnsavedSaveAndProceed),
+                    ]
+                    .spacing(8)
+                    .align_y(Alignment::Center),
+                ]
+                .spacing(14),
+            )
+            .width(Length::Fixed(460.0))
+            .padding(20)
+            .style(glass_modal_style(t))
+            .into()
+        }
+        ModalKind::PageOrganizer => build_page_organizer_modal(app, t),
+        ModalKind::WatermarkBates => build_watermark_bates_modal(app, t),
+        ModalKind::SignatureVault => build_signature_vault_modal(app, t),
+        ModalKind::OcrStudio => {
+            let ms = app.palette.studio_theme_with_glass(app.backdrop, app.glass);
+            build_ocr_studio_modal(app, t, ms)
         }
         ModalKind::Shortcuts => {
             let filter = app.shortcut_filter.trim().to_lowercase();
@@ -3492,9 +4957,9 @@ fn build_modal_overlay(app: &MinPdfApp, t: StudioTokens, modal: ModalKind) -> El
                     row![
                         column![
                             text(if vi {
-                                "Bảng Phím Tắt MinPDF Studio 3.0"
+                                concat!("Bảng Phím Tắt MinPDF Studio v", env!("CARGO_PKG_VERSION"))
                             } else {
-                                "MinPDF Studio 3.0 Shortcuts"
+                                concat!("MinPDF Studio v", env!("CARGO_PKG_VERSION"), " Shortcuts")
                             })
                             .size(15.5)
                             .font(DISPLAY_SEMIBOLD)
@@ -3539,33 +5004,34 @@ fn build_modal_overlay(app: &MinPdfApp, t: StudioTokens, modal: ModalKind) -> El
             .into()
         }
         ModalKind::RustTools => container(
-            column![
-                row![
-                    column![
-                        text(if vi {
-                            "Công Cụ Xử Lý PDF Thuần Rust (minpdf-core)"
-                        } else {
-                            "Pure Rust PDF Studio Tools"
-                        })
-                        .size(15.0)
-                        .font(DISPLAY_SEMIBOLD)
-                        .color(t.text_primary),
-                        text(if vi {
-                            "Nén đa luồng Rayon, gộp nhiều PDF bằng lopdf & quản lý Metadata Unicode"
-                        } else {
-                            "Rayon parallel compression, lopdf merge & UTF-16BE Metadata"
-                        })
-                        .size(11.5)
-                        .color(t.text_secondary),
+            scrollable(
+                column![
+                    row![
+                        column![
+                            text(if vi {
+                                "Công Cụ Xử Lý PDF Thuần Rust (minpdf-core)"
+                            } else {
+                                "Pure Rust PDF Studio Tools"
+                            })
+                            .size(15.0)
+                            .font(DISPLAY_SEMIBOLD)
+                            .color(t.text_primary),
+                            text(if vi {
+                                "Nén đa luồng Rayon, gộp nhiều PDF bằng lopdf & quản lý Metadata Unicode"
+                            } else {
+                                "Rayon parallel compression, lopdf merge & UTF-16BE Metadata"
+                            })
+                            .size(11.5)
+                            .color(t.text_secondary),
+                        ]
+                        .spacing(2),
+                        Space::new().width(Length::Fill),
+                        button(icon_tinted(IconKind::Close, 13.0, t.text_secondary))
+                            .padding(6)
+                            .style(ghost_btn_style(t, false, 8.0))
+                            .on_press(Message::CloseModal),
                     ]
-                    .spacing(2),
-                    Space::new().width(Length::Fill),
-                    button(icon_tinted(IconKind::Close, 13.0, t.text_secondary))
-                        .padding(6)
-                        .style(ghost_btn_style(t, false, 8.0))
-                        .on_press(Message::CloseModal),
-                ]
-                .align_y(Alignment::Center),
+                    .align_y(Alignment::Center),
                 container(
                     column![
                         text(if vi {
@@ -3640,6 +5106,169 @@ fn build_modal_overlay(app: &MinPdfApp, t: StudioTokens, modal: ModalKind) -> El
                 )
                 .padding(14)
                 .style(glass_recessed_style(t, 14.0)),
+                build_export_studio_card(app, t),
+                container(
+                    column![
+                        text(if vi {
+                            "TÁCH & TRÍCH XUẤT TRANG PDF (SPLIT / EXTRACT)"
+                        } else {
+                            "SPLIT & EXTRACT PDF PAGES"
+                        })
+                        .size(10.5)
+                        .font(MONO_MEDIUM)
+                        .color(t.accent),
+                        row![
+                            text_input(
+                                if vi {
+                                    "Dải trang (VD: 1-3, 5)"
+                                } else {
+                                    "Page range (e.g. 1-3, 5)"
+                                },
+                                &app.split_range_input,
+                            )
+                            .size(12.0)
+                            .padding(Padding::from([7, 10]))
+                            .style(glass_input_style(t))
+                            .on_input(Message::SplitRangeChanged),
+                            button(
+                                text(if vi { "Trích trang" } else { "Extract" })
+                                    .size(12.0)
+                                    .color(t.accent_fg),
+                            )
+                            .padding(Padding::from([8, 14]))
+                            .style(cta_btn_style(t))
+                            .on_press(Message::ExtractPagesByRange),
+                        ]
+                        .spacing(8)
+                        .align_y(Alignment::Center),
+                        row![
+                            text(if vi { "Tách mỗi (N trang):" } else { "Split every N pages:" })
+                                .size(11.5)
+                                .color(t.text_secondary),
+                            text_input("1", &app.split_every_n_input)
+                                .size(12.0)
+                                .width(Length::Fixed(64.0))
+                                .padding(Padding::from([7, 10]))
+                                .style(glass_input_style(t))
+                                .on_input(Message::SplitEveryNChanged),
+                            Space::new().width(Length::Fill),
+                            button(
+                                text(if vi {
+                                    "Tách ra thư mục..."
+                                } else {
+                                    "Split to Folder..."
+                                })
+                                .size(12.0),
+                            )
+                            .padding(Padding::from([8, 12]))
+                            .style(soft_btn_style(t))
+                            .on_press(Message::SplitPdfEveryN),
+                        ]
+                        .spacing(8)
+                        .align_y(Alignment::Center),
+                    ]
+                    .spacing(8),
+                )
+                .padding(14)
+                .style(glass_recessed_style(t, 14.0)),
+                container(
+                    column![
+                        text(if vi {
+                            "BẢO MẬT MÃ HÓA AES-256 (ISO 32000-2 R=6)"
+                        } else {
+                            "AES-256 ENCRYPTION & PERMISSIONS (ISO 32000-2 R=6)"
+                        })
+                        .size(10.5)
+                        .font(MONO_MEDIUM)
+                        .color(t.accent),
+                        row![
+                            text_input(
+                                if vi {
+                                    "Mật khẩu mở tệp (User)"
+                                } else {
+                                    "Open password (User)"
+                                },
+                                &app.sec_user_pwd,
+                            )
+                            .secure(true)
+                            .size(12.0)
+                            .padding(Padding::from([7, 10]))
+                            .style(glass_input_style(t))
+                            .on_input(Message::SecUserPwdChanged),
+                            text_input(
+                                if vi {
+                                    "Mật khẩu quản trị (Owner)"
+                                } else {
+                                    "Permissions password (Owner)"
+                                },
+                                &app.sec_owner_pwd,
+                            )
+                            .secure(true)
+                            .size(12.0)
+                            .padding(Padding::from([7, 10]))
+                            .style(glass_input_style(t))
+                            .on_input(Message::SecOwnerPwdChanged),
+                        ]
+                        .spacing(8),
+                        row![
+                            checkbox(app.sec_perm_print)
+                                .label(if vi { "Cho phép In" } else { "Print" })
+                                .size(14.0)
+                                .text_size(11.5)
+                                .style(studio_checkbox_style(t))
+                                .on_toggle(Message::SecTogglePrint),
+                            checkbox(app.sec_perm_copy)
+                                .label(if vi { "Sao chép" } else { "Copy" })
+                                .size(14.0)
+                                .text_size(11.5)
+                                .style(studio_checkbox_style(t))
+                                .on_toggle(Message::SecToggleCopy),
+                            checkbox(app.sec_perm_modify)
+                                .label(if vi { "Sửa trang" } else { "Modify" })
+                                .size(14.0)
+                                .text_size(11.5)
+                                .style(studio_checkbox_style(t))
+                                .on_toggle(Message::SecToggleModify),
+                            checkbox(app.sec_perm_annotate)
+                                .label(if vi { "Chú thích" } else { "Annotate" })
+                                .size(14.0)
+                                .text_size(11.5)
+                                .style(studio_checkbox_style(t))
+                                .on_toggle(Message::SecToggleAnnotate),
+                        ]
+                        .spacing(12),
+                        row![
+                            Space::new().width(Length::Fill),
+                            button(
+                                text(if vi {
+                                    "Gỡ mật khẩu"
+                                } else {
+                                    "Remove Password"
+                                })
+                                .size(12.0),
+                            )
+                            .padding(Padding::from([8, 12]))
+                            .style(soft_btn_style(t))
+                            .on_press(Message::RemovePdfEncryption),
+                            button(
+                                text(if vi {
+                                    "Mã hóa AES-256"
+                                } else {
+                                    "Encrypt AES-256"
+                                })
+                                .size(12.0)
+                                .color(t.accent_fg),
+                            )
+                            .padding(Padding::from([8, 14]))
+                            .style(cta_btn_style(t))
+                            .on_press(Message::ApplyAes256Encryption),
+                        ]
+                        .spacing(8),
+                    ]
+                    .spacing(8),
+                )
+                .padding(14)
+                .style(glass_recessed_style(t, 14.0)),
                 container(
                     column![
                         text("METADATA UNICODE (UTF-16BE)")
@@ -3670,6 +5299,14 @@ fn build_modal_overlay(app: &MinPdfApp, t: StudioTokens, modal: ModalKind) -> El
                         .padding(Padding::from([7, 10]))
                         .style(glass_input_style(t))
                         .on_input(Message::MetaSubjectChanged),
+                        text_input(
+                            if vi { "Từ khóa (Keywords)" } else { "Keywords" },
+                            &app.meta_keywords
+                        )
+                        .size(12.0)
+                        .padding(Padding::from([7, 10]))
+                        .style(glass_input_style(t))
+                        .on_input(Message::MetaKeywordsChanged),
                         row![
                             Space::new().width(Length::Fill),
                             button(
@@ -3700,8 +5337,11 @@ fn build_modal_overlay(app: &MinPdfApp, t: StudioTokens, modal: ModalKind) -> El
                 .style(glass_recessed_style(t, 14.0)),
             ]
             .spacing(14),
+            )
+            .style(quiet_scrollable_style(t)),
         )
         .width(Length::Fixed(540.0))
+        .max_height((app.window_size.height - 90.0).max(320.0))
         .padding(22)
         .style(glass_modal_style(t))
         .into(),
@@ -3717,6 +5357,65 @@ fn build_modal_overlay(app: &MinPdfApp, t: StudioTokens, modal: ModalKind) -> El
     )
     .on_press(Message::CloseModal)
     .into()
+}
+
+fn signature_status_badge(
+    status: SignatureVerificationStatus,
+    ms: StudioTheme,
+    vi: bool,
+) -> (&'static str, Color, Color, Color) {
+    match status {
+        SignatureVerificationStatus::TrustedValid => (
+            if vi {
+                "✓ Chứng thư X.509 Hợp lệ (CA)"
+            } else {
+                "✓ X.509 Valid (CA-Issued)"
+            },
+            ms.ok_bg,
+            ms.ok,
+            ms.ok_text,
+        ),
+        SignatureVerificationStatus::SelfSignedValid => (
+            if vi {
+                "✓ Hợp lệ (Chứng thư tự ký X.509)"
+            } else {
+                "✓ Valid (Self-Signed X.509)"
+            },
+            ms.ok_bg,
+            ms.ok,
+            ms.ok_text,
+        ),
+        SignatureVerificationStatus::ModifiedAfterSigning => (
+            if vi {
+                "⚠ Đã sửa đổi sau khi ký"
+            } else {
+                "⚠ Modified After Signing"
+            },
+            ms.warn_bg,
+            ms.warn,
+            ms.warn_text,
+        ),
+        SignatureVerificationStatus::LegacyUnverified => (
+            if vi {
+                "⚠ Chữ ký cũ (Không xác thực CMS)"
+            } else {
+                "⚠ Legacy (Unverified CMS)"
+            },
+            ms.warn_bg,
+            ms.warn,
+            ms.warn_text,
+        ),
+        SignatureVerificationStatus::Invalid => (
+            if vi {
+                "✕ Chữ ký Không Hợp Lệ / Bị Giả Mạo"
+            } else {
+                "✕ Signature Invalid / Tampered"
+            },
+            ms.danger_bg,
+            ms.danger,
+            ms.danger_text,
+        ),
+    }
 }
 
 fn truncate_label(s: &str, max_chars: usize) -> String {

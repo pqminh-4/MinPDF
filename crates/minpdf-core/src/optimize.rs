@@ -1,4 +1,5 @@
 use crate::crypto::{load_pdf_decrypted, reencrypt_if_needed};
+use crate::pdf_utils::{deref, protect_metadata_streams_from_compression};
 use flate2::read::ZlibDecoder;
 use image::codecs::jpeg::JpegEncoder;
 use image::imageops::FilterType;
@@ -46,6 +47,13 @@ enum ImageJobKind {
     },
     FlateRaw {
         compressed: Vec<u8>,
+        width: u32,
+        height: u32,
+        channels: u8,
+        allow_resize: bool,
+    },
+    UncompressedRaw {
+        pixels: Vec<u8>,
         width: u32,
         height: u32,
         channels: u8,
@@ -101,11 +109,26 @@ fn encode_dynamic_jpeg(
     }
 }
 
-fn process_image_job(
-    job: ImageJobKind,
-    max_dim: u32,
-    quality: u8,
-) -> Option<OptimizedImageResult> {
+fn build_raw_image(
+    pixels: Vec<u8>,
+    width: u32,
+    height: u32,
+    channels: u8,
+) -> Option<(DynamicImage, bool)> {
+    match channels {
+        3 => Some((
+            DynamicImage::ImageRgb8(RgbImage::from_raw(width, height, pixels)?),
+            false,
+        )),
+        1 => Some((
+            DynamicImage::ImageLuma8(GrayImage::from_raw(width, height, pixels)?),
+            true,
+        )),
+        _ => None,
+    }
+}
+
+fn process_image_job(job: ImageJobKind, max_dim: u32, quality: u8) -> Option<OptimizedImageResult> {
     match job {
         ImageJobKind::Jpeg {
             raw,
@@ -114,7 +137,14 @@ fn process_image_job(
         } => {
             let img = image::load_from_memory(&raw).ok()?;
             let preserve_gray = is_grayscale || matches!(img, DynamicImage::ImageLuma8(_));
-            encode_dynamic_jpeg(img, max_dim, allow_resize, quality, raw.len(), preserve_gray)
+            encode_dynamic_jpeg(
+                img,
+                max_dim,
+                allow_resize,
+                quality,
+                raw.len(),
+                preserve_gray,
+            )
         }
         ImageJobKind::FlateRaw {
             compressed,
@@ -136,32 +166,44 @@ fn process_image_job(
             if pixels.len() != expected {
                 return None;
             }
-            let (img, is_gray) = match channels {
-                3 => (
-                    DynamicImage::ImageRgb8(RgbImage::from_raw(width, height, pixels)?),
-                    false,
-                ),
-                1 => (
-                    DynamicImage::ImageLuma8(GrayImage::from_raw(width, height, pixels)?),
-                    true,
-                ),
-                _ => return None,
-            };
-            encode_dynamic_jpeg(img, max_dim, allow_resize, quality, compressed.len(), is_gray)
+            let (img, is_gray) = build_raw_image(pixels, width, height, channels)?;
+            encode_dynamic_jpeg(
+                img,
+                max_dim,
+                allow_resize,
+                quality,
+                compressed.len(),
+                is_gray,
+            )
         }
-    }
-}
-
-fn deref<'a>(doc: &'a Document, obj: &'a Object) -> Option<&'a Object> {
-    match obj {
-        Object::Reference(id) => doc.get_object(*id).ok(),
-        other => Some(other),
+        ImageJobKind::UncompressedRaw {
+            pixels,
+            width,
+            height,
+            channels,
+            allow_resize,
+        } => {
+            let expected = (width as usize)
+                .checked_mul(height as usize)?
+                .checked_mul(channels as usize)?;
+            if expected == 0 || pixels.len() != expected || expected > MAX_DECOMPRESSED_IMAGE_BYTES
+            {
+                return None;
+            }
+            let orig_len = pixels.len();
+            let (img, is_gray) = build_raw_image(pixels, width, height, channels)?;
+            encode_dynamic_jpeg(img, max_dim, allow_resize, quality, orig_len, is_gray)
+        }
     }
 }
 
 fn dict_name_str<'a>(doc: &'a Document, dict: &'a Dictionary, key: &[u8]) -> Option<&'a str> {
     let val = deref(doc, dict.get(key).ok()?)?;
-    val.as_name_str().ok()
+    match val {
+        Object::Name(n) => std::str::from_utf8(n).ok(),
+        Object::Array(arr) if arr.len() == 1 => deref(doc, &arr[0])?.as_name_str().ok(),
+        _ => None,
+    }
 }
 
 fn dict_i64(doc: &Document, dict: &Dictionary, key: &[u8]) -> Option<i64> {
@@ -181,6 +223,17 @@ fn stream_filter_name<'a>(doc: &'a Document, dict: &'a Dictionary) -> Option<&'a
         Object::Array(arr) if arr.len() == 1 => deref(doc, &arr[0])?.as_name_str().ok(),
         _ => None,
     }
+}
+
+/// Checks if a referenced `/SMask` stream declares `/Matte` (pre-multiplied alpha edges).
+fn smask_has_matte(doc: &Document, img_dict: &Dictionary) -> bool {
+    let Ok(smask_obj) = img_dict.get(b"SMask") else {
+        return false;
+    };
+    let Some(Object::Stream(sm)) = deref(doc, smask_obj) else {
+        return false;
+    };
+    sm.dict.has(b"Matte")
 }
 
 /// Collects every `ObjectId` referenced by any `/SMask` or `/Mask` entry across the entire PDF.
@@ -260,12 +313,17 @@ pub fn compress_pdf_buffer_with_password(
                 {
                     return None;
                 }
-                // Protect custom /Decode arrays (e.g. inverted scans) & /DecodeParms (ColorTransform/Predictors)
+                // Protect custom /Decode arrays & /DecodeParms (ColorTransform/Predictors)
                 if stream.dict.has(b"Decode") || stream.dict.has(b"DecodeParms") {
                     return None;
                 }
+                // Protect premultiplied-alpha `/Matte` images from lossy JPEG halo artifacts!
+                let has_smask = stream.dict.has(b"SMask");
+                if has_smask && smask_has_matte(&doc, &stream.dict) {
+                    return None;
+                }
 
-                // Only re-encode simple DeviceRGB / DeviceGray color spaces — preserve CMYK, ICCBased, CalRGB, Lab, Separation, DeviceN!
+                // Only re-encode simple DeviceRGB / DeviceGray color spaces (including 1-element arrays)
                 let cs_name = dict_name_str(&doc, &stream.dict, b"ColorSpace")?;
                 let (channels, is_gray) = match cs_name {
                     "DeviceRGB" => (3u8, false),
@@ -273,7 +331,6 @@ pub fn compress_pdf_buffer_with_password(
                     _ => return None,
                 };
 
-                let has_smask = stream.dict.has(b"SMask");
                 let filter = stream_filter_name(&doc, &stream.dict);
 
                 if filter == Some("DCTDecode") {
@@ -306,6 +363,26 @@ pub fn compress_pdf_buffer_with_password(
                         ));
                     }
                 }
+
+                if filter.is_none() && !stream.dict.has(b"Filter") {
+                    if dict_i64(&doc, &stream.dict, b"BitsPerComponent") != Some(8) {
+                        return None;
+                    }
+                    let width = u32::try_from(dict_i64(&doc, &stream.dict, b"Width")?).ok()?;
+                    let height = u32::try_from(dict_i64(&doc, &stream.dict, b"Height")?).ok()?;
+                    if width > 64 && height > 64 {
+                        return Some((
+                            id,
+                            ImageJobKind::UncompressedRaw {
+                                pixels: stream.content.clone(),
+                                width,
+                                height,
+                                channels,
+                                allow_resize: !has_smask,
+                            },
+                        ));
+                    }
+                }
                 None
             })
             .collect();
@@ -320,36 +397,28 @@ pub fn compress_pdf_buffer_with_password(
         for (id, res) in optimized {
             if let Some(Object::Stream(stream)) = doc.objects.get_mut(&id) {
                 stream.dict.set("Width", Object::Integer(res.width as i64));
-                stream.dict.set("Height", Object::Integer(res.height as i64));
+                stream
+                    .dict
+                    .set("Height", Object::Integer(res.height as i64));
                 stream
                     .dict
                     .set("ColorSpace", Object::Name(res.color_space.to_vec()));
                 stream.dict.set("BitsPerComponent", Object::Integer(8));
-                stream.dict.set("Filter", Object::Name(b"DCTDecode".to_vec()));
+                stream
+                    .dict
+                    .set("Filter", Object::Name(b"DCTDecode".to_vec()));
                 stream.set_content(res.bytes);
             }
         }
     }
 
     // Preserve PDF/A compliance: never compress /Type /Metadata XMP streams
-    for obj in doc.objects.values_mut() {
-        if let Object::Stream(stream) = obj {
-            let is_metadata = stream
-                .dict
-                .get(b"Type")
-                .ok()
-                .and_then(|v| v.as_name_str().ok())
-                == Some("Metadata");
-            if is_metadata {
-                stream.allows_compression = false;
-            }
-        }
-    }
+    protect_metadata_streams_from_compression(&mut doc);
 
-    // Deduplicate identical image XObjects (hashing all semantically critical dictionary keys with length framing)
+    // Deduplicate identical image XObjects (hashing all semantically critical dictionary keys)
     let mut hash_to_canonical: HashMap<[u8; 32], ObjectId> = HashMap::new();
     let mut remap: HashMap<ObjectId, ObjectId> = HashMap::new();
-    let dedup_keys: [&[u8]; 15] = [
+    let dedup_keys: [&[u8]; 20] = [
         b"Width",
         b"Height",
         b"ColorSpace",
@@ -358,6 +427,7 @@ pub fn compress_pdf_buffer_with_password(
         b"Decode",
         b"DecodeParms",
         b"SMask",
+        b"SMaskInData",
         b"Mask",
         b"ImageMask",
         b"Matte",
@@ -365,6 +435,10 @@ pub fn compress_pdf_buffer_with_password(
         b"StructParent",
         b"Intent",
         b"Interpolate",
+        b"Metadata",
+        b"Alternates",
+        b"OPI",
+        b"Measure",
     ];
 
     for (&id, obj) in &doc.objects {
@@ -372,20 +446,21 @@ pub fn compress_pdf_buffer_with_password(
             let is_xobj = dict_name_str(&doc, &stream.dict, b"Subtype") == Some("Image");
             if is_xobj && stream.content.len() > 256 {
                 let mut hasher = Sha256::new();
-                hasher.update(&(stream.content.len() as u64).to_le_bytes());
+                hasher.update((stream.content.len() as u64).to_le_bytes());
                 hasher.update(&stream.content);
                 for key in dedup_keys {
-                    hasher.update(&(key.len() as u32).to_le_bytes());
+                    hasher.update((key.len() as u32).to_le_bytes());
                     hasher.update(key);
                     match stream.dict.get(key) {
                         Ok(v) => {
-                            let repr = format!("{v:?}");
-                            hasher.update(&[1u8]);
-                            hasher.update(&(repr.len() as u32).to_le_bytes());
+                            let resolved = deref(&doc, v).unwrap_or(v);
+                            let repr = format!("{resolved:?}");
+                            hasher.update([1u8]);
+                            hasher.update((repr.len() as u32).to_le_bytes());
                             hasher.update(repr.as_bytes());
                         }
                         Err(_) => {
-                            hasher.update(&[0u8]);
+                            hasher.update([0u8]);
                         }
                     }
                 }
@@ -451,11 +526,10 @@ mod tests {
     use std::io::Write;
 
     #[test]
-    fn test_compress_preserves_smask_colorspace_and_rejects_unknown_preset() {
+    fn test_compress_preserves_smask_colorspace_matte_and_rejects_unknown_preset() {
         let base = build_test_pdf(&["SMask Preservation"]);
         let mut doc = Document::load_mem(&base).unwrap();
 
-        // Create a 100x100 grayscale SMask (10,000 bytes compressed -> make noisy so >8KB)
         let mut smask_pixels = vec![0u8; 100 * 100];
         for (i, b) in smask_pixels.iter_mut().enumerate() {
             *b = ((i * 73 + 17) % 251) as u8;
@@ -472,9 +546,13 @@ mod tests {
         smask_dict.set("ColorSpace", Object::Name(b"DeviceGray".to_vec()));
         smask_dict.set("BitsPerComponent", Object::Integer(8));
         smask_dict.set("Filter", Object::Name(b"FlateDecode".to_vec()));
+        smask_dict.set(
+            "Matte",
+            Object::Array(vec![1.0f32.into(), 1.0f32.into(), 1.0f32.into()]),
+        );
         let smask_id = doc.add_object(Object::Stream(Stream::new(smask_dict, smask_compressed)));
 
-        // Parent RGB image referencing SMask
+        // Parent RGB image referencing SMask with Matte -> MUST NOT be JPEG re-encoded!
         let mut img_dict = Dictionary::new();
         img_dict.set("Type", Object::Name(b"XObject".to_vec()));
         img_dict.set("Subtype", Object::Name(b"Image".to_vec()));
@@ -485,7 +563,6 @@ mod tests {
         img_dict.set("SMask", Object::Reference(smask_id));
         let img_id = doc.add_object(Object::Stream(Stream::new(img_dict, vec![128; 30000])));
 
-        // Attach image to page 1 resources so prune_objects keeps both
         let p1 = *doc.get_pages().get(&1).unwrap();
         let mut xobjs = Dictionary::new();
         xobjs.set("Im0", Object::Reference(img_id));
@@ -498,10 +575,8 @@ mod tests {
         let mut raw = Vec::new();
         doc.save_to(&mut raw).unwrap();
 
-        // Unknown preset must error
         assert!(compress_pdf_buffer(&raw, "bogus").is_err());
 
-        // Extreme compression must NOT convert SMask to DeviceRGB!
         let compressed = compress_pdf_buffer(&raw, "extreme").unwrap();
         let out_doc = Document::load_mem(&compressed).unwrap();
         let protected = collect_protected_mask_ids(&out_doc);
@@ -509,7 +584,12 @@ mod tests {
         let &sm_id = protected.iter().next().unwrap();
         let sm_stream = out_doc.get_object(sm_id).unwrap().as_stream().unwrap();
         assert_eq!(
-            sm_stream.dict.get(b"ColorSpace").unwrap().as_name_str().unwrap(),
+            sm_stream
+                .dict
+                .get(b"ColorSpace")
+                .unwrap()
+                .as_name_str()
+                .unwrap(),
             "DeviceGray"
         );
     }

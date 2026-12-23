@@ -23,6 +23,18 @@ pub const JETBRAINS_MONO_MEDIUM: &[u8] =
 pub const JETBRAINS_MONO_BOLD: &[u8] =
     include_bytes!("../../../assets/fonts/JetBrainsMono-Bold.ttf");
 
+/// Core 7 fonts actively referenced by MinStudio Iced applications (saves ~941 KiB per binary
+/// compared to embedding all 11 weights when unused display/bold weights are not needed).
+pub const CORE_FONT_BYTES: &[&[u8]] = &[
+    BE_VIETNAM_PRO_SEMIBOLD,
+    BE_VIETNAM_PRO_BOLD,
+    INTER_REGULAR,
+    INTER_MEDIUM,
+    INTER_SEMIBOLD,
+    JETBRAINS_MONO_REGULAR,
+    JETBRAINS_MONO_MEDIUM,
+];
+
 pub const ALL_FONT_BYTES: &[&[u8]] = &[
     BE_VIETNAM_PRO_REGULAR,
     BE_VIETNAM_PRO_MEDIUM,

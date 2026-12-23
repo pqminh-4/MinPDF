@@ -38,14 +38,18 @@ pub fn vision_backdrop<'a, Message: 'a>(
     cursor_norm: [f32; 2],
 ) -> Element<'a, Message> {
     if theme.is_lite {
-        return container(iced::widget::Space::new().width(Length::Fill).height(Length::Fill))
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .style(move |_| container::Style {
-                background: Some(Background::Color(theme.canvas)),
-                ..Default::default()
-            })
-            .into();
+        return container(
+            iced::widget::Space::new()
+                .width(Length::Fill)
+                .height(Length::Fill),
+        )
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .style(move |_| container::Style {
+            background: Some(Background::Color(theme.canvas)),
+            ..Default::default()
+        })
+        .into();
     }
 
     iced::widget::Shader::new(AuroraBackdropShader {
@@ -73,17 +77,20 @@ struct AuroraUniforms {
     lobe3_color: [f32; 4],
     // x: is_dark (1/0), y: ribbon_strength, z: is_translucent (1/0), w: gaze_intensity
     flags: [f32; 4],
+    // x: gaze_denom (gaze_radius^2), yzw: reserved
+    params: [f32; 4],
 }
 
 #[derive(Debug)]
 pub struct AuroraPrimitive {
+    slot_key: u64,
     uniforms: AuroraUniforms,
 }
 
 pub struct AuroraPipeline {
     pipeline: wgpu::RenderPipeline,
-    uniform_buffer: wgpu::Buffer,
-    bind_group: wgpu::BindGroup,
+    bind_group_layout: wgpu::BindGroupLayout,
+    slots: std::collections::HashMap<u64, (wgpu::Buffer, wgpu::BindGroup)>,
 }
 
 const WGSL_SRC: &str = r#"
@@ -99,6 +106,7 @@ struct Uniforms {
     lobe2_color: vec4<f32>,
     lobe3_color: vec4<f32>,
     flags: vec4<f32>,
+    params: vec4<f32>,
 };
 
 @group(0) @binding(0)
@@ -167,7 +175,8 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     if (u.cursor.x >= 0.0 && u.cursor.y >= 0.0) {
         let aspect = u.resolution.x / max(u.resolution.y, 1.0);
         let delta = vec2<f32>((uv.x - u.cursor.x) * aspect, uv.y - u.cursor.y);
-        gaze = exp(-dot(delta, delta) / 0.115) * gaze_intensity;
+        let gaze_denom = max(u.params.x, 0.01);
+        gaze = exp(-dot(delta, delta) / gaze_denom) * gaze_intensity;
     }
 
     var col = u.bg_base.rgb;
@@ -233,13 +242,6 @@ impl shader::Pipeline for AuroraPipeline {
             source: wgpu::ShaderSource::Wgsl(WGSL_SRC.into()),
         });
 
-        let uniform_buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("MinStudio Vision Aurora Uniforms v3"),
-            size: std::mem::size_of::<AuroraUniforms>() as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-
         let bind_group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("MinStudio Vision Aurora Bind Group Layout v3"),
             entries: &[wgpu::BindGroupLayoutEntry {
@@ -251,15 +253,6 @@ impl shader::Pipeline for AuroraPipeline {
                     min_binding_size: None,
                 },
                 count: None,
-            }],
-        });
-
-        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("MinStudio Vision Aurora Bind Group v3"),
-            layout: &bind_group_layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: uniform_buffer.as_entire_binding(),
             }],
         });
 
@@ -297,8 +290,8 @@ impl shader::Pipeline for AuroraPipeline {
 
         Self {
             pipeline,
-            uniform_buffer,
-            bind_group,
+            bind_group_layout,
+            slots: std::collections::HashMap::new(),
         }
     }
 }
@@ -309,21 +302,40 @@ impl shader::Primitive for AuroraPrimitive {
     fn prepare(
         &self,
         pipeline: &mut Self::Pipeline,
-        _device: &wgpu::Device,
+        device: &wgpu::Device,
         queue: &wgpu::Queue,
         _bounds: &Rectangle,
         _viewport: &Viewport,
     ) {
-        queue.write_buffer(
-            &pipeline.uniform_buffer,
-            0,
-            bytemuck::bytes_of(&self.uniforms),
-        );
+        if pipeline.slots.len() >= 16 && !pipeline.slots.contains_key(&self.slot_key) {
+            pipeline.slots.clear();
+        }
+        let (buf, _) = pipeline.slots.entry(self.slot_key).or_insert_with(|| {
+            let uniform_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("MinStudio Vision Aurora Uniforms v3"),
+                size: std::mem::size_of::<AuroraUniforms>() as u64,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("MinStudio Vision Aurora Bind Group v3"),
+                layout: &pipeline.bind_group_layout,
+                entries: &[wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: uniform_buffer.as_entire_binding(),
+                }],
+            });
+            (uniform_buffer, bind_group)
+        });
+        queue.write_buffer(buf, 0, bytemuck::bytes_of(&self.uniforms));
     }
 
     fn draw(&self, pipeline: &Self::Pipeline, render_pass: &mut wgpu::RenderPass<'_>) -> bool {
+        let Some((_, bind_group)) = pipeline.slots.get(&self.slot_key) else {
+            return false;
+        };
         render_pass.set_pipeline(&pipeline.pipeline);
-        render_pass.set_bind_group(0, &pipeline.bind_group, &[]);
+        render_pass.set_bind_group(0, bind_group, &[]);
         render_pass.draw(0..3, 0..1);
         true
     }
@@ -355,11 +367,24 @@ impl<Message> shader::Program<Message> for AuroraBackdropShader {
             (1.0, 0.0)
         } else if self.theme.backdrop_active {
             if is_dark {
-                // Airier see-through default (~0.15 at frost=0.24; down to 0.05 ultra-clear, up to 0.49 frosted)
-                (0.05 + frost * 0.44, 0.04 + frost * 0.14)
+                // Anchored on VISION_GLASS_SPEC.base_tint_alpha_dark & aurora_veil_alpha_dark
+                let base_min = (VISION_GLASS_SPEC.base_tint_alpha_dark - 0.13).max(0.04);
+                let base_span = (VISION_GLASS_SPEC.base_tint_alpha_dark - base_min) / 0.30;
+                let veil_min = (VISION_GLASS_SPEC.aurora_veil_alpha_dark * 0.4).max(0.03);
+                (
+                    (base_min + frost * base_span).clamp(0.04, 0.55),
+                    (veil_min + frost * VISION_GLASS_SPEC.aurora_veil_alpha_dark * 1.4)
+                        .clamp(0.03, 0.22),
+                )
             } else {
-                // Light frosted see-through (~0.22 at frost=0.24; down to 0.10 ultra-clear, up to 0.60 frosted)
-                (0.10 + frost * 0.50, 0.04 + frost * 0.13)
+                let base_min = (VISION_GLASS_SPEC.base_tint_alpha_light - 0.16).max(0.08);
+                let base_span = (VISION_GLASS_SPEC.base_tint_alpha_light - base_min) / 0.32;
+                let veil_min = (VISION_GLASS_SPEC.aurora_veil_alpha_light * 0.44).max(0.03);
+                (
+                    (base_min + frost * base_span).clamp(0.08, 0.65),
+                    (veil_min + frost * VISION_GLASS_SPEC.aurora_veil_alpha_light * 1.45)
+                        .clamp(0.03, 0.20),
+                )
             }
         } else if is_dark {
             (
@@ -378,12 +403,18 @@ impl<Message> shader::Program<Message> for AuroraBackdropShader {
         } else {
             VISION_GLASS_SPEC.gaze_intensity_light
         };
+        let gaze_denom = (VISION_GLASS_SPEC.gaze_radius * VISION_GLASS_SPEC.gaze_radius).max(0.01);
 
         let bg_color = if is_translucent {
             p.surface.window_backdrop.with_alpha(1.0)
         } else {
             p.surface.canvas
         };
+
+        let slot_key = ((bounds.x.to_bits() as u64) << 32)
+            ^ (bounds.y.to_bits() as u64)
+            ^ ((bounds.width.to_bits() as u64).rotate_left(17))
+            ^ ((bounds.height.to_bits() as u64).rotate_left(41));
 
         let uniforms = AuroraUniforms {
             resolution: [bounds.width.max(1.0), bounds.height.max(1.0)],
@@ -402,7 +433,8 @@ impl<Message> shader::Program<Message> for AuroraBackdropShader {
                 if is_translucent { 1.0 } else { 0.0 },
                 gaze_intensity,
             ],
+            params: [gaze_denom, 0.0, 0.0, 0.0],
         };
-        AuroraPrimitive { uniforms }
+        AuroraPrimitive { slot_key, uniforms }
     }
 }

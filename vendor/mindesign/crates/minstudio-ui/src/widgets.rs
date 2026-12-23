@@ -1,8 +1,8 @@
 use crate::fonts::{MONO_MEDIUM, UI_MEDIUM, UI_SEMIBOLD};
-use crate::theme::{badge_pill_style, glass_card_style, to_iced, StudioTheme};
+use crate::theme::{StudioTheme, badge_pill_style, glass_card_style, to_iced};
 use iced::mouse;
 use iced::widget::canvas::{self, Frame, Geometry, Path, Stroke};
-use iced::widget::{container, text, Canvas, Space};
+use iced::widget::{Canvas, Space, container, text};
 use iced::{Color, Element, Length, Padding, Point, Rectangle, Renderer, Size, Theme};
 
 pub fn h_divider<'a, Message: 'a>(t: StudioTheme) -> Element<'a, Message> {
@@ -24,10 +24,19 @@ pub fn v_divider<'a, Message: 'a>(t: StudioTheme, height: f32) -> Element<'a, Me
 }
 
 pub fn keycap<'a, Message: 'a>(t: StudioTheme, label: &'a str) -> Element<'a, Message> {
-    container(text(label).font(MONO_MEDIUM).size(10.5).color(t.text_secondary))
-        .padding(Padding::from([2, 7]))
-        .style(badge_pill_style(t.surface_inset, t.border_hairline, t.text_secondary))
-        .into()
+    container(
+        text(label)
+            .font(MONO_MEDIUM)
+            .size(10.5)
+            .color(t.text_secondary),
+    )
+    .padding(Padding::from([2, 7]))
+    .style(badge_pill_style(
+        t.surface_inset,
+        t.border_hairline,
+        t.text_secondary,
+    ))
+    .into()
 }
 
 pub fn glass_card<'a, Message: 'a>(
@@ -48,8 +57,14 @@ pub fn metric_tile<'a, Message: 'a>(
 ) -> Element<'a, Message> {
     container(
         iced::widget::column![
-            text(value).font(MONO_MEDIUM).size(18.0).color(t.accent_text),
-            text(label).font(UI_MEDIUM).size(11.0).color(t.text_secondary),
+            text(value)
+                .font(MONO_MEDIUM)
+                .size(18.0)
+                .color(t.accent_text),
+            text(label)
+                .font(UI_MEDIUM)
+                .size(11.0)
+                .color(t.text_secondary),
         ]
         .spacing(2),
     )
@@ -84,11 +99,8 @@ impl<Message> canvas::Program<Message> for SegmentRibbonProgram {
 
         for (idx, fill) in self.segments.iter().enumerate() {
             let x = idx as f32 * (seg_w + gap);
-            let track = Path::rounded_rectangle(
-                Point::new(x, 0.0),
-                Size::new(seg_w, h),
-                3.0.into(),
-            );
+            let track =
+                Path::rounded_rectangle(Point::new(x, 0.0), Size::new(seg_w, h), 3.0.into());
             frame.fill(&track, self.theme.surface_inset);
 
             let clamped = fill.clamp(0.0, 1.0);
@@ -150,8 +162,14 @@ impl<Message> canvas::Program<Message> for RadialSunburstProgram {
             let angle = (i as f32 / self.ticks as f32) * std::f32::consts::TAU;
             let inner = radius + 6.0;
             let outer = radius + if i % 5 == 0 { 11.0 } else { 8.0 };
-            let p1 = Point::new(center.x + angle.cos() * inner, center.y + angle.sin() * inner);
-            let p2 = Point::new(center.x + angle.cos() * outer, center.y + angle.sin() * outer);
+            let p1 = Point::new(
+                center.x + angle.cos() * inner,
+                center.y + angle.sin() * inner,
+            );
+            let p2 = Point::new(
+                center.x + angle.cos() * outer,
+                center.y + angle.sin() * outer,
+            );
             let tick = Path::line(p1, p2);
             frame.stroke(
                 &tick,
@@ -276,9 +294,10 @@ pub fn sparkline<'a, Message: 'a>(
         .into()
 }
 
-pub fn section_heading<'a, Message: 'a>(
-    t: StudioTheme,
-    title: &'a str,
-) -> Element<'a, Message> {
-    text(title).font(UI_SEMIBOLD).size(12.5).color(t.text_secondary).into()
+pub fn section_heading<'a, Message: 'a>(t: StudioTheme, title: &'a str) -> Element<'a, Message> {
+    text(title)
+        .font(UI_SEMIBOLD)
+        .size(12.5)
+        .color(t.text_secondary)
+        .into()
 }
