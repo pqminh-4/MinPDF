@@ -382,7 +382,7 @@ export const PdfPageSurface: React.FC<PdfPageSurfaceProps> = ({
                   width: `${lnk.rect.width * 100}%`,
                   height: `${lnk.rect.height * 100}%`,
                 }}
-                className="absolute pointer-events-auto rounded-[2px] hover:bg-[#22D3EE]/18 hover:ring-1 hover:ring-[#22D3EE]/60 transition cursor-pointer"
+                className="absolute pointer-events-auto rounded-[2px] hover:bg-[var(--accent-primary-bg)] hover:ring-1 hover:ring-[var(--accent-primary)] cursor-pointer"
               />
             ) : (
               <button
@@ -418,10 +418,10 @@ export const PdfPageSurface: React.FC<PdfPageSurfaceProps> = ({
                     width: `${r.width * 100}%`,
                     height: `${r.height * 100}%`,
                   }}
-                  className={`absolute rounded-[2px] transition ${
+                  className={`absolute rounded-[2px] ${
                     isCurrent
-                      ? 'bg-[#22D3EE]/55 ring-2 ring-[#22D3EE] shadow-[0_0_12px_#22D3EE]'
-                      : 'bg-amber-400/38 ring-1 ring-amber-300/60'
+                      ? 'bg-amber-500/45 ring-2 ring-[var(--accent-primary)]'
+                      : 'bg-amber-400/32 ring-1 ring-amber-400/55'
                   }`}
                 />
               );
@@ -450,14 +450,14 @@ export const PdfPageSurface: React.FC<PdfPageSurfaceProps> = ({
                 <label
                   key={f.id}
                   style={style}
-                  className="flex items-center justify-center bg-[#22D3EE]/12 border border-[#3B82F6]/60 rounded-[3px] cursor-pointer hover:bg-[#22D3EE]/22"
+                  className="flex items-center justify-center bg-[var(--accent-primary-bg)] border border-[var(--border-accent)] rounded-[3px] cursor-pointer hover:brightness-110"
                 >
                   <input
                     type="checkbox"
                     checked={Boolean(currentVal)}
                     disabled={isReadOnlyPane}
                     onChange={(e) => setNativeFormValue(f.name, e.target.checked, true)}
-                    className="w-3.5 h-3.5 accent-[#22D3EE]"
+                    className="w-3.5 h-3.5 accent-[var(--accent-primary)]"
                   />
                 </label>
               );
@@ -471,7 +471,7 @@ export const PdfPageSurface: React.FC<PdfPageSurfaceProps> = ({
                   value={String(currentVal || '')}
                   disabled={isReadOnlyPane}
                   onChange={(e) => setNativeFormValue(f.name, e.target.value, true)}
-                  className="bg-sky-50/90 text-slate-900 text-xs px-1 border border-[#3B82F6]/60 rounded-[3px] focus:outline-none focus:ring-2 focus:ring-[#22D3EE]"
+                  className="bg-amber-50/92 text-stone-900 text-xs px-1 border border-[var(--border-accent)] rounded-[3px] focus:outline-none focus:ring-2 focus:ring-[var(--accent-primary)]"
                 >
                   {f.options.map((opt) => (
                     <option key={opt} value={opt}>
@@ -491,7 +491,7 @@ export const PdfPageSurface: React.FC<PdfPageSurfaceProps> = ({
                   readOnly={isReadOnlyPane}
                   onFocus={() => pushUndoCheckpoint()}
                   onChange={(e) => setNativeFormValue(f.name, e.target.value, false)}
-                  className="bg-sky-50/88 text-slate-900 text-xs p-1 border border-[#3B82F6]/55 rounded-[3px] resize-none focus:outline-none focus:ring-2 focus:ring-[#22D3EE]"
+                  className="bg-amber-50/90 text-stone-900 text-xs p-1 border border-[var(--border-accent)] rounded-[3px] resize-none focus:outline-none focus:ring-2 focus:ring-[var(--accent-primary)]"
                 />
               );
             }
@@ -505,7 +505,7 @@ export const PdfPageSurface: React.FC<PdfPageSurfaceProps> = ({
                 readOnly={isReadOnlyPane}
                 onFocus={() => pushUndoCheckpoint()}
                 onChange={(e) => setNativeFormValue(f.name, e.target.value, false)}
-                className="bg-sky-50/88 text-slate-900 text-xs px-1.5 border border-[#3B82F6]/55 rounded-[3px] focus:outline-none focus:ring-2 focus:ring-[#22D3EE]"
+                className="bg-amber-50/90 text-stone-900 text-xs px-1.5 border border-[var(--border-accent)] rounded-[3px] focus:outline-none focus:ring-2 focus:ring-[var(--accent-primary)]"
               />
             );
           })}
@@ -607,10 +607,10 @@ export const PdfPageSurface: React.FC<PdfPageSurfaceProps> = ({
         <div
           className="absolute inset-0 pointer-events-none z-16"
           style={{
-            borderTop: `${crop.top * renderedSize.h}px solid rgba(5, 7, 13, 0.72)`,
-            borderBottom: `${crop.bottom * renderedSize.h}px solid rgba(5, 7, 13, 0.72)`,
-            borderLeft: `${crop.left * renderedSize.w}px solid rgba(5, 7, 13, 0.72)`,
-            borderRight: `${crop.right * renderedSize.w}px solid rgba(5, 7, 13, 0.72)`,
+            borderTop: `${crop.top * renderedSize.h}px solid rgba(20, 18, 16, 0.72)`,
+            borderBottom: `${crop.bottom * renderedSize.h}px solid rgba(20, 18, 16, 0.72)`,
+            borderLeft: `${crop.left * renderedSize.w}px solid rgba(20, 18, 16, 0.72)`,
+            borderRight: `${crop.right * renderedSize.w}px solid rgba(20, 18, 16, 0.72)`,
           }}
         />
       )}
@@ -630,7 +630,7 @@ export const PdfPageSurface: React.FC<PdfPageSurfaceProps> = ({
       />
 
       {/* Subtle Page Number Tag */}
-      <div className="absolute bottom-2 right-2 z-20 px-2 py-0.5 rounded-full bg-[#05070D]/65 backdrop-blur-md border border-white/10 text-[10px] font-mono text-[#94A3B8] pointer-events-none">
+      <div className="absolute bottom-2 right-2 z-20 px-2 py-0.5 rounded-full bg-[var(--surface-elevated)] border border-[var(--border-hairline)] text-[10px] font-mono text-[var(--chrome-secondary)] pointer-events-none shadow-sm">
         {logicalPageNumber}
       </div>
     </div>

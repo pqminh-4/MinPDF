@@ -1,11 +1,11 @@
 {
-  "name": "MinPDF — Liquid Glass Obsidian",
+  "name": "MinPDF — Editorial PDF Studio",
   "short_name": "MinPDF",
-  "description": "Trình đọc và chỉnh sửa PDF toàn diện mang phong cách Liquid Glass Obsidian",
+  "description": "Trình đọc và chỉnh sửa PDF toàn diện mang phong cách Editorial Craft",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#05070D",
-  "theme_color": "#05070D",
+  "background_color": "#141210",
+  "theme_color": "#141210",
   "icons": [
     {
       "src": "/icon-192.png",

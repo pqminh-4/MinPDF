@@ -94,15 +94,15 @@ const MiniSlideThumb: React.FC<{
   return (
     <button
       onClick={onSelect}
-      className={`rounded-2xl p-2.5 text-left transition border ${
+      className={`rounded-2xl p-2.5 text-left border ${
         active
-          ? 'bg-[#22D3EE]/20 border-[#22D3EE] shadow-[0_0_24px_-4px_rgba(34,211,238,0.55)] scale-[1.02]'
-          : 'bg-[#05070D]/70 border-white/10 hover:border-[#22D3EE]/50'
+          ? 'bg-[var(--accent-primary-bg)] border-[var(--accent-primary)] scale-[1.02]'
+          : 'bg-[var(--surface-card)] border-[var(--border-hairline)] hover:border-[var(--border-accent)]'
       }`}
     >
       <canvas ref={ref} className="w-full h-auto rounded-lg bg-white block" />
       <div className="mt-2 flex items-center justify-between text-xs font-mono">
-        <span className={active ? 'text-[#22D3EE] font-bold' : 'text-[#94A3B8]'}>
+        <span className={active ? 'text-[var(--accent-primary)] font-bold' : 'text-[var(--chrome-secondary)]'}>
           Slide {index + 1}
         </span>
       </div>
@@ -136,8 +136,8 @@ export const PresentationStage: React.FC<PresentationStageProps> = ({ tab, onExi
 
   // Presenter Tools
   const [pointerTool, setPointerTool] = useState<PresenterPointerTool>('laser');
-  const [laserColor, setLaserColor] = useState<'#22D3EE' | '#F43F5E'>('#22D3EE');
-  const [penColor, setPenColor] = useState('#22D3EE');
+  const [laserColor, setLaserColor] = useState<'#D4933E' | '#F43F5E'>('#D4933E');
+  const [penColor, setPenColor] = useState('#D4933E');
   const [laserPos, setLaserPos] = useState<{ x: number; y: number } | null>(null);
   const [laserTrail, setLaserTrail] = useState<Array<{ x: number; y: number }>>([]);
   const [strokesBySlide, setStrokesBySlide] = useState<Record<number, LiveStroke[]>>({});
@@ -489,13 +489,10 @@ export const PresentationStage: React.FC<PresentationStageProps> = ({ tab, onExi
       onContextMenu={(e) => {
         e.preventDefault();
       }}
-      className={`fixed inset-0 z-50 bg-[#03050A] flex items-center justify-center overflow-hidden select-none ${
+      className={`fixed inset-0 z-50 bg-[#141210] flex items-center justify-center overflow-hidden select-none ${
         pointerTool === 'laser' ? 'cursor-none' : pointerTool === 'pen' ? 'cursor-crosshair' : ''
       }`}
     >
-      {/* Subtle Ambient Presentation Glow */}
-      <div className="fixed inset-0 pointer-events-none bg-[radial-gradient(ellipse_65%_50%_at_50%_50%,rgba(34,211,238,0.06),transparent_72%)]" />
-
       {/* Centered Single Slide Frame */}
       <div
         ref={slideFrameRef}
@@ -812,7 +809,7 @@ export const PresentationStage: React.FC<PresentationStageProps> = ({ tab, onExi
               top: `${mark.rect.y * 100}%`,
               width: `${mark.rect.width * 100}%`,
               height: `${mark.rect.height * 100}%`,
-              backgroundColor: mark.fillColor || '#05070D',
+              backgroundColor: mark.fillColor || '#141210',
             }}
             className="flex items-center justify-center pointer-events-none"
           >
@@ -824,10 +821,10 @@ export const PresentationStage: React.FC<PresentationStageProps> = ({ tab, onExi
           <div
             className="absolute inset-0 pointer-events-none"
             style={{
-              borderTop: `${pageCrop.top * slidePx.h}px solid rgba(5, 7, 13, 0.88)`,
-              borderBottom: `${pageCrop.bottom * slidePx.h}px solid rgba(5, 7, 13, 0.88)`,
-              borderLeft: `${pageCrop.left * slidePx.w}px solid rgba(5, 7, 13, 0.88)`,
-              borderRight: `${pageCrop.right * slidePx.w}px solid rgba(5, 7, 13, 0.88)`,
+              borderTop: `${pageCrop.top * slidePx.h}px solid rgba(20, 18, 16, 0.88)`,
+              borderBottom: `${pageCrop.bottom * slidePx.h}px solid rgba(20, 18, 16, 0.88)`,
+              borderLeft: `${pageCrop.left * slidePx.w}px solid rgba(20, 18, 16, 0.88)`,
+              borderRight: `${pageCrop.right * slidePx.w}px solid rgba(20, 18, 16, 0.88)`,
             }}
           />
         )}
@@ -922,7 +919,7 @@ export const PresentationStage: React.FC<PresentationStageProps> = ({ tab, onExi
       {autoPlay && (
         <div className="fixed bottom-0 inset-x-0 h-1 bg-white/10 z-55">
           <div
-            className="h-full bg-gradient-to-r from-[#22D3EE] to-[#3B82F6] transition-all duration-75"
+            className="h-full bg-gradient-to-r from-[var(--accent-primary)] to-[var(--accent-secondary)] transition-all duration-75"
             style={{ width: `${Math.round(autoProgress * 100)}%` }}
           />
         </div>
@@ -932,7 +929,7 @@ export const PresentationStage: React.FC<PresentationStageProps> = ({ tab, onExi
       {gridOpen && (
         <div
           onClick={() => setGridOpen(false)}
-          className="fixed inset-0 z-60 bg-[#05070D]/88 backdrop-blur-xl p-8 flex flex-col animate-glass-in"
+          className="fixed inset-0 z-60 bg-[#141210]/90 backdrop-blur-xl p-8 flex flex-col animate-glass-in"
         >
           <div
             className="flex items-center justify-between mb-6 max-w-6xl w-full mx-auto"
@@ -994,8 +991,8 @@ export const PresentationStage: React.FC<PresentationStageProps> = ({ tab, onExi
           >
             <ChevronLeft className="w-4 h-4" />
           </button>
-          <span className="text-xs font-mono font-bold px-2 text-[#E2E8F0]">
-            <span className="text-[#22D3EE]">{slideIdx + 1}</span> / {totalSlides}
+          <span className="text-xs font-mono font-bold px-2 text-[var(--chrome-platinum)]">
+            <span className="text-[var(--accent-primary)]">{slideIdx + 1}</span> / {totalSlides}
           </span>
           <button
             onClick={nextSlide}
@@ -1012,7 +1009,7 @@ export const PresentationStage: React.FC<PresentationStageProps> = ({ tab, onExi
             data-active={pointerTool === 'laser'}
             onClick={() => {
               if (pointerTool === 'laser') {
-                setLaserColor((c) => (c === '#22D3EE' ? '#F43F5E' : '#22D3EE'));
+                setLaserColor((c) => (c === '#D4933E' ? '#F43F5E' : '#D4933E'));
               } else {
                 setPointerTool('laser');
               }
@@ -1020,8 +1017,8 @@ export const PresentationStage: React.FC<PresentationStageProps> = ({ tab, onExi
             className="glass-pill-btn h-8 px-2.5 rounded-full text-xs"
             title={
               lang === 'vi'
-                ? 'Con trỏ Laser (L) — nhấp lần nữa để đổi màu Cyan/Đỏ'
-                : 'Laser Pointer (L) — click again to toggle Cyan/Red'
+                ? 'Con trỏ Laser (L) — nhấp lần nữa để đổi màu Vàng Ochre/Đỏ'
+                : 'Laser Pointer (L) — click again to toggle Ochre/Red'
             }
           >
             <Pointer className="w-3.5 h-3.5" style={{ color: laserColor }} />
@@ -1035,13 +1032,13 @@ export const PresentationStage: React.FC<PresentationStageProps> = ({ tab, onExi
             className="glass-pill-btn h-8 px-2.5 rounded-full text-xs"
             title={lang === 'vi' ? 'Bút vẽ thuyết trình trực tiếp (P)' : 'Live presenter pen (P)'}
           >
-            <PenTool className="w-3.5 h-3.5 text-[#22D3EE]" />
+            <PenTool className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
             <span className="hidden md:inline">{lang === 'vi' ? 'Bút vẽ' : 'Pen'}</span>
           </button>
 
           {pointerTool === 'pen' && (
             <div className="flex items-center gap-1 px-1">
-              {['#22D3EE', '#F59E0B', '#F43F5E', '#10B981'].map((c) => (
+              {['#D4933E', '#F59E0B', '#F43F5E', '#10B981'].map((c) => (
                 <button
                   key={c}
                   onClick={() => setPenColor(c)}
@@ -1075,7 +1072,7 @@ export const PresentationStage: React.FC<PresentationStageProps> = ({ tab, onExi
             className="glass-pill-btn h-8 px-2.5 rounded-full text-xs"
             title={lang === 'vi' ? 'Đổi hiệu ứng chuyển slide' : 'Switch slide transition'}
           >
-            <Sparkles className="w-3.5 h-3.5 text-[#3B82F6]" />
+            <Sparkles className="w-3.5 h-3.5 text-[var(--accent-secondary)]" />
             <span className="capitalize hidden lg:inline">{transition}</span>
           </button>
 
@@ -1086,7 +1083,7 @@ export const PresentationStage: React.FC<PresentationStageProps> = ({ tab, onExi
             className="glass-pill-btn h-8 px-2.5 rounded-full text-xs"
             title={lang === 'vi' ? 'Tự động chuyển slide (A)' : 'Auto-advance slides (A)'}
           >
-            {autoPlay ? <Pause className="w-3.5 h-3.5 text-[#22D3EE]" /> : <Play className="w-3.5 h-3.5" />}
+            {autoPlay ? <Pause className="w-3.5 h-3.5 text-[var(--accent-primary)]" /> : <Play className="w-3.5 h-3.5" />}
             <span className="font-mono text-[11px]">{autoPlaySeconds}s</span>
           </button>
 
@@ -1138,12 +1135,12 @@ export const PresentationStage: React.FC<PresentationStageProps> = ({ tab, onExi
             className="glass-pill-btn w-8 h-8 rounded-full"
             title={lang === 'vi' ? 'Lưới tổng quan các slide (G)' : 'Slide overview grid (G)'}
           >
-            <Grid className="w-3.5 h-3.5 text-[#22D3EE]" />
+            <Grid className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
           </button>
 
           {/* Stopwatch */}
-          <div className="hidden xl:flex items-center gap-1 px-2 text-xs font-mono text-[#94A3B8]">
-            <Clock className="w-3.5 h-3.5 text-[#22D3EE]" />
+          <div className="hidden xl:flex items-center gap-1 px-2 text-xs font-mono text-[var(--chrome-secondary)]">
+            <Clock className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
             <span>{formatTimer(elapsedSec)}</span>
           </div>
 

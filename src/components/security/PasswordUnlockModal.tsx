@@ -41,7 +41,7 @@ export const PasswordUnlockModal: React.FC<PasswordUnlockModalProps> = ({ pendin
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-[#05070D]/80 backdrop-blur-md flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-50 bg-[var(--surface-backdrop)] backdrop-blur-md flex items-center justify-center p-4">
       <form
         onSubmit={handleSubmit}
         className="glass-modal w-full max-w-md rounded-[26px] p-6 space-y-4 animate-glass-in"
@@ -49,7 +49,7 @@ export const PasswordUnlockModal: React.FC<PasswordUnlockModalProps> = ({ pendin
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-xl bg-white/[0.045] border border-white/[0.09] flex items-center justify-center">
-              <Lock className="w-4 h-4 text-[#22D3EE]" />
+              <Lock className="w-4 h-4 text-[var(--accent-primary)]" />
             </div>
             <h2 className="text-sm font-semibold text-[#F8FAFC]">{t.app.passwordRequired}</h2>
           </div>
@@ -61,7 +61,7 @@ export const PasswordUnlockModal: React.FC<PasswordUnlockModalProps> = ({ pendin
         <p className="text-xs text-[#94A3B8] truncate">{pending.name}</p>
 
         <div className="obsidian-input rounded-xl px-3 py-2 flex items-center gap-2">
-          <KeyRound className="w-4 h-4 text-[#22D3EE]" />
+          <KeyRound className="w-4 h-4 text-[var(--accent-primary)]" />
           <input
             type="password"
             autoFocus

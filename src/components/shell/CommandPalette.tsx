@@ -110,7 +110,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         label: t.app.openPdf,
         keywords: 'open file pdf mo tep',
         shortcut: 'Ctrl+O',
-        icon: <FolderOpen className="w-4 h-4 text-[#22D3EE]" />,
+        icon: <FolderOpen className="w-4 h-4 text-[var(--accent-primary)]" />,
         run: async () => {
           const files = await getPlatformBridge().openPdfDialog(true);
           for (const f of files) {
@@ -125,7 +125,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         id: 'sample',
         label: t.app.createSample,
         keywords: 'sample demo mau tao',
-        icon: <Sparkles className="w-4 h-4 text-[#3B82F6]" />,
+        icon: <Sparkles className="w-4 h-4 text-[var(--accent-secondary)]" />,
         run: () => openSampleDocument(),
       },
     ];
@@ -145,7 +145,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           label: t.app.saveAs,
           keywords: 'save as luu thanh copy',
           shortcut: 'Ctrl+Shift+S',
-          icon: <Save className="w-4 h-4 text-[#22D3EE]" />,
+          icon: <Save className="w-4 h-4 text-[var(--accent-primary)]" />,
           run: () => saveActiveTab(true),
         },
         {
@@ -153,7 +153,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           label: t.docks.search,
           keywords: 'search find regex tim kiem',
           shortcut: 'Ctrl+F',
-          icon: <Search className="w-4 h-4 text-[#22D3EE]" />,
+          icon: <Search className="w-4 h-4 text-[var(--accent-primary)]" />,
           run: () => setRightDock(true, 'search'),
         },
         {
@@ -168,7 +168,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
             paperTheme === 'obsidian' ? (
               <Sun className="w-4 h-4 text-amber-300" />
             ) : (
-              <Moon className="w-4 h-4 text-[#22D3EE]" />
+              <Moon className="w-4 h-4 text-[var(--accent-primary)]" />
             ),
           run: () => setPaperTheme(paperTheme === 'obsidian' ? 'original' : 'obsidian'),
         },
@@ -177,7 +177,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           label: t.app.presentation,
           keywords: 'present slideshow trinh chieu slide f5',
           shortcut: 'F5',
-          icon: <Play className="w-4 h-4 text-[#22D3EE]" />,
+          icon: <Play className="w-4 h-4 text-[var(--accent-primary)]" />,
           run: () => setPresentationMode(true),
         },
         {
@@ -185,7 +185,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           label: t.app.splitView,
           keywords: 'split compare chia doi so sanh',
           shortcut: 'Ctrl+\\',
-          icon: <Columns2 className="w-4 h-4 text-[#3B82F6]" />,
+          icon: <Columns2 className="w-4 h-4 text-[var(--accent-secondary)]" />,
           run: () => toggleSplitView(),
         },
         {
@@ -201,7 +201,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           label: t.organizer.title,
           keywords: 'organize reorder rotate delete trang sap xep',
           shortcut: 'Alt+O',
-          icon: <Layers className="w-4 h-4 text-[#22D3EE]" />,
+          icon: <Layers className="w-4 h-4 text-[var(--accent-primary)]" />,
           run: () => setActiveModal('organizer'),
         },
         {
@@ -209,7 +209,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           label: t.organizer.mergeSplit,
           keywords: 'merge split combine gop tach',
           shortcut: 'Alt+M',
-          icon: <GitMerge className="w-4 h-4 text-[#3B82F6]" />,
+          icon: <GitMerge className="w-4 h-4 text-[var(--accent-secondary)]" />,
           run: () => setActiveModal('mergeSplit'),
         },
         {
@@ -233,7 +233,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           label: t.ocr.title,
           keywords: 'ocr scan vietnamese english nhan dien chu',
           shortcut: 'Alt+R',
-          icon: <ScanText className="w-4 h-4 text-[#22D3EE]" />,
+          icon: <ScanText className="w-4 h-4 text-[var(--accent-primary)]" />,
           run: () => setActiveModal('ocr'),
         },
         {
@@ -241,7 +241,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           label: t.convert.title,
           keywords: 'compress convert export image markdown nen',
           shortcut: 'Alt+C',
-          icon: <Sparkles className="w-4 h-4 text-[#22D3EE]" />,
+          icon: <Sparkles className="w-4 h-4 text-[var(--accent-primary)]" />,
           run: () => setActiveModal('convert'),
         },
         {
@@ -249,7 +249,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           label: t.view.fitWidth,
           keywords: 'fit width zoom vua chieu ngang',
           shortcut: 'Ctrl+Shift+1',
-          icon: <MoveHorizontal className="w-4 h-4 text-[#22D3EE]" />,
+          icon: <MoveHorizontal className="w-4 h-4 text-[var(--accent-primary)]" />,
           run: () =>
             window.dispatchEvent(
               new CustomEvent('minpdf-fit-zoom', { detail: { tabId: activeTab.id, fit: 'width' } })
@@ -260,7 +260,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           label: t.view.fitPage,
           keywords: 'fit page zoom vua trang',
           shortcut: 'Ctrl+Shift+2',
-          icon: <Maximize2 className="w-4 h-4 text-[#3B82F6]" />,
+          icon: <Maximize2 className="w-4 h-4 text-[var(--accent-secondary)]" />,
           run: () =>
             window.dispatchEvent(
               new CustomEvent('minpdf-fit-zoom', { detail: { tabId: activeTab.id, fit: 'page' } })
@@ -298,7 +298,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       label: lang === 'vi' ? 'Bảng Phím Tắt MinPDF Studio' : 'Keyboard Shortcuts Cheat Sheet',
       keywords: 'shortcuts hotkeys keyboard phim tat huong dan help',
       shortcut: 'Ctrl+/',
-      icon: <Keyboard className="w-4 h-4 text-[#22D3EE]" />,
+      icon: <Keyboard className="w-4 h-4 text-[var(--accent-primary)]" />,
       run: () => setActiveModal('shortcuts'),
     });
 
@@ -306,7 +306,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       id: 'check-updates',
       label: t.updater.checkForUpdates,
       keywords: 'update upgrade version cap nhat phien ban moi github',
-      icon: <Download className="w-4 h-4 text-[#22D3EE]" />,
+      icon: <Download className="w-4 h-4 text-[var(--accent-primary)]" />,
       run: () => checkForUpdates({ silent: false }),
     });
 
@@ -314,7 +314,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       id: 'lang',
       label: lang === 'vi' ? 'Switch UI Language → English' : 'Chuyển giao diện → Tiếng Việt',
       keywords: 'language ngon ngu vietnamese english',
-      icon: <Command className="w-4 h-4 text-[#3B82F6]" />,
+      icon: <Command className="w-4 h-4 text-[var(--accent-secondary)]" />,
       run: () => setLanguage(lang === 'vi' ? 'en' : 'vi'),
     });
 
@@ -369,15 +369,15 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-[#03050A]/72 backdrop-blur-md flex items-start justify-center pt-24 px-4"
+      className="fixed inset-0 z-50 bg-[var(--surface-backdrop)] backdrop-blur-md flex items-start justify-center pt-24 px-4"
       onClick={() => setOpen(false)}
     >
       <div
         className="glass-modal w-full max-w-xl rounded-[24px] overflow-hidden animate-glass-in"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center gap-3 px-4 py-3.5 border-b border-white/[0.07]">
-          <Command className="w-4 h-4 text-[#22D3EE] shrink-0" />
+        <div className="flex items-center gap-3 px-4 py-3.5 border-b border-[var(--border-hairline)]">
+          <Command className="w-4 h-4 text-[var(--accent-primary)] shrink-0" />
           <input
             ref={inputRef}
             value={query}
@@ -416,12 +416,12 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           {pageJumpTarget !== null ? (
             <button
               onClick={executeSelected}
-              className="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-[#22D3EE]/[0.14] border border-[#22D3EE]/35 text-sm text-[#F8FAFC]"
+              className="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-[var(--accent-primary-bg)] border border-[var(--border-accent)] text-sm text-[var(--chrome-platinum)]"
             >
               <span>
                 {t.app.page} {pageJumpTarget}
               </span>
-              <span className="text-xs font-mono text-[#22D3EE]">Enter ↵</span>
+              <span className="text-xs font-mono text-[var(--accent-primary)]">Enter ↵</span>
             </button>
           ) : (
             filtered.map((cmd, idx) => (
@@ -432,10 +432,10 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                   setOpen(false);
                   cmd.run();
                 }}
-                className={`flex items-center justify-between px-3 py-2.5 rounded-xl text-[13px] transition ${
+                className={`flex items-center justify-between px-3 py-2.5 rounded-xl text-[13px] ${
                   idx === selectedIdx
-                    ? 'bg-white/[0.08] text-[#F8FAFC] border border-white/[0.10] shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
-                    : 'text-[#CBD5E1] border border-transparent hover:bg-white/[0.04]'
+                    ? 'bg-[var(--accent-primary-bg)] text-[var(--chrome-platinum)] border border-[var(--border-accent)]'
+                    : 'text-[var(--chrome-secondary)] border border-transparent hover:bg-[var(--surface-hover)] hover:text-[var(--chrome-platinum)]'
                 }`}
               >
                 <span className="flex items-center gap-3">

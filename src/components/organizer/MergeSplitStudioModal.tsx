@@ -134,7 +134,7 @@ export const MergeSplitStudioModal: React.FC = () => {
       }
 
       if (ranges.length === 0) return;
-      const parts = await bridge.splitPdfNative(effectiveBytes, ranges);
+      const parts = await bridge.splitPdfNative(effectiveBytes, ranges, activeTab.password);
 
       if (parts.length === 1) {
         await openPdfSourceAsTab({
@@ -163,7 +163,7 @@ export const MergeSplitStudioModal: React.FC = () => {
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-[#03050A]/74 backdrop-blur-md flex items-center justify-center p-6"
+      className="fixed inset-0 z-50 bg-[var(--surface-backdrop)] backdrop-blur-md flex items-center justify-center p-6"
       onClick={() => setActiveModal(null)}
     >
       <div
@@ -177,7 +177,7 @@ export const MergeSplitStudioModal: React.FC = () => {
               onClick={() => setSubTab('merge')}
               className="glass-ghost-btn h-7 px-3 rounded-lg text-xs font-medium"
             >
-              <GitMerge className={`w-3.5 h-3.5 ${subTab === 'merge' ? 'text-[#22D3EE]' : ''}`} />
+              <GitMerge className={`w-3.5 h-3.5 ${subTab === 'merge' ? 'text-[var(--accent-primary)]' : ''}`} />
               <span>{t.organizer.mergeTab}</span>
             </button>
             <button
@@ -186,7 +186,7 @@ export const MergeSplitStudioModal: React.FC = () => {
               disabled={!activeTab}
               className="glass-ghost-btn h-7 px-3 rounded-lg text-xs font-medium"
             >
-              <Scissors className={`w-3.5 h-3.5 ${subTab === 'split' ? 'text-[#22D3EE]' : ''}`} />
+              <Scissors className={`w-3.5 h-3.5 ${subTab === 'split' ? 'text-[var(--accent-primary)]' : ''}`} />
               <span>{t.organizer.splitTab}</span>
             </button>
           </div>
@@ -207,7 +207,7 @@ export const MergeSplitStudioModal: React.FC = () => {
                   onClick={handleAddFiles}
                   className="glass-pill-btn px-3.5 py-2 rounded-xl text-xs font-medium"
                 >
-                  <Plus className="w-3.5 h-3.5 text-[#22D3EE]" />
+                  <Plus className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
                   <span>{t.organizer.addPdfFiles}</span>
                 </button>
                 {tabs.map((item) => (
@@ -233,10 +233,10 @@ export const MergeSplitStudioModal: React.FC = () => {
                   mergeList.map((item, idx) => (
                     <div
                       key={item.id}
-                      className="flex items-center justify-between px-3 py-2 rounded-xl bg-[#05070D]/60 border border-white/10 text-xs"
+                      className="flex items-center justify-between px-3 py-2 rounded-xl bg-[var(--surface-card)] border border-[var(--border-hairline)] text-xs"
                     >
                       <span className="flex items-center gap-2 truncate">
-                        <span className="font-mono text-[#22D3EE]">{idx + 1}.</span>
+                        <span className="font-mono text-[var(--accent-primary)]">{idx + 1}.</span>
                         <FileText className="w-3.5 h-3.5 text-[#94A3B8]" />
                         <span className="text-[#E2E8F0] truncate">{item.name}</span>
                       </span>
@@ -296,7 +296,7 @@ export const MergeSplitStudioModal: React.FC = () => {
                         setRangeText(e.target.value);
                         setSplitEveryN(0);
                       }}
-                      className="glass-well w-full rounded-xl px-3 py-2 text-xs font-mono text-[#22D3EE] focus:outline-none"
+                      className="obsidian-input w-full rounded-xl px-3 py-2 text-xs font-mono text-[var(--accent-primary)]"
                     />
                   </div>
                   <div>

@@ -9,13 +9,17 @@ import {
 } from './pdfRenderService';
 import { serializeEditedPdf } from './pdfSerializer';
 import { generateInteractiveSamplePdf } from './samplePdfGenerator';
-import { getPlatformBridge, type OpenedPdfSource } from '@/services/platform/platformBridge';
+import {
+  getPlatformBridge,
+  type NativeInteractiveAnnotationDto,
+  type OpenedPdfSource,
+} from '@/services/platform/platformBridge';
 import {
   createEmptyEdits,
   registerTabCloseListener,
   useWorkspaceStore,
 } from '@/stores/useWorkspaceStore';
-import type { OpenDocumentTab, PageDescriptor } from '@/types/pdf';
+import type { AnnotationKind, OpenDocumentTab, PageDescriptor, PdfAnnotation } from '@/types/pdf';
 import { translations } from '@/i18n/translations';
 
 /** In-memory cache of active PDFDocumentProxy instances keyed by `${tab.id}:${tab.byteVersion}` */
@@ -48,6 +52,101 @@ function normalizeComparablePath(filePath: string): string {
   return filePath.replace(/^\\\\\?\\/, '').replace(/\\/g, '/').toLowerCase();
 }
 
+function mapNativeAnnotations(
+  items: NativeInteractiveAnnotationDto[],
+  pages: PageDescriptor[]
+): PdfAnnotation[] {
+  const mapped: PdfAnnotation[] = [];
+  for (const item of items) {
+    let kind: AnnotationKind | null = null;
+    let measureKind: PdfAnnotation['measureKind'];
+    switch (item.kind) {
+      case 'highlight':
+      case 'underline':
+      case 'squiggly':
+      case 'ink':
+      case 'rect':
+      case 'ellipse':
+      case 'arrow':
+      case 'line':
+      case 'note':
+      case 'stamp':
+        kind = item.kind;
+        break;
+      case 'strikeout':
+        kind = 'strikethrough';
+        break;
+      case 'freetext':
+        kind = 'note';
+        break;
+      case 'measure_distance':
+        kind = 'measurement';
+        measureKind = 'distance';
+        break;
+      case 'measure_perimeter':
+        kind = 'measurement';
+        measureKind = 'perimeter';
+        break;
+      case 'measure_area':
+        kind = 'measurement';
+        measureKind = 'area';
+        break;
+      default:
+        kind = null;
+    }
+    if (!kind) continue;
+
+    const pageDesc = pages[item.pageNumber - 1];
+    const toRect = (r: [number, number, number, number]) => ({
+      x: r[0],
+      y: r[1],
+      width: r[2],
+      height: r[3],
+    });
+    const rect = item.rect ? toRect(item.rect) : undefined;
+    const rects =
+      item.quadRects && item.quadRects.length > 0
+        ? item.quadRects.map(toRect)
+        : rect &&
+          (kind === 'highlight' ||
+            kind === 'underline' ||
+            kind === 'strikethrough' ||
+            kind === 'squiggly')
+        ? [rect]
+        : undefined;
+    const points =
+      item.points && item.points.length > 0
+        ? item.points.map(([x, y]) => ({ x, y }))
+        : undefined;
+
+    mapped.push({
+      id: item.id || `native_${item.pageNumber}_${item.nativeObjNum ?? crypto.randomUUID()}`,
+      pageNumber: item.pageNumber,
+      pageUid: pageDesc?.uid,
+      kind,
+      measureKind,
+      color: item.colorHex || '#D4933E',
+      fillColor: item.fillColorHex || undefined,
+      opacity: item.opacity ?? 0.85,
+      strokeWidth: item.strokeWidth ?? 2,
+      rect,
+      rects,
+      points,
+      text: item.text || '',
+      author: item.author || 'PDF Author',
+      createdAt: item.createdAt || new Date().toISOString(),
+      replies: (item.replies || []).map((r) => ({
+        id: r.id,
+        author: r.author || 'Reviewer',
+        content: r.text,
+        createdAt: r.createdAt || new Date().toISOString(),
+      })),
+      isNativeImported: true,
+    });
+  }
+  return mapped;
+}
+
 export async function openPdfSourceAsTab(
   source: OpenedPdfSource,
   password?: string
@@ -68,17 +167,28 @@ export async function openPdfSourceAsTab(
   const bridge = getPlatformBridge();
   try {
     const doc = await loadPdfDocument(source.bytes, password);
-    const [pages, bookmarks, metadata] = await Promise.all([
+    const [pages, bookmarks, metadata, encInfo, rustAnnotations] = await Promise.all([
       extractPageDescriptors(doc),
       extractNativeBookmarks(doc),
       bridge.readMetadata(source.bytes, password).catch(() => null),
+      bridge.isDesktop ? bridge.inspectEncryption(source.bytes).catch(() => null) : Promise.resolve(null),
+      bridge.isDesktop
+        ? bridge.readAnnotationsNative(source.bytes, password).catch(() => null)
+        : Promise.resolve(null),
     ]);
-    const nativeAnnotations = await extractNativeAnnotations(doc, pages);
+    const nativeAnnotations =
+      rustAnnotations !== null
+        ? mapNativeAnnotations(rustAnnotations, pages)
+        : await extractNativeAnnotations(doc, pages);
 
     const tabId = crypto.randomUUID();
     const edits = createEmptyEdits(
       pages,
-      { ...(metadata || {}), isEncrypted: Boolean(password), fileSizeBytes: source.bytes.byteLength },
+      {
+        ...(metadata || {}),
+        isEncrypted: encInfo ? encInfo.isEncrypted : metadata?.isEncrypted ?? Boolean(password),
+        fileSizeBytes: source.bytes.byteLength,
+      },
       bookmarks
     );
     edits.annotations = nativeAnnotations;

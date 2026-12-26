@@ -335,7 +335,7 @@ export const SignatureStudioModal: React.FC = () => {
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-[#03050A]/74 backdrop-blur-md flex items-center justify-center p-6"
+      className="fixed inset-0 z-50 bg-[var(--surface-backdrop)] backdrop-blur-md flex items-center justify-center p-6"
       onClick={() => setActiveModal(null)}
     >
       <div
@@ -345,7 +345,7 @@ export const SignatureStudioModal: React.FC = () => {
         <div className="px-5 py-4 border-b border-white/[0.07] flex items-center justify-between">
           <div className="flex items-center gap-3">
             <div className="w-9 h-9 rounded-xl bg-white/[0.045] border border-white/[0.09] flex items-center justify-center">
-              <PenTool className="w-4 h-4 text-[#22D3EE]" />
+              <PenTool className="w-4 h-4 text-[var(--accent-primary)]" />
             </div>
             <h2 className="text-sm font-semibold text-[#F8FAFC]">{t.signature.title}</h2>
           </div>
@@ -388,9 +388,9 @@ export const SignatureStudioModal: React.FC = () => {
               <button
                 data-active={tab === 'pkcs7'}
                 onClick={() => setTab('pkcs7')}
-                className="glass-pill-btn px-3 py-1.5 rounded-xl text-xs border-[#22D3EE]/35"
+                className="glass-pill-btn px-3 py-1.5 rounded-xl text-xs border-[var(--border-accent)]"
               >
-                <ShieldCheck className="w-3.5 h-3.5 text-[#22D3EE]" />
+                <ShieldCheck className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
                 <span>PKCS#7 / PAdES (.p12)</span>
               </button>
             </div>
@@ -410,7 +410,7 @@ export const SignatureStudioModal: React.FC = () => {
                         key={c}
                         onClick={() => setInkColor(c)}
                         className={`w-6 h-6 rounded-full border ${
-                          inkColor === c ? 'ring-2 ring-[#22D3EE] border-white' : 'border-white/30'
+                          inkColor === c ? 'ring-2 ring-[var(--accent-primary)] border-white' : 'border-white/30'
                         }`}
                         style={{ backgroundColor: c }}
                       />
@@ -423,14 +423,14 @@ export const SignatureStudioModal: React.FC = () => {
                     type="checkbox"
                     checked={showTimestamp}
                     onChange={(e) => setShowTimestamp(e.target.checked)}
-                    className="accent-[#22D3EE]"
+                    className="accent-[var(--accent-primary)]"
                   />
                   <span>{t.signature.showTimestamp}</span>
                 </label>
 
                 {tab === 'draw' && (
                   <div className="space-y-2">
-                    <div className="relative rounded-2xl overflow-hidden bg-slate-50 border border-[#22D3EE]/40">
+                    <div className="relative rounded-2xl overflow-hidden bg-slate-50 border border-[var(--border-accent)]">
                       <canvas
                         ref={canvasRef}
                         width={540}
@@ -493,11 +493,11 @@ export const SignatureStudioModal: React.FC = () => {
                         type="checkbox"
                         checked={removeBg}
                         onChange={(e) => setRemoveBg(e.target.checked)}
-                        className="accent-[#22D3EE]"
+                        className="accent-[var(--accent-primary)]"
                       />
                       <span>{t.signature.removeWhiteBg}</span>
                     </label>
-                    <label className="glass-well rounded-2xl h-36 border border-dashed border-[#22D3EE]/35 flex flex-col items-center justify-center cursor-pointer overflow-hidden p-3">
+                    <label className="glass-well rounded-2xl h-36 border border-dashed border-[var(--border-accent)] flex flex-col items-center justify-center cursor-pointer overflow-hidden p-3">
                       {uploadedPreview ? (
                         <img
                           src={uploadedPreview}
@@ -545,7 +545,7 @@ export const SignatureStudioModal: React.FC = () => {
               <div className="space-y-3.5">
                 <div className="glass-well rounded-2xl p-3.5 space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-[#22D3EE] flex items-center gap-1.5">
+                    <span className="text-xs font-semibold text-[var(--accent-primary)] flex items-center gap-1.5">
                       <FileKey2 className="w-4 h-4" />
                       <span>
                         {lang === 'vi'
@@ -570,7 +570,7 @@ export const SignatureStudioModal: React.FC = () => {
                   {p12Bytes && (
                     <div className="flex items-center gap-2">
                       <div className="glass-well flex-1 rounded-xl px-2.5 py-1.5 flex items-center gap-1.5">
-                        <KeyRound className="w-3.5 h-3.5 text-[#22D3EE]" />
+                        <KeyRound className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
                         <input
                           type="password"
                           value={p12Password}
@@ -583,7 +583,7 @@ export const SignatureStudioModal: React.FC = () => {
                       </div>
                       <button
                         onClick={handleUnlockP12}
-                        className="glass-pill-btn px-3 py-1.5 rounded-xl text-xs text-[#22D3EE]"
+                        className="glass-pill-btn px-3 py-1.5 rounded-xl text-xs text-[var(--accent-primary)]"
                       >
                         {t.app.unlock}
                       </button>
@@ -628,7 +628,7 @@ export const SignatureStudioModal: React.FC = () => {
                     <button
                       disabled={signingBusy}
                       onClick={handleGenerateSelfSignedP12}
-                      className="glass-pill-btn w-full py-1.5 rounded-xl text-xs text-[#22D3EE]"
+                      className="glass-pill-btn w-full py-1.5 rounded-xl text-xs text-[var(--accent-primary)]"
                     >
                       <Sparkles className="w-3.5 h-3.5" />
                       <span>
@@ -698,7 +698,7 @@ export const SignatureStudioModal: React.FC = () => {
                     type="checkbox"
                     checked={includeVisualSeal}
                     onChange={(e) => setIncludeVisualSeal(e.target.checked)}
-                    className="accent-[#22D3EE]"
+                    className="accent-[var(--accent-primary)]"
                   />
                   <span>
                     {lang === 'vi'
@@ -737,7 +737,7 @@ export const SignatureStudioModal: React.FC = () => {
                 savedSignatures.map((sig) => (
                   <div
                     key={sig.id}
-                    className="rounded-xl bg-[#05070D]/60 border border-white/10 p-2.5 space-y-2"
+                    className="rounded-xl bg-[var(--surface-card)] border border-[var(--border-hairline)] p-2.5 space-y-2"
                   >
                     <div className="bg-slate-50 rounded-lg p-1.5 h-16 flex items-center justify-center">
                       <img src={sig.dataUrl} alt={sig.label} className="max-h-12 object-contain" />

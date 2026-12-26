@@ -286,7 +286,7 @@ export const PageOrganizerModal: React.FC = () => {
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-[#03050A]/74 backdrop-blur-md flex items-center justify-center p-6"
+      className="fixed inset-0 z-50 bg-[var(--surface-backdrop)] backdrop-blur-md flex items-center justify-center p-6"
       onClick={() => setActiveModal(null)}
     >
       <div
@@ -296,7 +296,7 @@ export const PageOrganizerModal: React.FC = () => {
         <div className="px-5 py-4 border-b border-white/[0.07] flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <div className="w-9 h-9 rounded-xl bg-white/[0.045] border border-white/[0.09] flex items-center justify-center">
-              <Layers className="w-4 h-4 text-[#22D3EE]" />
+              <Layers className="w-4 h-4 text-[var(--accent-primary)]" />
             </div>
             <div>
               <h2 className="text-sm font-semibold text-[#F8FAFC]">{t.organizer.title}</h2>
@@ -314,7 +314,7 @@ export const PageOrganizerModal: React.FC = () => {
         <div className="px-5 py-2.5 border-b border-white/[0.06] flex flex-wrap items-center justify-between gap-2 bg-white/[0.015]">
           <div className="flex flex-wrap items-center gap-2">
             <button onClick={handleInsertBlank} className="glass-pill-btn px-3 py-1.5 rounded-xl text-xs">
-              <FilePlus2 className="w-3.5 h-3.5 text-[#22D3EE]" />
+              <FilePlus2 className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
               <span>{t.organizer.insertBlank}</span>
             </button>
             <button
@@ -331,14 +331,14 @@ export const PageOrganizerModal: React.FC = () => {
               className="glass-pill-btn px-2.5 py-1.5 rounded-xl text-xs"
               title={t.view.rotateLeft}
             >
-              <RotateCcw className="w-3.5 h-3.5 text-[#3B82F6]" />
+              <RotateCcw className="w-3.5 h-3.5 text-[var(--accent-secondary)]" />
             </button>
             <button
               onClick={() => handleRotateSelected(90)}
               disabled={selectedUids.size === 0}
               className="glass-pill-btn px-3 py-1.5 rounded-xl text-xs"
             >
-              <RotateCw className="w-3.5 h-3.5 text-[#3B82F6]" />
+              <RotateCw className="w-3.5 h-3.5 text-[var(--accent-secondary)]" />
               <span>{t.organizer.rotateSelected}</span>
             </button>
             <button
@@ -354,7 +354,7 @@ export const PageOrganizerModal: React.FC = () => {
               disabled={selectedUids.size === 0 || busy}
               className="glass-pill-btn px-3 py-1.5 rounded-xl text-xs"
             >
-              <FileOutput className="w-3.5 h-3.5 text-[#22D3EE]" />
+              <FileOutput className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
               <span>{t.organizer.extractSelected}</span>
             </button>
             <button
@@ -366,7 +366,7 @@ export const PageOrganizerModal: React.FC = () => {
               <span>{t.organizer.deleteSelected}</span>
             </button>
           </div>
-          <span className="text-xs font-mono text-[#22D3EE]">
+          <span className="text-xs font-mono text-[var(--accent-primary)]">
             {selectedUids.size} / {visiblePages.length} {t.organizer.selectedCount}
           </span>
         </div>
@@ -385,19 +385,19 @@ export const PageOrganizerModal: React.FC = () => {
                   setDragIdx(null);
                 }}
                 onClick={(e) => toggleSelect(desc.uid, idx, e.ctrlKey || e.metaKey, e.shiftKey)}
-                className={`rounded-2xl p-2.5 cursor-pointer transition border ${
+                className={`rounded-2xl p-2.5 cursor-pointer border ${
                   isSelected
-                    ? 'bg-[#22D3EE]/18 border-[#22D3EE] shadow-[0_0_24px_-6px_rgba(34,211,238,0.55)] scale-[1.01]'
-                    : 'bg-[#05070D]/55 border-white/10 hover:border-[#22D3EE]/40'
+                    ? 'bg-[var(--accent-primary-bg)] border-[var(--accent-primary)] scale-[1.01]'
+                    : 'bg-[var(--surface-card)] border-[var(--border-hairline)] hover:border-[var(--border-accent)]'
                 }`}
               >
                 <GridPagePreview pdfDoc={pdfDoc} pageDesc={desc} />
                 <div className="mt-2 flex items-center justify-between text-xs px-1">
-                  <span className="font-mono text-[#E2E8F0]">
+                  <span className="font-mono text-[var(--chrome-platinum)]">
                     {t.app.page} {idx + 1}
                   </span>
                   {desc.rotationDelta !== 0 && (
-                    <span className="text-[10px] font-mono text-[#22D3EE]">
+                    <span className="text-[10px] font-mono text-[var(--accent-primary)]">
                       {desc.rotationDelta}°
                     </span>
                   )}

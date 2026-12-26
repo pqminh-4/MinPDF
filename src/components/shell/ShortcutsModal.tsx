@@ -44,7 +44,7 @@ export const ShortcutsModal: React.FC = () => {
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-[#03050A]/74 backdrop-blur-md flex items-center justify-center p-5"
+      className="fixed inset-0 z-50 bg-[var(--surface-backdrop)] backdrop-blur-md flex items-center justify-center p-5"
       onClick={() => setActiveModal(null)}
     >
       <div
@@ -52,7 +52,7 @@ export const ShortcutsModal: React.FC = () => {
         onClick={(e) => e.stopPropagation()}
       >
         <ModalHeader
-          icon={<Keyboard className="w-4 h-4 text-[#22D3EE]" />}
+          icon={<Keyboard className="w-4 h-4 text-[var(--accent-primary)]" />}
           title={lang === 'vi' ? 'Bảng Phím Tắt MinPDF Studio' : 'MinPDF Studio Keyboard Shortcuts'}
           subtitle={
             lang === 'vi'

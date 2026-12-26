@@ -196,7 +196,7 @@ export const FloatingModeToolbar: React.FC<FloatingModeToolbarProps> = ({
               className="glass-ghost-btn h-7 px-2.5 rounded-full text-[11.5px] font-medium shrink-0"
             >
               <ImagePlus
-                className={`w-3.5 h-3.5 ${activeTool === 'addImage' ? 'text-[#22D3EE]' : ''}`}
+                className={`w-3.5 h-3.5 ${activeTool === 'addImage' ? 'text-[var(--accent-primary-soft)]' : ''}`}
               />
               <span>{t.tools.addImage}</span>
             </button>

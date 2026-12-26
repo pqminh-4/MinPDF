@@ -2317,7 +2317,7 @@ dependencies = [
 
 [[package]]
 name = "minpdf"
-version = "1.2.0"
+version = "2.1.1"
 dependencies = [
  "lopdf",
  "minpdf-core",
@@ -2347,7 +2347,6 @@ dependencies = [
  "rand",
  "rayon",
  "serde",
- "serde_json",
  "sha2 0.10.9",
  "tempfile",
 ]

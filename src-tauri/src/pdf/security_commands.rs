@@ -5,8 +5,10 @@ use minpdf_core::crypto::{
     PdfEncryptionInfo,
 };
 use minpdf_core::security::{
-    read_metadata_internal as core_read_metadata, scrub_metadata_internal as core_scrub_metadata,
-    update_metadata_internal as core_update_metadata, PdfMetadataDto as CorePdfMetadataDto,
+    read_metadata_with_password as core_read_metadata_with_password,
+    scrub_metadata_with_password as core_scrub_metadata_with_password,
+    update_metadata_with_password as core_update_metadata_with_password,
+    PdfMetadataDto as CorePdfMetadataDto,
 };
 use minpdf_core::sign::{
     finalize_incremental_signature, inspect_pdf_signatures_internal, prepare_incremental_signature,
@@ -47,7 +49,7 @@ impl From<&PdfMetadataDto> for CorePdfMetadataDto {
             keywords: m.keywords.clone(),
             creator: m.creator.clone(),
             producer: if m.producer.is_empty() {
-                "MinPDF Studio".to_string()
+                "MinPDF Editorial Studio".to_string()
             } else {
                 m.producer.clone()
             },
@@ -56,24 +58,48 @@ impl From<&PdfMetadataDto> for CorePdfMetadataDto {
 }
 
 pub fn read_metadata_internal(bytes: &[u8]) -> Result<PdfMetadataDto, String> {
-    core_read_metadata(bytes).map(Into::into)
+    read_metadata_with_password(bytes, None)
+}
+
+pub fn read_metadata_with_password(
+    bytes: &[u8],
+    password: Option<&str>,
+) -> Result<PdfMetadataDto, String> {
+    core_read_metadata_with_password(bytes, password).map(Into::into)
 }
 
 pub fn update_metadata_internal(bytes: &[u8], meta: &PdfMetadataDto) -> Result<Vec<u8>, String> {
+    update_metadata_with_password(bytes, meta, None)
+}
+
+pub fn update_metadata_with_password(
+    bytes: &[u8],
+    meta: &PdfMetadataDto,
+    password: Option<&str>,
+) -> Result<Vec<u8>, String> {
     let core_meta: CorePdfMetadataDto = meta.into();
-    core_update_metadata(bytes, &core_meta)
+    core_update_metadata_with_password(bytes, &core_meta, password)
 }
 
 pub fn scrub_metadata_internal(bytes: &[u8]) -> Result<Vec<u8>, String> {
-    core_scrub_metadata(bytes)
+    scrub_metadata_with_password(bytes, None)
+}
+
+pub fn scrub_metadata_with_password(
+    bytes: &[u8],
+    password: Option<&str>,
+) -> Result<Vec<u8>, String> {
+    core_scrub_metadata_with_password(bytes, password)
 }
 
 #[derive(Deserialize)]
 struct UpdateMetaParams {
     meta: PdfMetadataDto,
+    #[serde(default)]
+    password: Option<String>,
 }
 
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 struct PasswordParams {
     #[serde(default)]
     password: Option<String>,
@@ -125,22 +151,24 @@ fn decode_hex(hex: &str) -> Result<Vec<u8>, String> {
 
 #[tauri::command]
 pub fn read_pdf_metadata_native(request: Request<'_>) -> Result<PdfMetadataDto, String> {
+    let params: PasswordParams = extract_header_params(&request).unwrap_or_default();
     let bytes = extract_raw_body(&request)?;
-    read_metadata_internal(bytes)
+    read_metadata_with_password(bytes, params.password.as_deref())
 }
 
 #[tauri::command]
 pub fn update_pdf_metadata_native(request: Request<'_>) -> Result<Response, String> {
     let params: UpdateMetaParams = extract_header_params(&request)?;
     let bytes = extract_raw_body(&request)?;
-    let out = update_metadata_internal(bytes, &params.meta)?;
+    let out = update_metadata_with_password(bytes, &params.meta, params.password.as_deref())?;
     Ok(Response::new(out))
 }
 
 #[tauri::command]
 pub fn scrub_pdf_metadata_native(request: Request<'_>) -> Result<Response, String> {
+    let params: PasswordParams = extract_header_params(&request).unwrap_or_default();
     let bytes = extract_raw_body(&request)?;
-    let out = scrub_metadata_internal(bytes)?;
+    let out = scrub_metadata_with_password(bytes, params.password.as_deref())?;
     Ok(Response::new(out))
 }
 
@@ -170,9 +198,7 @@ pub fn inspect_encryption_native(request: Request<'_>) -> Result<PdfEncryptionIn
 pub fn read_annotations_native(
     request: Request<'_>,
 ) -> Result<Vec<InteractiveAnnotationDto>, String> {
-    let params: PasswordParams = extract_header_params(&request).unwrap_or(PasswordParams {
-        password: None,
-    });
+    let params: PasswordParams = extract_header_params(&request).unwrap_or_default();
     let bytes = extract_raw_body(&request)?;
     read_interactive_annotations_internal(bytes, params.password.as_deref())
 }
@@ -238,7 +264,7 @@ mod tests {
     }
 
     #[test]
-    fn test_aes256_encrypt_and_decrypt_via_minpdf_core() {
+    fn test_aes256_encrypt_decrypt_and_password_metadata_roundtrip() {
         let pdf = build_test_pdf(&["Confidential Contract"]);
         let encrypted = encrypt_pdf_buffer(
             &pdf,
@@ -253,6 +279,26 @@ mod tests {
 
         let info = inspect_encryption_info(&encrypted).expect("inspect encryption");
         assert!(info.is_encrypted);
+
+        let meta = PdfMetadataDto {
+            title: "Tài liệu mật".to_string(),
+            author: "MinPDF".to_string(),
+            subject: "AES-256".to_string(),
+            keywords: "secure".to_string(),
+            creator: "MinPDF".to_string(),
+            producer: "MinPDF Editorial Studio".to_string(),
+        };
+        let updated = update_metadata_with_password(&encrypted, &meta, Some("user123"))
+            .expect("update metadata with password");
+        let read_back =
+            read_metadata_with_password(&updated, Some("user123")).expect("read with password");
+        assert_eq!(read_back, meta);
+
+        let scrubbed =
+            scrub_metadata_with_password(&updated, Some("user123")).expect("scrub with password");
+        let after_scrub =
+            read_metadata_with_password(&scrubbed, Some("user123")).expect("read scrubbed");
+        assert_eq!(after_scrub, PdfMetadataDto::default());
 
         let decrypted =
             decrypt_pdf_buffer(&encrypted, Some("user123")).expect("AES-256 decrypt succeeds");

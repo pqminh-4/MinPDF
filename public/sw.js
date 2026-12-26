@@ -1,10 +1,10 @@
 // MinPDF 100% Offline PWA Service Worker
-const CACHE_NAME = 'minpdf-offline-v2';
+const CACHE_NAME = 'minpdf-offline-v3';
 const PRECACHE_URLS = [
   '/',
   '/index.html',
   '/manifest.webmanifest',
-  '/minpdf-icon.svg',
+  '/minpdf-logo-512.png',
   '/favicon-32x32.png',
   '/fonts/sans-regular.ttf',
   '/fonts/sans-bold.ttf',

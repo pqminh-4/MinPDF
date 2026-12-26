@@ -10,6 +10,7 @@ import {
   rgb,
 } from '@cantoo/pdf-lib';
 import type { DigitalSignatureVerification, NormalizedRect } from '@/types/pdf';
+import { getPlatformBridge } from '@/services/platform/platformBridge';
 import {
   loadUnicodeFonts,
   normRectToRawPdf,
@@ -63,6 +64,11 @@ function binaryStringToUint8(str: string): Uint8Array {
     out[i] = str.charCodeAt(i) & 0xff;
   }
   return out;
+}
+
+function base64ToUint8(base64: string): Uint8Array {
+  const binary = atob(base64);
+  return binaryStringToUint8(binary);
 }
 
 function formatDistinguishedName(attrs: forge.pki.CertificateField[]): string {
@@ -247,6 +253,54 @@ function buildSigningCertificateV2Asn1(cert: forge.pki.Certificate): forge.asn1.
   return forge.asn1.create(forge.asn1.Class.UNIVERSAL, forge.asn1.Type.SEQUENCE, true, [certsSeq]);
 }
 
+function buildDetachedCmsDerHex(
+  signedSlice: Uint8Array,
+  parsed: ParsedPkcs12Certificate,
+  subFilter: 'ETSI.CAdES.detached' | 'adbe.pkcs7.detached',
+  signDate: Date
+): string {
+  const p7 = forge.pkcs7.createSignedData();
+  p7.content = forge.util.createBuffer(uint8ToBinaryString(signedSlice), 'raw');
+
+  for (const cert of parsed.certChain) {
+    p7.addCertificate(cert);
+  }
+
+  const authAttrs: Array<{ type: string; value?: unknown }> = [
+    {
+      type: forge.pki.oids.contentType,
+      value: forge.pki.oids.data,
+    },
+    {
+      type: forge.pki.oids.messageDigest,
+      // Auto-populated by node-forge during p7.sign()
+    },
+    {
+      type: forge.pki.oids.signingTime,
+      value: signDate as unknown as string,
+    },
+  ];
+
+  if (subFilter === 'ETSI.CAdES.detached') {
+    authAttrs.push({
+      type: OID_SIGNING_CERTIFICATE_V2,
+      value: buildSigningCertificateV2Asn1(parsed.certificate),
+    });
+  }
+
+  p7.addSigner({
+    key: parsed.privateKey,
+    certificate: parsed.certificate,
+    digestAlgorithm: forge.pki.oids.sha256,
+    authenticatedAttributes: authAttrs as Parameters<typeof p7.addSigner>[0]['authenticatedAttributes'],
+  });
+
+  p7.sign({ detached: true });
+
+  const derSig = forge.asn1.toDer(p7.toAsn1()).getBytes();
+  return forge.util.bytesToHex(derSig).toUpperCase();
+}
+
 function findAsciiSequence(haystack: Uint8Array, needle: string, fromIndex = 0): number {
   const needleLen = needle.length;
   outer: for (let i = fromIndex; i <= haystack.length - needleLen; i++) {
@@ -261,6 +315,10 @@ function findAsciiSequence(haystack: Uint8Array, needle: string, fromIndex = 0):
 /**
  * Signs a PDF document with a cryptographic PKCS#7 (`adbe.pkcs7.detached`) or PAdES-B-B
  * (`ETSI.CAdES.detached`) detached CMS signature using an X.509 `.p12`/`.pfx` certificate.
+ *
+ * On Tauri Desktop, performs a strict ISO 32000-1 incremental update via Rust `minpdf-core`
+ * (`prepare_signature_native` + `finalize_signature_native`) so existing signatures remain
+ * 100% intact across multi-signed documents.
  */
 export async function signPdfWithPkcs12(
   pdfBytes: Uint8Array,
@@ -269,6 +327,52 @@ export async function signPdfWithPkcs12(
   const parsed = parsePkcs12Certificate(options.p12Bytes, options.p12Password);
   const subFilter = options.subFilter || 'ETSI.CAdES.detached';
   const signDate = new Date();
+  const bridge = getPlatformBridge();
+
+  // Desktop fast-path: strict ISO 32000-1 incremental signature via Rust minpdf-core
+  if (bridge.isDesktop && !options.pdfPassword) {
+    try {
+      const prepared = await bridge.prepareSignatureNative(pdfBytes, {
+        signerName: parsed.subjectName,
+        reason: options.reason?.trim() || '',
+        location: options.location?.trim() || '',
+        contactInfo: options.contactInfo?.trim() || '',
+        pageNumber: options.pageNumber || 1,
+        visibleRect: options.visualRect
+          ? [
+              options.visualRect.x,
+              options.visualRect.y,
+              options.visualRect.width,
+              options.visualRect.height,
+            ]
+          : undefined,
+        signingTimePdf: formatPdfDate(signDate),
+        subFilter,
+      });
+
+      if (prepared) {
+        const preparedBytes = base64ToUint8(prepared.pdfBase64);
+        const [b0, b1, b2, b3] = prepared.meta.byteRange;
+        const signedSlice = new Uint8Array(b1 + b3);
+        signedSlice.set(preparedBytes.subarray(b0, b0 + b1), 0);
+        signedSlice.set(preparedBytes.subarray(b2, b2 + b3), b1);
+
+        const cmsDerHex = buildDetachedCmsDerHex(signedSlice, parsed, subFilter, signDate);
+        return await bridge.finalizeSignatureNative(
+          preparedBytes,
+          prepared.meta.contentsHexOffset,
+          prepared.meta.contentsHexLen,
+          cmsDerHex
+        );
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (!msg.includes('ENCRYPTED_PDF_SIGN')) {
+        throw err;
+      }
+      // Fall through to pdf-lib rewrite when source PDF is encrypted
+    }
+  }
 
   const doc = await PDFDocument.load(
     pdfBytes,
@@ -307,8 +411,8 @@ export async function signPdfWithPkcs12(
         y: box.y,
         width: box.width,
         height: box.height,
-        color: rgb(0.95, 0.99, 1.0),
-        borderColor: rgb(0.05, 0.55, 0.72),
+        color: rgb(0.99, 0.97, 0.94),
+        borderColor: rgb(0.714, 0.443, 0.11),
         borderWidth: 1.2,
       });
       const title = safe(
@@ -319,14 +423,14 @@ export async function signPdfWithPkcs12(
         y: box.y + box.height - 12,
         size: 7.5,
         font: fonts.sansBold,
-        color: rgb(0.03, 0.45, 0.62),
+        color: rgb(0.62, 0.37, 0.08),
       });
       page.drawText(safe(`Signer: ${parsed.subjectName}`), {
         x: box.x + 6,
         y: box.y + box.height - 24,
         size: 8.5,
         font: fonts.sansBold,
-        color: rgb(0.06, 0.09, 0.16),
+        color: rgb(0.11, 0.1, 0.09),
       });
       const metaLine = safe(
         `${signDate.toISOString().replace('T', ' ').slice(0, 19)} UTC${
@@ -338,7 +442,7 @@ export async function signPdfWithPkcs12(
         y: box.y + Math.max(4, box.height - 36),
         size: 7,
         font: fonts.sans,
-        color: rgb(0.28, 0.35, 0.45),
+        color: rgb(0.35, 0.32, 0.29),
       });
     });
   }
@@ -455,46 +559,7 @@ export async function signPdfWithPkcs12(
   signedSlice.set(pdfWithPlaceholder.subarray(contentsEnd), contentsStart);
 
   // 6. Generate detached CMS / PKCS#7 SignedData (SHA-256 + optional PAdES-B-B ESSCertIDv2)
-  const p7 = forge.pkcs7.createSignedData();
-  p7.content = forge.util.createBuffer(uint8ToBinaryString(signedSlice), 'raw');
-
-  for (const cert of parsed.certChain) {
-    p7.addCertificate(cert);
-  }
-
-  const authAttrs: Array<{ type: string; value?: unknown }> = [
-    {
-      type: forge.pki.oids.contentType,
-      value: forge.pki.oids.data,
-    },
-    {
-      type: forge.pki.oids.messageDigest,
-      // Auto-populated by node-forge during p7.sign()
-    },
-    {
-      type: forge.pki.oids.signingTime,
-      value: signDate as unknown as string,
-    },
-  ];
-
-  if (subFilter === 'ETSI.CAdES.detached') {
-    authAttrs.push({
-      type: OID_SIGNING_CERTIFICATE_V2,
-      value: buildSigningCertificateV2Asn1(parsed.certificate),
-    });
-  }
-
-  p7.addSigner({
-    key: parsed.privateKey,
-    certificate: parsed.certificate,
-    digestAlgorithm: forge.pki.oids.sha256,
-    authenticatedAttributes: authAttrs as Parameters<typeof p7.addSigner>[0]['authenticatedAttributes'],
-  });
-
-  p7.sign({ detached: true });
-
-  const derSig = forge.asn1.toDer(p7.toAsn1()).getBytes();
-  const sigHex = forge.util.bytesToHex(derSig).toUpperCase();
+  const sigHex = buildDetachedCmsDerHex(signedSlice, parsed, subFilter, signDate);
   if (sigHex.length > SIGNATURE_HEX_PLACEHOLDER_LEN) {
     throw new Error(
       `CMS signature (${sigHex.length / 2} bytes) exceeded reserved placeholder (${
@@ -556,10 +621,136 @@ function extractPdfDictField(dictText: string, key: string): string | undefined 
   return undefined;
 }
 
+function verifyCmsHexIntoResult(
+  baseResult: DigitalSignatureVerification,
+  pdfBytes: Uint8Array,
+  hexContent: string,
+  precomputedHashes?: { sha256Hex?: string; sha384Hex?: string; sha512Hex?: string }
+): DigitalSignatureVerification {
+  try {
+    const [b0, b1, b2, b3] = baseResult.byteRange;
+    if (b1 > pdfBytes.length || b2 > pdfBytes.length || b2 + b3 > pdfBytes.length || b2 <= b1) {
+      baseResult.error = 'ByteRange exceeds PDF file bounds.';
+      return baseResult;
+    }
+
+    const rawDerBytes = binaryStringToUint8(forge.util.hexToBytes(hexContent));
+    const trimmedDer = trimDerZeroPadding(rawDerBytes);
+    const asn1 = forge.asn1.fromDer(
+      forge.util.createBuffer(uint8ToBinaryString(trimmedDer), 'raw')
+    );
+    const p7 = forge.pkcs7.messageFromAsn1(asn1) as unknown as {
+      certificates?: forge.pki.Certificate[];
+      rawCapture?: {
+        digestAlgorithm?: string;
+        authenticatedAttributes?: forge.asn1.Asn1[];
+        signature?: string;
+        serial?: string;
+      };
+    };
+
+    const certs = p7.certificates || [];
+    const signerCert = certs[0];
+    if (!signerCert) {
+      baseResult.error = 'No X.509 certificate embedded inside PKCS#7 signature.';
+      return baseResult;
+    }
+
+    const { hexFormatted } = computeCertSha256(signerCert);
+    baseResult.signerName = formatDistinguishedName(signerCert.subject.attributes);
+    baseResult.issuerName = formatDistinguishedName(signerCert.issuer.attributes);
+    baseResult.serialNumber = signerCert.serialNumber;
+    baseResult.validFrom = signerCert.validity.notBefore.toISOString();
+    baseResult.validTo = signerCert.validity.notAfter.toISOString();
+    baseResult.sha256Fingerprint = hexFormatted;
+    baseResult.certificateSelfSigned = baseResult.signerName === baseResult.issuerName;
+
+    const digestOid = p7.rawCapture?.digestAlgorithm
+      ? forge.asn1.derToOid(p7.rawCapture.digestAlgorithm)
+      : OID_SHA256;
+
+    const createMd = () => {
+      if (digestOid === forge.pki.oids.sha384) return forge.md.sha384.create();
+      if (digestOid === forge.pki.oids.sha512) return forge.md.sha512.create();
+      if (digestOid === forge.pki.oids.sha1) return forge.md.sha1.create();
+      return forge.md.sha256.create();
+    };
+
+    // Prefer Rust-precomputed SHA-256/384/512 digests when available from inspect_signatures_native
+    let actualDocDigest: string | null = null;
+    if (digestOid === forge.pki.oids.sha256 && precomputedHashes?.sha256Hex) {
+      actualDocDigest = forge.util.hexToBytes(precomputedHashes.sha256Hex);
+    } else if (digestOid === forge.pki.oids.sha384 && precomputedHashes?.sha384Hex) {
+      actualDocDigest = forge.util.hexToBytes(precomputedHashes.sha384Hex);
+    } else if (digestOid === forge.pki.oids.sha512 && precomputedHashes?.sha512Hex) {
+      actualDocDigest = forge.util.hexToBytes(precomputedHashes.sha512Hex);
+    }
+
+    if (!actualDocDigest) {
+      const signedSlice = new Uint8Array(b1 + b3);
+      signedSlice.set(pdfBytes.subarray(b0, b0 + b1), 0);
+      signedSlice.set(pdfBytes.subarray(b2, b2 + b3), b1);
+      const docMd = createMd();
+      docMd.update(uint8ToBinaryString(signedSlice), 'raw');
+      actualDocDigest = docMd.digest().getBytes();
+    }
+
+    const authAttrs = p7.rawCapture?.authenticatedAttributes || [];
+    const rawSig = p7.rawCapture?.signature;
+    if (!rawSig) {
+      baseResult.error = 'Missing cryptographic signature bytes in SignerInfo.';
+      return baseResult;
+    }
+
+    const rsaPub = signerCert.publicKey as forge.pki.rsa.PublicKey;
+
+    if (authAttrs.length > 0) {
+      let embeddedDigest: string | null = null;
+      for (const attr of authAttrs) {
+        const children = attr.value as forge.asn1.Asn1[];
+        if (!Array.isArray(children) || children.length < 2) continue;
+        const attrOid = forge.asn1.derToOid(children[0].value as string);
+        if (attrOid === forge.pki.oids.messageDigest) {
+          const setChildren = children[1].value as forge.asn1.Asn1[];
+          if (Array.isArray(setChildren) && setChildren[0]) {
+            embeddedDigest = setChildren[0].value as string;
+          }
+        }
+      }
+
+      if (!embeddedDigest || embeddedDigest !== actualDocDigest) {
+        baseResult.signatureIntact = false;
+        baseResult.error = 'Document digest mismatch — PDF was modified after signing.';
+        return baseResult;
+      }
+
+      const attrsSet = forge.asn1.create(
+        forge.asn1.Class.UNIVERSAL,
+        forge.asn1.Type.SET,
+        true,
+        authAttrs
+      );
+      const attrsDer = forge.asn1.toDer(attrsSet).getBytes();
+      const attrMd = createMd();
+      attrMd.update(attrsDer, 'raw');
+      baseResult.signatureIntact = rsaPub.verify(attrMd.digest().getBytes(), rawSig);
+    } else {
+      baseResult.signatureIntact = rsaPub.verify(actualDocDigest, rawSig);
+    }
+
+    if (!baseResult.signatureIntact) {
+      baseResult.error = 'RSA cryptographic signature verification failed.';
+    }
+  } catch (err) {
+    baseResult.signatureIntact = false;
+    baseResult.error = err instanceof Error ? err.message : String(err);
+  }
+  return baseResult;
+}
+
 /**
- * Cryptographically verifies all embedded PKCS#7 / PAdES digital signatures in a PDF buffer.
- * Checks ByteRange coverage, SHA-256 document hash integrity, RSA cryptographic signature over
- * SignerInfo authenticated attributes, and extracts X.509 certificate details.
+ * Cryptographically verifies all embedded PKCS#7 / PAdES digital signatures in a PDF buffer
+ * (synchronous JS scanner for Web/PWA and unit tests).
  */
 export function verifyPdfDigitalSignatures(pdfBytes: Uint8Array): DigitalSignatureVerification[] {
   const latin1 = uint8ToBinaryString(pdfBytes);
@@ -618,130 +809,61 @@ export function verifyPdfDigitalSignatures(pdfBytes: Uint8Array): DigitalSignatu
       sha256Fingerprint: '',
     };
 
-    try {
-      if (b1 > pdfBytes.length || b2 > pdfBytes.length || b2 + b3 > pdfBytes.length || b2 <= b1) {
-        baseResult.error = 'ByteRange exceeds PDF file bounds.';
-        results.push(baseResult);
-        continue;
-      }
+    const gapText = b2 > b0 + b1 && b2 <= latin1.length ? latin1.slice(b0 + b1, b2).trim() : '';
+    const hexContent =
+      gapText.startsWith('<') && gapText.endsWith('>')
+        ? gapText.slice(1, -1).replace(/\s+/g, '')
+        : gapText.replace(/[^0-9A-Fa-f]/g, '');
 
-      // Extract hex string between b0+b1 and b2 (format `<HEX...>`)
-      const gapText = latin1.slice(b0 + b1, b2).trim();
-      const hexContent =
-        gapText.startsWith('<') && gapText.endsWith('>')
-          ? gapText.slice(1, -1).replace(/\s+/g, '')
-          : gapText.replace(/[^0-9A-Fa-f]/g, '');
-
-      const rawDerBytes = binaryStringToUint8(forge.util.hexToBytes(hexContent));
-      const trimmedDer = trimDerZeroPadding(rawDerBytes);
-      const asn1 = forge.asn1.fromDer(
-        forge.util.createBuffer(uint8ToBinaryString(trimmedDer), 'raw')
-      );
-      const p7 = forge.pkcs7.messageFromAsn1(asn1) as unknown as {
-        certificates?: forge.pki.Certificate[];
-        rawCapture?: {
-          digestAlgorithm?: string;
-          authenticatedAttributes?: forge.asn1.Asn1[];
-          signature?: string;
-          serial?: string;
-        };
-      };
-
-      const certs = p7.certificates || [];
-      const signerCert = certs[0];
-      if (!signerCert) {
-        baseResult.error = 'No X.509 certificate embedded inside PKCS#7 signature.';
-        results.push(baseResult);
-        continue;
-      }
-
-      const { hexFormatted } = computeCertSha256(signerCert);
-      baseResult.signerName = formatDistinguishedName(signerCert.subject.attributes);
-      baseResult.issuerName = formatDistinguishedName(signerCert.issuer.attributes);
-      baseResult.serialNumber = signerCert.serialNumber;
-      baseResult.validFrom = signerCert.validity.notBefore.toISOString();
-      baseResult.validTo = signerCert.validity.notAfter.toISOString();
-      baseResult.sha256Fingerprint = hexFormatted;
-      baseResult.certificateSelfSigned = baseResult.signerName === baseResult.issuerName;
-
-      // 1. Recompute hash of exact ByteRange document bytes
-      const signedSlice = new Uint8Array(b1 + b3);
-      signedSlice.set(pdfBytes.subarray(b0, b0 + b1), 0);
-      signedSlice.set(pdfBytes.subarray(b2, b2 + b3), b1);
-
-      const digestOid = p7.rawCapture?.digestAlgorithm
-        ? forge.asn1.derToOid(p7.rawCapture.digestAlgorithm)
-        : OID_SHA256;
-
-      const createMd = () => {
-        if (digestOid === forge.pki.oids.sha384) return forge.md.sha384.create();
-        if (digestOid === forge.pki.oids.sha512) return forge.md.sha512.create();
-        if (digestOid === forge.pki.oids.sha1) return forge.md.sha1.create();
-        return forge.md.sha256.create();
-      };
-
-      const docMd = createMd();
-      docMd.update(uint8ToBinaryString(signedSlice), 'raw');
-      const actualDocDigest = docMd.digest().getBytes();
-
-      const authAttrs = p7.rawCapture?.authenticatedAttributes || [];
-      const rawSig = p7.rawCapture?.signature;
-      if (!rawSig) {
-        baseResult.error = 'Missing cryptographic signature bytes in SignerInfo.';
-        results.push(baseResult);
-        continue;
-      }
-
-      const rsaPub = signerCert.publicKey as forge.pki.rsa.PublicKey;
-
-      if (authAttrs.length > 0) {
-        // Verify messageDigest attribute equals actual document hash
-        let embeddedDigest: string | null = null;
-        for (const attr of authAttrs) {
-          const children = attr.value as forge.asn1.Asn1[];
-          if (!Array.isArray(children) || children.length < 2) continue;
-          const attrOid = forge.asn1.derToOid(children[0].value as string);
-          if (attrOid === forge.pki.oids.messageDigest) {
-            const setChildren = children[1].value as forge.asn1.Asn1[];
-            if (Array.isArray(setChildren) && setChildren[0]) {
-              embeddedDigest = setChildren[0].value as string;
-            }
-          }
-        }
-
-        if (!embeddedDigest || embeddedDigest !== actualDocDigest) {
-          baseResult.signatureIntact = false;
-          baseResult.error = 'Document digest mismatch — PDF was modified after signing.';
-          results.push(baseResult);
-          continue;
-        }
-
-        // Verify RSA signature over DER-encoded SET OF AuthenticatedAttributes (RFC 5652 Section 5.4)
-        const attrsSet = forge.asn1.create(
-          forge.asn1.Class.UNIVERSAL,
-          forge.asn1.Type.SET,
-          true,
-          authAttrs
-        );
-        const attrsDer = forge.asn1.toDer(attrsSet).getBytes();
-        const attrMd = createMd();
-        attrMd.update(attrsDer, 'raw');
-        baseResult.signatureIntact = rsaPub.verify(attrMd.digest().getBytes(), rawSig);
-      } else {
-        // Direct signature over document digest (no authenticated attributes)
-        baseResult.signatureIntact = rsaPub.verify(actualDocDigest, rawSig);
-      }
-
-      if (!baseResult.signatureIntact) {
-        baseResult.error = 'RSA cryptographic signature verification failed.';
-      }
-    } catch (err) {
-      baseResult.signatureIntact = false;
-      baseResult.error = err instanceof Error ? err.message : String(err);
-    }
-
-    results.push(baseResult);
+    results.push(verifyCmsHexIntoResult(baseResult, pdfBytes, hexContent));
   }
 
   return results;
+}
+
+/**
+ * Verifies all digital signatures in a PDF document.
+ * On Desktop, walks the true PDF object graph (`/AcroForm` + `/Annots`) via Rust `inspect_signatures_native`
+ * instead of fragile raw-file regex scanning, then validates the detached CMS signature cryptographically.
+ */
+export async function verifyPdfDigitalSignaturesAsync(
+  pdfBytes: Uint8Array
+): Promise<DigitalSignatureVerification[]> {
+  const bridge = getPlatformBridge();
+  if (bridge.isDesktop) {
+    const nativeSigs = await bridge.inspectSignaturesNative(pdfBytes);
+    if (nativeSigs !== null) {
+      return nativeSigs.map((sig, idx) => {
+        const subFilter = sig.subFilter || 'adbe.pkcs7.detached';
+        const baseResult: DigitalSignatureVerification = {
+          id: `sig_native_${idx + 1}`,
+          fieldName: sig.fieldName || `Signature #${idx + 1}`,
+          signerName: sig.signerName || 'Unknown Signer',
+          issuerName: 'Unknown Issuer',
+          serialNumber: '',
+          reason: sig.reason || undefined,
+          location: sig.location || undefined,
+          contactInfo: sig.contactInfo || undefined,
+          signingTime: parsePdfDate(sig.signingTime),
+          subFilter,
+          isPades: subFilter.toLowerCase().includes('cades'),
+          byteRange: sig.byteRange,
+          coversWholeDocument: sig.coversWholeDocument,
+          signatureIntact: false,
+          certificateSelfSigned: false,
+          sha256Fingerprint: '',
+        };
+        if (!sig.byteRangeValid) {
+          baseResult.error = 'ByteRange is invalid or exceeds PDF file bounds.';
+          return baseResult;
+        }
+        return verifyCmsHexIntoResult(baseResult, pdfBytes, sig.cmsDerHex, {
+          sha256Hex: sig.sha256Hex,
+          sha384Hex: sig.sha384Hex,
+          sha512Hex: sig.sha512Hex,
+        });
+      });
+    }
+  }
+  return verifyPdfDigitalSignatures(pdfBytes);
 }

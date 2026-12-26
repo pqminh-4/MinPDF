@@ -11,10 +11,27 @@ pub fn extract_pages_buffer(bytes: &[u8], keep_pages_1based: &[u32]) -> Result<V
     minpdf_core::structure::extract_pages_buffer(bytes, keep_pages_1based)
 }
 
+pub fn extract_pages_buffer_with_password(
+    bytes: &[u8],
+    keep_pages_1based: &[u32],
+    password: Option<&str>,
+) -> Result<Vec<u8>, String> {
+    minpdf_core::structure::extract_pages_buffer_with_password(bytes, keep_pages_1based, password)
+}
+
 pub fn remove_text_operators_in_rect_internal(
     bytes: &[u8],
     page_number: u32,
     rect: [f64; 4], // [x0, y0, x1, y1] in raw PDF user-space points (bottom-left origin)
+) -> Result<Vec<u8>, String> {
+    remove_text_operators_in_rect_with_password(bytes, page_number, rect, None)
+}
+
+pub fn remove_text_operators_in_rect_with_password(
+    bytes: &[u8],
+    page_number: u32,
+    rect: [f64; 4],
+    password: Option<&str>,
 ) -> Result<Vec<u8>, String> {
     let min_x = rect[0].min(rect[2]);
     let min_y = rect[1].min(rect[3]);
@@ -28,18 +45,22 @@ pub fn remove_text_operators_in_rect_internal(
         fill_color_hex: None,
         overlay_text: None,
     };
-    remove_text_in_rect_internal(bytes, &region, None)
+    remove_text_in_rect_internal(bytes, &region, password)
 }
 
 #[derive(Deserialize)]
 struct SplitParams {
     ranges: Vec<Vec<u32>>,
+    #[serde(default)]
+    password: Option<String>,
 }
 
 #[derive(Deserialize)]
 struct RemoveTextParams {
     page_number: u32,
     rect: [f64; 4],
+    #[serde(default)]
+    password: Option<String>,
 }
 
 #[tauri::command]
@@ -54,10 +75,11 @@ pub fn merge_pdfs_native(request: Request<'_>) -> Result<Response, String> {
 pub fn split_pdf_native(request: Request<'_>) -> Result<Response, String> {
     let params: SplitParams = extract_header_params(&request)?;
     let bytes = extract_raw_body(&request)?;
-    let mut outputs = Vec::with_capacity(params.ranges.len());
-    for range in params.ranges {
-        outputs.push(extract_pages_buffer(bytes, &range)?);
-    }
+    let outputs = minpdf_core::structure::split_pdf_batch_internal(
+        bytes,
+        &params.ranges,
+        params.password.as_deref(),
+    )?;
     Ok(Response::new(pack_binary_buffers(&outputs)))
 }
 
@@ -65,7 +87,12 @@ pub fn split_pdf_native(request: Request<'_>) -> Result<Response, String> {
 pub fn remove_text_operators_in_rect(request: Request<'_>) -> Result<Response, String> {
     let params: RemoveTextParams = extract_header_params(&request)?;
     let bytes = extract_raw_body(&request)?;
-    let updated = remove_text_operators_in_rect_internal(bytes, params.page_number, params.rect)?;
+    let updated = remove_text_operators_in_rect_with_password(
+        bytes,
+        params.page_number,
+        params.rect,
+        params.password.as_deref(),
+    )?;
     Ok(Response::new(updated))
 }
 
@@ -135,6 +162,9 @@ pub(crate) fn build_test_pdf(page_texts: &[&str]) -> Vec<u8> {
 mod tests {
     use super::*;
     use lopdf::{Document, Object};
+    use minpdf_core::crypto::{
+        decrypt_pdf_buffer, encrypt_pdf_buffer, PdfEncryptOptions, PdfPermissionsDto,
+    };
 
     #[test]
     fn test_merge_and_split_pdfs_preserves_order_and_outlines() {
@@ -166,5 +196,35 @@ mod tests {
         let reloaded = Document::load_mem(&updated).expect("reloaded PDF valid");
         assert_eq!(reloaded.get_pages().len(), 1);
         let _ = Object::Null;
+    }
+
+    #[test]
+    fn test_split_and_remove_text_with_password() {
+        let pdf = build_test_pdf(&["EncryptedPage1", "EncryptedPage2"]);
+        let encrypted = encrypt_pdf_buffer(
+            &pdf,
+            &PdfEncryptOptions {
+                user_password: "open".to_string(),
+                owner_password: "owner".to_string(),
+                permissions: PdfPermissionsDto::default(),
+                current_password: None,
+            },
+        )
+        .expect("encrypt");
+
+        let extracted = extract_pages_buffer_with_password(&encrypted, &[2], Some("open"))
+            .expect("extract page with password");
+        let decrypted_extract = decrypt_pdf_buffer(&extracted, Some("open")).expect("decrypt");
+        assert_eq!(Document::load_mem(&decrypted_extract).unwrap().get_pages().len(), 1);
+
+        let cleaned = remove_text_operators_in_rect_with_password(
+            &encrypted,
+            1,
+            [60.0, 710.0, 260.0, 740.0],
+            Some("open"),
+        )
+        .expect("remove text with password");
+        let decrypted_cleaned = decrypt_pdf_buffer(&cleaned, Some("open")).expect("decrypt");
+        assert!(!String::from_utf8_lossy(&decrypted_cleaned).contains("EncryptedPage1"));
     }
 }

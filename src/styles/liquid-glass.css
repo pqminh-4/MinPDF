@@ -52,6 +52,7 @@ html[data-theme="dark"] {
   --surface-input: rgba(16, 14, 12, 0.84);
   --surface-segmented: rgba(14, 13, 11, 0.72);
   --surface-drop: rgba(18, 16, 14, 0.62);
+  --surface-backdrop: rgba(16, 13, 10, 0.72);
 
   /* Borders & 1px Top Specular Hairline */
   --border-hairline: rgba(246, 238, 224, 0.09);
@@ -109,6 +110,7 @@ html[data-theme="light"] {
   --surface-input: rgba(246, 243, 237, 0.95);
   --surface-segmented: rgba(28, 24, 19, 0.055);
   --surface-drop: rgba(250, 247, 241, 0.88);
+  --surface-backdrop: rgba(28, 24, 19, 0.38);
 
   --border-hairline: rgba(34, 28, 20, 0.095);
   --border-strong: rgba(34, 28, 20, 0.17);
@@ -235,6 +237,11 @@ html[data-theme="light"] {
     border-color: var(--border-accent);
   }
 
+  html[data-theme="light"] .glass-pill-btn[data-active="true"] {
+    color: #8c520d;
+    font-weight: 600;
+  }
+
   /* Tactile macOS Sequoia Satin Warm Ochre Primary CTA (Zero Neon Glow) */
   .glass-cta-btn {
     position: relative;
@@ -267,7 +274,7 @@ html[data-theme="light"] {
   }
 
   .glass-cta-btn:disabled {
-    opacity: 0.42;
+    opacity: 0.55;
     cursor: not-allowed;
     transform: none;
   }
@@ -400,24 +407,6 @@ html[data-theme="light"] .text-\[\#64748B\] {
   color: var(--chrome-muted);
 }
 
-html[data-theme="light"] .text-\[\#22D3EE\] {
-  color: var(--accent-primary);
-}
-
-html[data-theme="light"] .border-\[\#22D3EE\]\/50,
-html[data-theme="light"] .border-\[\#22D3EE\]\/40,
-html[data-theme="light"] .border-\[\#22D3EE\]\/35,
-html[data-theme="light"] .border-\[\#22D3EE\]\/30 {
-  border-color: var(--border-accent);
-}
-
-html[data-theme="light"] .bg-\[\#22D3EE\]\/\[0\.12\],
-html[data-theme="light"] .bg-\[\#22D3EE\]\/\[0\.08\],
-html[data-theme="light"] .bg-\[\#22D3EE\]\/10,
-html[data-theme="light"] .bg-\[\#22D3EE\]\/12 {
-  background-color: var(--accent-primary-bg);
-}
-
 html[data-theme="light"] .border-white\/\[0\.04\],
 html[data-theme="light"] .border-white\/\[0\.06\],
 html[data-theme="light"] .border-white\/\[0\.07\],
@@ -430,12 +419,17 @@ html[data-theme="light"] .border-white\/10 {
 }
 
 html[data-theme="light"] .bg-white\/\[0\.015\],
+html[data-theme="light"] .bg-white\/\[0\.02\],
+html[data-theme="light"] .bg-white\/\[0\.025\],
 html[data-theme="light"] .bg-white\/\[0\.03\],
 html[data-theme="light"] .bg-white\/\[0\.04\],
 html[data-theme="light"] .bg-white\/\[0\.045\],
 html[data-theme="light"] .bg-white\/\[0\.05\],
 html[data-theme="light"] .bg-white\/\[0\.06\],
-html[data-theme="light"] .bg-white\/\[0\.085\] {
+html[data-theme="light"] .bg-white\/\[0\.08\],
+html[data-theme="light"] .bg-white\/\[0\.085\],
+html[data-theme="light"] .bg-white\/5,
+html[data-theme="light"] .bg-white\/10 {
   background-color: var(--surface-subtle);
 }
 

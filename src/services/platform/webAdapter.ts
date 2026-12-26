@@ -257,8 +257,12 @@ export function createWebAdapter(): PlatformBridge {
       return new Uint8Array(await merged.save({ useObjectStreams: true }));
     },
 
-    async splitPdfNative(bytes: Uint8Array, ranges: number[][]): Promise<Uint8Array[]> {
-      const src = await PDFDocument.load(bytes, { ignoreEncryption: true });
+    async splitPdfNative(
+      bytes: Uint8Array,
+      ranges: number[][],
+      password?: string
+    ): Promise<Uint8Array[]> {
+      const src = await PDFDocument.load(bytes, loadPdfOpts(password));
       const outputs: Uint8Array[] = [];
       for (const range of ranges) {
         const doc = await PDFDocument.create();
@@ -327,9 +331,13 @@ export function createWebAdapter(): PlatformBridge {
       return bytes;
     },
 
-    async sanitizeRedactedPdf(bytes, _regions: RedactionRegionPayload[]): Promise<Uint8Array> {
+    async sanitizeRedactedPdf(
+      bytes,
+      _regions: RedactionRegionPayload[],
+      password?: string
+    ): Promise<Uint8Array> {
       // Selective raster-burn redaction is performed in pdfSerializer; here we scrub metadata cleanly
-      const doc = await PDFDocument.load(bytes, { ignoreEncryption: true });
+      const doc = await PDFDocument.load(bytes, loadPdfOpts(password));
       stripEncryptionTrailer(doc);
       doc.setTitle('');
       doc.setAuthor('');
@@ -390,7 +398,7 @@ export function createWebAdapter(): PlatformBridge {
           .filter(Boolean)
       );
       doc.setCreator(meta.creator || 'MinPDF');
-      doc.setProducer(meta.producer || 'MinPDF Liquid Glass Obsidian');
+      doc.setProducer(meta.producer || 'MinPDF Editorial Studio');
       if (wasEncrypted && password) {
         await doc.encrypt({ userPassword: password, ownerPassword: password });
       }
@@ -420,6 +428,26 @@ export function createWebAdapter(): PlatformBridge {
       const doc = await PDFDocument.load(bytes, loadPdfOpts(currentPassword));
       stripEncryptionTrailer(doc);
       return new Uint8Array(await doc.save({ useObjectStreams: true }));
+    },
+
+    async inspectEncryption() {
+      return null;
+    },
+
+    async readAnnotationsNative() {
+      return null;
+    },
+
+    async prepareSignatureNative() {
+      return null;
+    },
+
+    async finalizeSignatureNative() {
+      throw new Error('Incremental native signature finalization is only available on Desktop.');
+    },
+
+    async inspectSignaturesNative() {
+      return null;
     },
 
     async onDesktopDrop(): Promise<() => void> {

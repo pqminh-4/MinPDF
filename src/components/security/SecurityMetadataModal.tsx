@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   CheckCircle2,
   Lock,
@@ -11,10 +11,14 @@ import {
 } from 'lucide-react';
 import { useActiveTab, useWorkspaceStore } from '@/stores/useWorkspaceStore';
 import { useTranslation } from '@/i18n/useTranslation';
-import { getPlatformBridge } from '@/services/platform/platformBridge';
+import {
+  getPlatformBridge,
+  type NativePdfEncryptionInfo,
+} from '@/services/platform/platformBridge';
 import { serializeEditedPdf } from '@/services/pdf/pdfSerializer';
 import { reloadTabWithNewBytes } from '@/services/pdf/documentActions';
-import { verifyPdfDigitalSignatures } from '@/services/pdf/digitalSignatureService';
+import { verifyPdfDigitalSignaturesAsync } from '@/services/pdf/digitalSignatureService';
+import type { DigitalSignatureVerification } from '@/types/pdf';
 
 export const SecurityMetadataModal: React.FC = () => {
   const { t, lang } = useTranslation();
@@ -33,9 +37,29 @@ export const SecurityMetadataModal: React.FC = () => {
   const [allowAnnotate, setAllowAnnotate] = useState(true);
   const [busy, setBusy] = useState(false);
 
-  const digitalSigs = useMemo(() => {
-    if (activeModal !== 'security' || !activeTab) return [];
-    return verifyPdfDigitalSignatures(activeTab.bytes);
+  const [digitalSigs, setDigitalSigs] = useState<DigitalSignatureVerification[]>([]);
+  const [encryptionInfo, setEncryptionInfo] = useState<NativePdfEncryptionInfo | null>(null);
+
+  useEffect(() => {
+    if (activeModal !== 'security' || !activeTab) {
+      setDigitalSigs([]);
+      setEncryptionInfo(null);
+      return;
+    }
+    let cancelled = false;
+    const activeBridge = getPlatformBridge();
+    void Promise.all([
+      verifyPdfDigitalSignaturesAsync(activeTab.bytes),
+      activeBridge.inspectEncryption(activeTab.bytes).catch(() => null),
+    ]).then(([sigs, enc]) => {
+      if (!cancelled) {
+        setDigitalSigs(sigs);
+        setEncryptionInfo(enc);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [activeModal, activeTab?.id, activeTab?.byteVersion, activeTab?.bytes]);
 
   if (activeModal !== 'security' || !activeTab) return null;
@@ -167,7 +191,7 @@ export const SecurityMetadataModal: React.FC = () => {
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-[#03050A]/74 backdrop-blur-md flex items-center justify-center p-6"
+      className="fixed inset-0 z-50 bg-[var(--surface-backdrop)] backdrop-blur-md flex items-center justify-center p-6"
       onClick={() => setActiveModal(null)}
     >
       <div
@@ -177,7 +201,7 @@ export const SecurityMetadataModal: React.FC = () => {
         <div className="px-5 py-4 border-b border-white/[0.07] flex items-center justify-between">
           <div className="flex items-center gap-3">
             <div className="w-9 h-9 rounded-xl bg-white/[0.045] border border-white/[0.09] flex items-center justify-center">
-              <Lock className="w-4 h-4 text-[#22D3EE]" />
+              <Lock className="w-4 h-4 text-[var(--accent-primary)]" />
             </div>
             <h2 className="text-sm font-semibold text-[#F8FAFC]">{t.security.title}</h2>
           </div>
@@ -193,7 +217,7 @@ export const SecurityMetadataModal: React.FC = () => {
           {/* PKCS#7 / PAdES Digital Signature Verification Inspector */}
           <section className="glass-well rounded-2xl p-5 space-y-3">
             <div className="flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-[#22D3EE] flex items-center gap-2">
+              <h3 className="text-sm font-semibold text-[var(--accent-primary)] flex items-center gap-2">
                 <ShieldCheck className="w-4 h-4" />
                 <span>
                   {lang === 'vi'
@@ -203,7 +227,7 @@ export const SecurityMetadataModal: React.FC = () => {
               </h3>
               <button
                 onClick={() => setActiveModal('signature')}
-                className="glass-pill-btn px-3 py-1 rounded-xl text-xs text-[#22D3EE]"
+                className="glass-pill-btn px-3 py-1 rounded-xl text-xs text-[var(--accent-primary)]"
               >
                 {lang === 'vi' ? '+ Ký số mới' : '+ Add Digital Signature'}
               </button>
@@ -237,7 +261,7 @@ export const SecurityMetadataModal: React.FC = () => {
                           )}
                           <span>{sig.signerName}</span>
                         </span>
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-[#05070D]/60 border border-white/10 text-[#22D3EE]">
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-[var(--surface-card)] border border-[var(--border-hairline)] text-[var(--accent-primary)]">
                           {sig.subFilter}
                         </span>
                       </div>
@@ -283,10 +307,17 @@ export const SecurityMetadataModal: React.FC = () => {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
             {/* Encryption & Remove Password Section */}
             <section className="glass-well rounded-2xl p-5 space-y-3.5">
-              <h3 className="text-sm font-semibold text-[#22D3EE] flex items-center gap-2">
-                <ShieldCheck className="w-4 h-4" />
-                <span>{t.security.passwordSection}</span>
-              </h3>
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-sm font-semibold text-[var(--accent-primary)] flex items-center gap-2">
+                  <ShieldCheck className="w-4 h-4" />
+                  <span>{t.security.passwordSection}</span>
+                </h3>
+                {encryptionInfo?.isEncrypted && (
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-[var(--accent-primary-bg)] border border-[var(--border-accent)] text-[var(--accent-primary)]">
+                    AES-{encryptionInfo.keyBits} R={encryptionInfo.revision}
+                  </span>
+                )}
+              </div>
 
               <div>
                 <label className="text-xs text-[#94A3B8] block mb-1">
@@ -320,7 +351,7 @@ export const SecurityMetadataModal: React.FC = () => {
                     type="checkbox"
                     checked={allowPrint}
                     onChange={(e) => setAllowPrint(e.target.checked)}
-                    className="accent-[#22D3EE]"
+                    className="accent-[var(--accent-primary)]"
                   />
                   <span>{t.security.allowPrint}</span>
                 </label>
@@ -329,7 +360,7 @@ export const SecurityMetadataModal: React.FC = () => {
                     type="checkbox"
                     checked={allowCopy}
                     onChange={(e) => setAllowCopy(e.target.checked)}
-                    className="accent-[#22D3EE]"
+                    className="accent-[var(--accent-primary)]"
                   />
                   <span>{t.security.allowCopy}</span>
                 </label>
@@ -338,7 +369,7 @@ export const SecurityMetadataModal: React.FC = () => {
                     type="checkbox"
                     checked={allowModify}
                     onChange={(e) => setAllowModify(e.target.checked)}
-                    className="accent-[#22D3EE]"
+                    className="accent-[var(--accent-primary)]"
                   />
                   <span>{t.security.allowModify}</span>
                 </label>
@@ -347,7 +378,7 @@ export const SecurityMetadataModal: React.FC = () => {
                     type="checkbox"
                     checked={allowAnnotate}
                     onChange={(e) => setAllowAnnotate(e.target.checked)}
-                    className="accent-[#22D3EE]"
+                    className="accent-[var(--accent-primary)]"
                   />
                   <span>{t.security.allowAnnotate}</span>
                 </label>
@@ -362,7 +393,7 @@ export const SecurityMetadataModal: React.FC = () => {
                 <span>{busy ? '...' : t.security.encryptAndSave}</span>
               </button>
 
-              {(activeTab.password || meta.isEncrypted) && (
+              {(activeTab.password || meta.isEncrypted || encryptionInfo?.isEncrypted) && (
                 <button
                   disabled={busy}
                   onClick={handleRemovePassword}
@@ -380,7 +411,7 @@ export const SecurityMetadataModal: React.FC = () => {
 
             {/* Metadata Inspector & Scrubber */}
             <section className="glass-well rounded-2xl p-5 space-y-3">
-              <h3 className="text-sm font-semibold text-[#3B82F6]">{t.security.metadataSection}</h3>
+              <h3 className="text-sm font-semibold text-[var(--accent-secondary)]">{t.security.metadataSection}</h3>
 
               {(
                 [
@@ -406,7 +437,7 @@ export const SecurityMetadataModal: React.FC = () => {
                 <button
                   disabled={busy}
                   onClick={handleUpdateMetadataNow}
-                  className="glass-pill-btn w-full py-2 rounded-xl text-xs text-[#22D3EE] border-[#22D3EE]/35"
+                  className="glass-pill-btn w-full py-2 rounded-xl text-xs text-[var(--accent-primary)] border-[var(--border-accent)]"
                 >
                   <Save className="w-3.5 h-3.5" />
                   <span>{t.security.updateMetadata}</span>

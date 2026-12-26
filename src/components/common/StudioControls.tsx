@@ -94,14 +94,14 @@ export const ObsidianSwitch: React.FC<ObsidianSwitchProps> = ({
         </div>
       )}
       <span
-        className={`relative inline-flex h-[18px] w-8 shrink-0 items-center rounded-full border transition-all duration-200 ${
+        className={`relative inline-flex h-[18px] w-8 shrink-0 items-center rounded-full border ${
           checked
-            ? 'bg-gradient-to-r from-[#22D3EE]/80 to-[#3B82F6]/85 border-[#22D3EE]/60 shadow-[0_0_12px_-3px_rgba(34,211,238,0.55)]'
-            : 'bg-white/[0.06] border-white/10 group-hover:border-white/20'
+            ? 'bg-[var(--accent-primary)] border-[var(--border-accent)]'
+            : 'bg-[var(--surface-segmented)] border-[var(--border-strong)] group-hover:border-[var(--border-accent)]'
         }`}
       >
         <span
-          className={`inline-block h-3 w-3 rounded-full bg-[#F8FAFC] shadow-sm transition-transform duration-200 ${
+          className={`inline-block h-3 w-3 rounded-full bg-white shadow-sm transition-transform duration-200 ${
             checked ? 'translate-x-[15px]' : 'translate-x-[2px]'
           }`}
         />
@@ -130,7 +130,7 @@ export const InspectorSection: React.FC<InspectorSectionProps> = ({
   const [open, setOpen] = useState(defaultOpen);
 
   return (
-    <div className={`rounded-2xl bg-white/[0.025] border border-white/[0.06] ${className}`}>
+    <div className={`rounded-2xl bg-[var(--surface-subtle)] border border-[var(--border-hairline)] ${className}`}>
       <div className="flex items-center justify-between px-3 py-2.5 gap-2">
         <button
           type="button"

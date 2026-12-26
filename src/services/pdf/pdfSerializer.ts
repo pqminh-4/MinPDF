@@ -1013,7 +1013,7 @@ async function applySelectiveRasterBurnRedaction(
           const ry = mark.rect.y * canvas.height;
           const rw = mark.rect.width * canvas.width;
           const rh = mark.rect.height * canvas.height;
-          ctx.fillStyle = mark.fillColor || '#05070D';
+          ctx.fillStyle = mark.fillColor || '#141210';
           ctx.fillRect(rx - 2, ry - 2, rw + 4, rh + 4);
           if (mark.overlayText?.trim()) {
             ctx.fillStyle = mark.textColor || '#E2E8F0';
@@ -1104,7 +1104,8 @@ export async function serializeEditedPdf(
         workingSourceBytes = await bridge.removeTextOperatorsInRect(
           workingSourceBytes,
           pageDesc.sourcePageIndex,
-          [box.x, box.y, box.x + box.width, box.y + box.height]
+          [box.x, box.y, box.x + box.width, box.y + box.height],
+          options.password
         );
       } catch {
         // Fallback to seamless background-sampled patch below
@@ -1507,7 +1508,7 @@ export async function serializeEditedPdf(
           height: box.height + 2,
           color: hasBg ? hexToRgb(edit.backgroundColor || '#FFFFFF', rgb(1, 1, 1)) : undefined,
           opacity: hasBg ? textOpacity : undefined,
-          borderColor: hasBorder ? hexToRgb(edit.borderColor || '#22D3EE') : undefined,
+          borderColor: hasBorder ? hexToRgb(edit.borderColor || '#D4933E') : undefined,
           borderWidth: hasBorder ? edit.borderWidth : undefined,
           borderOpacity: hasBorder ? textOpacity : undefined,
         });
@@ -1778,7 +1779,7 @@ export async function serializeEditedPdf(
           y: box.y - 1,
           width: box.width + 2,
           height: box.height + 2,
-          color: hexToRgb(mark.fillColor || '#05070D', rgb(0.02, 0.03, 0.05)),
+          color: hexToRgb(mark.fillColor || '#141210', rgb(0.08, 0.07, 0.06)),
           opacity: 1,
         });
         if (mark.overlayText?.trim()) {
@@ -1808,7 +1809,7 @@ export async function serializeEditedPdf(
     );
   }
   outDoc.setCreator(edits.metadata.creator || 'MinPDF');
-  outDoc.setProducer(edits.metadata.producer || 'MinPDF Liquid Glass Obsidian');
+  outDoc.setProducer(edits.metadata.producer || 'MinPDF Editorial Studio');
 
   // Clear stale /Encrypt trailer pointer left over by @cantoo/pdf-lib after decrypt-on-load,
   // and cleanly re-encrypt when saving an already-encrypted document with its password.
@@ -1831,7 +1832,11 @@ export async function serializeEditedPdf(
   if (options.applyRedactionsPermanently && redactionRegions.length > 0) {
     if (bridge.isDesktop) {
       try {
-        finalBytes = await bridge.sanitizeRedactedPdf(finalBytes, redactionRegions);
+        finalBytes = await bridge.sanitizeRedactedPdf(
+          finalBytes,
+          redactionRegions,
+          options.password
+        );
       } catch {
         // Proceed to raster burn fallback below
       }
@@ -1848,7 +1853,11 @@ export async function serializeEditedPdf(
         finalBytes = burned;
       } else {
         try {
-          finalBytes = await bridge.sanitizeRedactedPdf(finalBytes, redactionRegions);
+          finalBytes = await bridge.sanitizeRedactedPdf(
+            finalBytes,
+            redactionRegions,
+            options.password
+          );
         } catch {
           // Fallback already burned opaque masks
         }

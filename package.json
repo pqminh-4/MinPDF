@@ -1,8 +1,8 @@
 {
   "name": "minpdf",
   "private": true,
-  "version": "1.2.0",
-  "description": "MinPDF — Liquid Glass Obsidian PDF Reader & Pro Editor",
+  "version": "2.1.1",
+  "description": "MinPDF — Editorial Craft PDF Reader & Pro Studio",
   "type": "module",
   "scripts": {
     "dev": "vite",

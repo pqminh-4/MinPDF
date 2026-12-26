@@ -19,42 +19,42 @@ export async function generateInteractiveSamplePdf(): Promise<Uint8Array> {
           .replace(/Đ/g, 'D');
 
   doc.setTitle('MinPDF — Hồ Sơ Kiến Trúc & Hợp Đồng Mẫu');
-  doc.setAuthor('MinPDF Liquid Glass Studio');
+  doc.setAuthor('MinPDF Editorial Studio');
   doc.setSubject('Interactive PDF Reader & Editor Showcase');
-  doc.setKeywords(['MinPDF', 'Obsidian', 'Cyber Cyan', 'PDF Editor', 'Tiếng Việt']);
-  doc.setCreator('MinPDF v1.0');
+  doc.setKeywords(['MinPDF', 'Editorial', 'Warm Ochre', 'PDF Editor', 'Tiếng Việt']);
+  doc.setCreator('MinPDF v2.1.1');
 
   // --- PAGE 1: Executive Brief & Direct Text Editing Sandbox ---
   const p1 = doc.addPage([595.28, 841.89]);
-  // Subtle accent header bar
+  // Espresso Slate header banner + Warm Ochre editorial accent rule
   p1.drawRectangle({
     x: 0,
     y: 742,
     width: 595.28,
     height: 100,
-    color: rgb(0.03, 0.05, 0.10),
+    color: rgb(0.078, 0.071, 0.063), // Espresso #141210
   });
   p1.drawRectangle({
     x: 0,
     y: 740,
     width: 595.28,
     height: 3,
-    color: rgb(0.133, 0.827, 0.933), // Cyber Cyan #22D3EE
+    color: rgb(0.831, 0.576, 0.243), // Warm Ochre #D4933E
   });
 
-  p1.drawText(safe('MINPDF — LIQUID GLASS OBSIDIAN'), {
+  p1.drawText(safe('MINPDF STUDIO — EDITORIAL PDF'), {
     x: 48,
     y: 798,
     size: 11,
     font: fonts.mono,
-    color: rgb(0.133, 0.827, 0.933),
+    color: rgb(0.831, 0.576, 0.243),
   });
   p1.drawText(safe('HỒ SƠ KỸ THUẬT & HỢP ĐỒNG MẪU TƯƠNG TÁC'), {
     x: 48,
     y: 766,
     size: 18,
     font: fonts.sansBold,
-    color: rgb(0.89, 0.91, 0.94),
+    color: rgb(0.957, 0.945, 0.925),
   });
 
   p1.drawText(safe('1. Tổng Quan Không Gian Xử Lý PDF Toàn Diện'), {
@@ -87,8 +87,8 @@ export async function generateInteractiveSamplePdf(): Promise<Uint8Array> {
     y: 472,
     width: 499,
     height: 106,
-    color: rgb(0.95, 0.97, 1.0),
-    borderColor: rgb(0.23, 0.51, 0.96),
+    color: rgb(0.98, 0.965, 0.94),
+    borderColor: rgb(0.714, 0.443, 0.11),
     borderWidth: 1.2,
   });
   p1.drawText(safe('Hiệu Năng Động Cơ Kép (Tauri v2 Rust + Web Workers)'), {
@@ -96,13 +96,13 @@ export async function generateInteractiveSamplePdf(): Promise<Uint8Array> {
     y: 554,
     size: 11.5,
     font: fonts.sansBold,
-    color: rgb(0.1, 0.25, 0.55),
+    color: rgb(0.15, 0.13, 0.11),
   });
   // Metric bars
   const metrics = [
-    { label: 'Render 60fps Virtualized', ratio: 0.94, color: rgb(0.13, 0.83, 0.93) },
-    { label: 'Rust Atomic Save & Merge', ratio: 0.98, color: rgb(0.23, 0.51, 0.96) },
-    { label: 'Unicode Vietnamese FontKit', ratio: 1.0, color: rgb(0.06, 0.72, 0.51) },
+    { label: 'Render 60fps Virtualized', ratio: 0.94, color: rgb(0.831, 0.576, 0.243) },
+    { label: 'Rust Atomic Save & Merge', ratio: 0.98, color: rgb(0.435, 0.518, 0.639) },
+    { label: 'Unicode Vietnamese FontKit', ratio: 1.0, color: rgb(0.06, 0.62, 0.46) },
   ];
   metrics.forEach((m, i) => {
     const by = 528 - i * 22;
@@ -155,9 +155,9 @@ export async function generateInteractiveSamplePdf(): Promise<Uint8Array> {
     y: 112,
     width: 280,
     height: 136,
-    borderColor: rgb(0.13, 0.83, 0.93),
+    borderColor: rgb(0.714, 0.443, 0.11),
     borderWidth: 1.5,
-    color: rgb(0.97, 0.99, 1),
+    color: rgb(0.98, 0.97, 0.95),
   });
   p1.drawLine({
     start: { x: 56, y: 180 },
@@ -202,7 +202,7 @@ export async function generateInteractiveSamplePdf(): Promise<Uint8Array> {
     start: { x: 48, y: 768 },
     end: { x: 547, y: 768 },
     thickness: 1.5,
-    color: rgb(0.13, 0.83, 0.93),
+    color: rgb(0.831, 0.576, 0.243),
   });
 
   const form = doc.getForm();
@@ -240,7 +240,7 @@ export async function generateInteractiveSamplePdf(): Promise<Uint8Array> {
     y: 638,
     width: 18,
     height: 18,
-    borderColor: rgb(0.13, 0.83, 0.93),
+    borderColor: rgb(0.714, 0.443, 0.11),
     borderWidth: 1.2,
   });
   p2.drawText(safe('Đã thẩm định và chấp thuận toàn bộ điều khoản'), {
@@ -333,8 +333,8 @@ export async function generateInteractiveSamplePdf(): Promise<Uint8Array> {
       y: y - 8,
       width: 112,
       height: 24,
-      color: rgb(0.06, 0.09, 0.17),
-      borderColor: rgb(0.13, 0.83, 0.93),
+      color: rgb(0.09, 0.08, 0.07),
+      borderColor: rgb(0.831, 0.576, 0.243),
       borderWidth: 1,
     });
     p3.drawText(safe(key), {
@@ -342,7 +342,7 @@ export async function generateInteractiveSamplePdf(): Promise<Uint8Array> {
       y,
       size: 10,
       font: fonts.mono,
-      color: rgb(0.13, 0.83, 0.93),
+      color: rgb(0.831, 0.576, 0.243),
     });
     p3.drawText(safe(desc), {
       x: 174,
@@ -353,7 +353,7 @@ export async function generateInteractiveSamplePdf(): Promise<Uint8Array> {
     });
   });
 
-  p3.drawText(safe('Trang 3 / 3 — MinPDF Liquid Glass Obsidian'), {
+  p3.drawText(safe('Trang 3 / 3 — MinPDF Studio Editorial PDF'), {
     x: 196,
     y: 34,
     size: 9,

@@ -323,7 +323,7 @@ export const VirtualizedPdfViewport: React.FC<VirtualizedPdfViewportProps> = ({
       {/* Marquee Zoom Selection Overlay */}
       {marquee && (
         <div
-          className="absolute pointer-events-none border-2 border-[#22D3EE] bg-[#22D3EE]/15 rounded-lg z-40"
+          className="absolute pointer-events-none border-2 border-[var(--accent-primary)] bg-[var(--accent-primary-bg)] rounded-lg z-40"
           style={{
             left: Math.min(marquee.startX, marquee.currX),
             top: Math.min(marquee.startY, marquee.currY),

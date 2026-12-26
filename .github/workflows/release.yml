@@ -1,4 +1,4 @@
-name: MinPDF Studio Native CI & Release
+name: MinPDF Editorial Studio CI & Release
 
 on:
   push:
@@ -6,64 +6,103 @@ on:
     tags: ['v*']
   pull_request:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
-  verify-and-build:
+  verify:
     runs-on: windows-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Rust stable toolchain
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Setup .NET 10 SDK
-        uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: '10.0.x'
-
-      - name: Setup pnpm & Node.js
+      - name: Setup pnpm
         uses: pnpm/action-setup@v4
         with:
           version: 9
-      - uses: actions/setup-node@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: 'pnpm'
 
-      - name: Test Rust workspace (minpdf-core & minpdf-sfx)
-        shell: pwsh
-        run: |
-          cargo test --workspace
-          cargo build --release -p minpdf-core
+      - name: Setup Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
 
-      - name: Test Native 2.0 & Setup (.NET 10 xUnit)
-        shell: pwsh
-        run: |
-          dotnet test native/MinPDF.slnx --configuration Release --verbosity normal
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            . -> target
+            ./src-tauri -> target
 
-      - name: Verify Web/PWA TypeScript, Vitest & Vite bundle
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Verify Frontend (Vitest + TypeScript + Vite Build)
         shell: pwsh
         run: |
-          pnpm install --frozen-lockfile
-          pnpm run typecheck
           pnpm run test:run
           pnpm run build
 
-      - name: Package Native 2.0 SFX Installer (Release tags)
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Verify Rust minpdf-core (Clippy + Tests)
         shell: pwsh
         run: |
-          $ver = "${{ github.ref_name }}".TrimStart('v')
-          .\scripts\build-native-installer.ps1 -Version $ver -ZstdLevel 19
+          cargo clippy -p minpdf-core --all-targets -- -D warnings
+          cargo test -p minpdf-core
 
-      - name: Upload Release Artifacts
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
+      - name: Verify Rust src-tauri (Clippy + Tests)
+        shell: pwsh
+        run: |
+          cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+          cargo test --manifest-path src-tauri/Cargo.toml
+
+  release:
+    needs: verify
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
         with:
-          files: |
-            dist-native/*.exe
-            dist-native/SHA256SUMS.txt
+          version: 9
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'pnpm'
+
+      - name: Setup Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            . -> target
+            ./src-tauri -> target
+
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build, sign (Ed25519), and publish Windows NSIS/MSI + latest.json
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          tagName: v__VERSION__
+          releaseName: 'MinPDF v__VERSION__ — Editorial PDF Studio'
+          releaseBody: 'Bản phát hành chính thức MinPDF v__VERSION__ (Tauri v2 + minpdf-core) hỗ trợ tự động cập nhật ký số Ed25519 và bộ cài Windows NSIS/MSI.'
+          releaseDraft: false
+          prerelease: false

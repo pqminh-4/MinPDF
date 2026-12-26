@@ -18,6 +18,14 @@ pub fn sanitize_redacted_pdf_internal(
     bytes: &[u8],
     regions: &[RedactionRegionDto],
 ) -> Result<Vec<u8>, String> {
+    sanitize_redacted_pdf_with_password(bytes, regions, None)
+}
+
+pub fn sanitize_redacted_pdf_with_password(
+    bytes: &[u8],
+    regions: &[RedactionRegionDto],
+    password: Option<&str>,
+) -> Result<Vec<u8>, String> {
     let core_regions: Vec<CoreRedactionRegionDto> = regions
         .iter()
         .map(|r| CoreRedactionRegionDto {
@@ -38,7 +46,7 @@ pub fn sanitize_redacted_pdf_internal(
             regions: core_regions,
             scrub_metadata: true,
             draw_redaction_boxes: false,
-            password: None,
+            password: password.map(|s| s.to_string()),
         },
     )
 }
@@ -46,13 +54,15 @@ pub fn sanitize_redacted_pdf_internal(
 #[derive(Deserialize)]
 struct SanitizeParams {
     regions: Vec<RedactionRegionDto>,
+    #[serde(default)]
+    password: Option<String>,
 }
 
 #[tauri::command]
 pub fn sanitize_redacted_pdf_native(request: Request<'_>) -> Result<Response, String> {
     let params: SanitizeParams = extract_header_params(&request)?;
     let bytes = extract_raw_body(&request)?;
-    let out = sanitize_redacted_pdf_internal(bytes, &params.regions)?;
+    let out = sanitize_redacted_pdf_with_password(bytes, &params.regions, params.password.as_deref())?;
     Ok(Response::new(out))
 }
 
@@ -61,6 +71,9 @@ mod tests {
     use super::*;
     use crate::pdf::structure_commands::build_test_pdf;
     use lopdf::{Dictionary, Document, Object};
+    use minpdf_core::crypto::{
+        decrypt_pdf_buffer, encrypt_pdf_buffer, PdfEncryptOptions, PdfPermissionsDto,
+    };
 
     #[test]
     fn test_true_redaction_purges_sensitive_text_and_keeps_unrelated_annots() {
@@ -109,5 +122,36 @@ mod tests {
         let p1_dict = reloaded.get_object(p1).unwrap().as_dict().unwrap();
         let annots = p1_dict.get(b"Annots").unwrap().as_array().unwrap();
         assert_eq!(annots.len(), 1, "Only intersecting annotation should be removed");
+    }
+
+    #[test]
+    fn test_true_redaction_with_password() {
+        let pdf = build_test_pdf(&["SecretToken-778899"]);
+        let encrypted = encrypt_pdf_buffer(
+            &pdf,
+            &PdfEncryptOptions {
+                user_password: "pass".to_string(),
+                owner_password: "owner".to_string(),
+                permissions: PdfPermissionsDto::default(),
+                current_password: None,
+            },
+        )
+        .expect("encrypt");
+
+        let redacted = sanitize_redacted_pdf_with_password(
+            &encrypted,
+            &[RedactionRegionDto {
+                page_number: 1,
+                x0: 65.0,
+                y0: 710.0,
+                x1: 300.0,
+                y1: 735.0,
+            }],
+            Some("pass"),
+        )
+        .expect("redact encrypted PDF");
+
+        let decrypted = decrypt_pdf_buffer(&redacted, Some("pass")).expect("decrypt");
+        assert!(!String::from_utf8_lossy(&decrypted).contains("SecretToken-778899"));
     }
 }

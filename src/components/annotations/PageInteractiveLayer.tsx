@@ -563,7 +563,7 @@ export const PageInteractiveLayer: React.FC<PageInteractiveLayerProps> = ({
         strikethrough: toolStyle.strikethrough,
         color: toolStyle.textColor || '#0F172A',
         backgroundColor: toolStyle.textBackgroundColor || 'transparent',
-        borderColor: toolStyle.textBorderColor || '#22D3EE',
+        borderColor: toolStyle.textBorderColor || '#D4933E',
         borderWidth: toolStyle.textBorderWidth || 0,
         padding: toolStyle.textPadding ?? 2,
         opacity: toolStyle.opacity ?? 1,
@@ -683,7 +683,7 @@ export const PageInteractiveLayer: React.FC<PageInteractiveLayerProps> = ({
             measureUnit: toolStyle.measureUnit,
             measureValue: res.value,
             text: res.formatted,
-            color: '#22D3EE',
+            color: '#D4933E',
             opacity: 1,
             strokeWidth: 2,
             points: pts,
@@ -696,7 +696,7 @@ export const PageInteractiveLayer: React.FC<PageInteractiveLayerProps> = ({
             pageNumber: logicalPageNumber,
             rect: { x, y, width: w, height: h },
             overlayText: toolStyle.redactionOverlayText || '[MẬT]',
-            fillColor: toolStyle.redactionFillColor || '#05070D',
+            fillColor: toolStyle.redactionFillColor || '#141210',
             textColor: '#E2E8F0',
           });
         } else if (activeTool.startsWith('form')) {
@@ -765,7 +765,7 @@ export const PageInteractiveLayer: React.FC<PageInteractiveLayerProps> = ({
         measureUnit: toolStyle.measureUnit,
         measureValue: res.value,
         text: res.formatted,
-        color: mKind === 'area' ? '#3B82F6' : '#22D3EE',
+        color: mKind === 'area' ? '#6F84A3' : '#D4933E',
         opacity: 1,
         strokeWidth: 2,
         points: polyPoints,
@@ -805,7 +805,7 @@ export const PageInteractiveLayer: React.FC<PageInteractiveLayerProps> = ({
       strikethrough: false,
       color: fgHex,
       backgroundColor: bgHex,
-      borderColor: '#22D3EE',
+      borderColor: '#D4933E',
       borderWidth: 0,
       padding: 1,
       opacity: 1,
@@ -905,7 +905,7 @@ export const PageInteractiveLayer: React.FC<PageInteractiveLayerProps> = ({
                     fill={ann.color}
                     fillOpacity={ann.opacity}
                     rx={2}
-                    stroke={isSelected ? '#22D3EE' : undefined}
+                    stroke={isSelected ? '#D4933E' : undefined}
                     strokeWidth={isSelected ? 1.5 : 0}
                   />
                 ))}
@@ -960,7 +960,7 @@ export const PageInteractiveLayer: React.FC<PageInteractiveLayerProps> = ({
                 strokeOpacity={ann.opacity}
                 onClick={onAnnClick}
                 onPointerEnter={onAnnEnter}
-                filter={isSelected ? 'drop-shadow(0 0 6px #22D3EE)' : undefined}
+                filter={isSelected ? 'drop-shadow(0 0 3px rgba(212,147,62,0.7))' : undefined}
                 className={readOnly ? 'pointer-events-none' : 'pointer-events-auto cursor-pointer'}
               />
             );
@@ -992,15 +992,15 @@ export const PageInteractiveLayer: React.FC<PageInteractiveLayerProps> = ({
                       ? 'pointer-events-none'
                       : `pointer-events-auto ${isSelected ? 'cursor-move' : 'cursor-pointer'}`
                   }
-                  filter={isSelected ? 'drop-shadow(0 0 6px #22D3EE)' : undefined}
+                  filter={isSelected ? 'drop-shadow(0 0 3px rgba(212,147,62,0.7))' : undefined}
                 />
                 {isSelected && (
                   <circle
                     cx={(ann.rect.x + ann.rect.width) * pageWidthPx}
                     cy={(ann.rect.y + ann.rect.height) * pageHeightPx}
                     r={6}
-                    fill="#22D3EE"
-                    stroke="#05070D"
+                    fill="#D4933E"
+                    stroke="#141210"
                     strokeWidth={2}
                     onPointerDown={(e) =>
                       beginObjectDrag(e, 'annotation', ann.id, ann.rect!, 'resize')
@@ -1033,7 +1033,7 @@ export const PageInteractiveLayer: React.FC<PageInteractiveLayerProps> = ({
                       beginObjectDrag(e, 'annotation', ann.id, ann.rect!, 'move');
                     }
                   }}
-                  filter={isSelected ? 'drop-shadow(0 0 6px #22D3EE)' : undefined}
+                  filter={isSelected ? 'drop-shadow(0 0 3px rgba(212,147,62,0.7))' : undefined}
                   className={
                     readOnly
                       ? 'pointer-events-none'
@@ -1045,8 +1045,8 @@ export const PageInteractiveLayer: React.FC<PageInteractiveLayerProps> = ({
                     cx={(ann.rect.x + ann.rect.width) * pageWidthPx}
                     cy={(ann.rect.y + ann.rect.height) * pageHeightPx}
                     r={6}
-                    fill="#22D3EE"
-                    stroke="#05070D"
+                    fill="#D4933E"
+                    stroke="#141210"
                     strokeWidth={2}
                     onPointerDown={(e) =>
                       beginObjectDrag(e, 'annotation', ann.id, ann.rect!, 'resize')
@@ -1089,7 +1089,7 @@ export const PageInteractiveLayer: React.FC<PageInteractiveLayerProps> = ({
                     );
                   }
                 }}
-                filter={isSelected ? 'drop-shadow(0 0 6px #22D3EE)' : undefined}
+                filter={isSelected ? 'drop-shadow(0 0 3px rgba(212,147,62,0.7))' : undefined}
                 className={
                   readOnly
                     ? 'pointer-events-none'
@@ -1151,7 +1151,7 @@ export const PageInteractiveLayer: React.FC<PageInteractiveLayerProps> = ({
                 key={ann.id}
                 onClick={onAnnClick}
                 onPointerEnter={onAnnEnter}
-                filter={isSelected ? 'drop-shadow(0 0 6px #22D3EE)' : undefined}
+                filter={isSelected ? 'drop-shadow(0 0 3px rgba(212,147,62,0.7))' : undefined}
                 className={readOnly ? 'pointer-events-none' : 'pointer-events-auto cursor-pointer'}
               >
                 {isClosed ? (
@@ -1176,7 +1176,7 @@ export const PageInteractiveLayer: React.FC<PageInteractiveLayerProps> = ({
                     cx={p.x * pageWidthPx}
                     cy={p.y * pageHeightPx}
                     r={3.5}
-                    fill="#05070D"
+                    fill="#141210"
                     stroke={ann.color}
                     strokeWidth={1.8}
                   />
@@ -1189,7 +1189,7 @@ export const PageInteractiveLayer: React.FC<PageInteractiveLayerProps> = ({
                       width={Math.max(80, ann.text.length * 8)}
                       height={20}
                       rx={6}
-                      fill="#05070D"
+                      fill="#141210"
                       fillOpacity={0.9}
                       stroke={ann.color}
                       strokeWidth={1}
@@ -1241,7 +1241,7 @@ export const PageInteractiveLayer: React.FC<PageInteractiveLayerProps> = ({
                   y1={dragBox.start.y * pageHeightPx}
                   x2={dragBox.curr.x * pageWidthPx}
                   y2={dragBox.curr.y * pageHeightPx}
-                  stroke="#22D3EE"
+                  stroke="#D4933E"
                   strokeWidth={2}
                   strokeDasharray="4 3"
                 />
@@ -1249,7 +1249,7 @@ export const PageInteractiveLayer: React.FC<PageInteractiveLayerProps> = ({
                   <text
                     x={((dragBox.start.x + dragBox.curr.x) / 2) * pageWidthPx}
                     y={((dragBox.start.y + dragBox.curr.y) / 2) * pageHeightPx - 8}
-                    fill="#22D3EE"
+                    fill="#B6711C"
                     fontSize={12}
                     fontFamily="JetBrains Mono, monospace"
                     fontWeight={700}
@@ -1276,9 +1276,9 @@ export const PageInteractiveLayer: React.FC<PageInteractiveLayerProps> = ({
                 fill={
                   activeTool === 'redactArea'
                     ? `url(#redactHatch_${logicalPageNumber})`
-                    : 'rgba(34,211,238,0.16)'
+                    : 'rgba(212,147,62,0.16)'
                 }
-                stroke={activeTool === 'redactArea' ? '#F43F5E' : '#22D3EE'}
+                stroke={activeTool === 'redactArea' ? '#F43F5E' : '#D4933E'}
                 strokeWidth={1.8}
                 strokeDasharray="5 3"
               />
@@ -1292,12 +1292,12 @@ export const PageInteractiveLayer: React.FC<PageInteractiveLayerProps> = ({
             <polyline
               points={polyPoints.map((p) => `${p.x * pageWidthPx},${p.y * pageHeightPx}`).join(' ')}
               fill="none"
-              stroke="#22D3EE"
+              stroke="#D4933E"
               strokeWidth={2}
               strokeDasharray="4 3"
             />
             {polyPoints.map((p, idx) => (
-              <circle key={idx} cx={p.x * pageWidthPx} cy={p.y * pageHeightPx} r={4} fill="#22D3EE" />
+              <circle key={idx} cx={p.x * pageWidthPx} cy={p.y * pageHeightPx} r={4} fill="#D4933E" />
             ))}
           </g>
         )}
@@ -1318,7 +1318,7 @@ export const PageInteractiveLayer: React.FC<PageInteractiveLayerProps> = ({
               width: `${blk.rect.width * 100}%`,
               height: `${blk.rect.height * 100}%`,
             }}
-            className="absolute pointer-events-auto border border-dashed border-[#22D3EE]/55 hover:border-[#22D3EE] hover:bg-[#22D3EE]/12 rounded-[2px] cursor-text transition"
+            className="absolute pointer-events-auto border border-dashed border-[var(--border-accent)] hover:border-[var(--accent-primary)] hover:bg-[var(--accent-primary-bg)] rounded-[2px] cursor-text"
           />
         ))}
 
@@ -1353,19 +1353,19 @@ export const PageInteractiveLayer: React.FC<PageInteractiveLayerProps> = ({
               readOnly
                 ? 'pointer-events-none'
                 : isSelected
-                ? 'pointer-events-auto ring-2 ring-[#22D3EE] shadow-[0_0_18px_-4px_rgba(34,211,238,0.55)]'
-                : 'pointer-events-auto ring-0 hover:ring-1 hover:ring-dashed hover:ring-[#22D3EE]/55'
+                ? 'pointer-events-auto ring-2 ring-[var(--accent-primary)]'
+                : 'pointer-events-auto ring-0 hover:ring-1 hover:ring-dashed hover:ring-[var(--border-accent)]'
             }`}
           >
             {isSelected && (
               <div
                 onMouseDown={(e) => e.stopPropagation()}
-                className="glass-modal absolute -top-10 left-0 flex items-center gap-1 px-1.5 py-1 rounded-xl text-[11px] text-[#E2E8F0] whitespace-nowrap z-35 animate-glass-in"
+                className="glass-modal absolute -top-10 left-0 flex items-center gap-1 px-1.5 py-1 rounded-xl text-[11px] text-[var(--chrome-platinum)] whitespace-nowrap z-35 animate-glass-in"
               >
                 <div
                   onPointerDown={(e) => beginObjectDrag(e, 'text', te.id, te.rect, 'move')}
                   title={lang === 'vi' ? 'Kéo để di chuyển khối chữ' : 'Drag to move text box'}
-                  className="flex items-center gap-0.5 px-1 py-0.5 rounded-md bg-white/5 hover:bg-[#22D3EE]/20 cursor-move text-[#22D3EE]"
+                  className="flex items-center gap-0.5 px-1 py-0.5 rounded-md bg-[var(--surface-subtle)] hover:bg-[var(--accent-primary-bg)] cursor-move text-[var(--accent-primary)]"
                 >
                   <GripVertical className="w-3 h-3" />
                   <span className="text-[10px] font-semibold">
@@ -1379,15 +1379,15 @@ export const PageInteractiveLayer: React.FC<PageInteractiveLayerProps> = ({
                   onChange={(ff) => updateTextEdit(te.id, { fontFamily: ff })}
                 />
 
-                <div className="flex items-center bg-[#05070D]/70 border border-white/10 rounded-md">
+                <div className="flex items-center bg-[var(--surface-input)] border border-[var(--border-hairline)] rounded-md">
                   <button
                     type="button"
                     onClick={() => updateTextEdit(te.id, { fontSize: Math.max(6, te.fontSize - 1) })}
-                    className="px-1.5 py-0.5 hover:text-[#22D3EE]"
+                    className="px-1.5 py-0.5 hover:text-[var(--accent-primary)]"
                   >
                     -
                   </button>
-                  <span className="px-1 font-mono text-[10px] text-[#22D3EE]">
+                  <span className="px-1 font-mono text-[10px] text-[var(--accent-primary)]">
                     {Math.round(te.fontSize)}
                   </span>
                   <button
@@ -1395,7 +1395,7 @@ export const PageInteractiveLayer: React.FC<PageInteractiveLayerProps> = ({
                     onClick={() =>
                       updateTextEdit(te.id, { fontSize: Math.min(144, te.fontSize + 1) })
                     }
-                    className="px-1.5 py-0.5 hover:text-[#22D3EE]"
+                    className="px-1.5 py-0.5 hover:text-[var(--accent-primary)]"
                   >
                     +
                   </button>
@@ -1405,7 +1405,7 @@ export const PageInteractiveLayer: React.FC<PageInteractiveLayerProps> = ({
                   type="button"
                   onClick={() => updateTextEdit(te.id, { bold: !te.bold })}
                   className={`w-5 h-5 rounded flex items-center justify-center font-bold ${
-                    te.bold ? 'bg-[#22D3EE]/30 text-[#22D3EE]' : 'hover:bg-white/10'
+                    te.bold ? 'bg-[var(--accent-primary-bg)] text-[var(--accent-primary)]' : 'hover:bg-[var(--surface-hover)]'
                   }`}
                 >
                   B
@@ -1414,7 +1414,7 @@ export const PageInteractiveLayer: React.FC<PageInteractiveLayerProps> = ({
                   type="button"
                   onClick={() => updateTextEdit(te.id, { italic: !te.italic })}
                   className={`w-5 h-5 rounded flex items-center justify-center italic ${
-                    te.italic ? 'bg-[#22D3EE]/30 text-[#22D3EE]' : 'hover:bg-white/10'
+                    te.italic ? 'bg-[var(--accent-primary-bg)] text-[var(--accent-primary)]' : 'hover:bg-[var(--surface-hover)]'
                   }`}
                 >
                   I
@@ -1423,7 +1423,7 @@ export const PageInteractiveLayer: React.FC<PageInteractiveLayerProps> = ({
                   type="button"
                   onClick={() => updateTextEdit(te.id, { underline: !te.underline })}
                   className={`w-5 h-5 rounded flex items-center justify-center underline ${
-                    te.underline ? 'bg-[#22D3EE]/30 text-[#22D3EE]' : 'hover:bg-white/10'
+                    te.underline ? 'bg-[var(--accent-primary-bg)] text-[var(--accent-primary)]' : 'hover:bg-[var(--surface-hover)]'
                   }`}
                 >
                   U
@@ -1432,19 +1432,19 @@ export const PageInteractiveLayer: React.FC<PageInteractiveLayerProps> = ({
                   type="button"
                   onClick={() => updateTextEdit(te.id, { strikethrough: !te.strikethrough })}
                   className={`w-5 h-5 rounded flex items-center justify-center line-through ${
-                    te.strikethrough ? 'bg-[#22D3EE]/30 text-[#22D3EE]' : 'hover:bg-white/10'
+                    te.strikethrough ? 'bg-[var(--accent-primary-bg)] text-[var(--accent-primary)]' : 'hover:bg-[var(--surface-hover)]'
                   }`}
                 >
                   S
                 </button>
 
-                <div className="w-px h-3.5 bg-white/15 mx-0.5" />
+                <div className="w-px h-3.5 bg-[var(--border-hairline)] mx-0.5" />
 
                 <button
                   type="button"
                   onClick={() => updateTextEdit(te.id, { align: 'left' })}
                   className={`w-5 h-5 rounded flex items-center justify-center ${
-                    te.align === 'left' ? 'bg-[#22D3EE]/30 text-[#22D3EE]' : 'hover:bg-white/10'
+                    te.align === 'left' ? 'bg-[var(--accent-primary-bg)] text-[var(--accent-primary)]' : 'hover:bg-[var(--surface-hover)]'
                   }`}
                 >
                   <AlignLeft className="w-3 h-3" />
@@ -1453,7 +1453,7 @@ export const PageInteractiveLayer: React.FC<PageInteractiveLayerProps> = ({
                   type="button"
                   onClick={() => updateTextEdit(te.id, { align: 'center' })}
                   className={`w-5 h-5 rounded flex items-center justify-center ${
-                    te.align === 'center' ? 'bg-[#22D3EE]/30 text-[#22D3EE]' : 'hover:bg-white/10'
+                    te.align === 'center' ? 'bg-[var(--accent-primary-bg)] text-[var(--accent-primary)]' : 'hover:bg-[var(--surface-hover)]'
                   }`}
                 >
                   <AlignCenter className="w-3 h-3" />
@@ -1462,7 +1462,7 @@ export const PageInteractiveLayer: React.FC<PageInteractiveLayerProps> = ({
                   type="button"
                   onClick={() => updateTextEdit(te.id, { align: 'right' })}
                   className={`w-5 h-5 rounded flex items-center justify-center ${
-                    te.align === 'right' ? 'bg-[#22D3EE]/30 text-[#22D3EE]' : 'hover:bg-white/10'
+                    te.align === 'right' ? 'bg-[var(--accent-primary-bg)] text-[var(--accent-primary)]' : 'hover:bg-[var(--surface-hover)]'
                   }`}
                 >
                   <AlignRight className="w-3 h-3" />
@@ -1492,7 +1492,7 @@ export const PageInteractiveLayer: React.FC<PageInteractiveLayerProps> = ({
                       },
                     })
                   }
-                  className="p-0.5 hover:text-[#22D3EE]"
+                  className="p-0.5 hover:text-[var(--accent-primary)]"
                 >
                   <CopyPlus className="w-3 h-3" />
                 </button>
@@ -1538,7 +1538,7 @@ export const PageInteractiveLayer: React.FC<PageInteractiveLayerProps> = ({
               style={{
                 backgroundColor: hasBg ? te.backgroundColor : 'transparent',
                 border: hasBorder
-                  ? `${te.borderWidth}px solid ${te.borderColor || '#22D3EE'}`
+                  ? `${te.borderWidth}px solid ${te.borderColor || '#D4933E'}`
                   : undefined,
                 padding: te.padding ? `${te.padding * tab.zoom}px` : undefined,
               }}
@@ -1584,7 +1584,7 @@ export const PageInteractiveLayer: React.FC<PageInteractiveLayerProps> = ({
             {isSelected && (
               <div
                 onPointerDown={(e) => beginObjectDrag(e, 'text', te.id, te.rect, 'resize')}
-                className="absolute -bottom-1.5 -right-1.5 w-3.5 h-3.5 rounded-full bg-[#22D3EE] border-2 border-[#05070D] cursor-nwse-resize"
+                className="absolute -bottom-1.5 -right-1.5 w-3.5 h-3.5 rounded-full bg-[var(--accent-primary)] border-2 border-[var(--bg-obsidian-void)] cursor-nwse-resize"
               />
             )}
           </div>
@@ -1630,7 +1630,7 @@ export const PageInteractiveLayer: React.FC<PageInteractiveLayerProps> = ({
                 id: crypto.randomUUID(),
                 pageNumber: logicalPageNumber,
                 kind: 'underline',
-                color: '#22D3EE',
+                color: '#D4933E',
                 opacity: 0.95,
                 strokeWidth: 2.2,
                 rects: quickSelection.rects,
@@ -1642,7 +1642,7 @@ export const PageInteractiveLayer: React.FC<PageInteractiveLayerProps> = ({
               window.getSelection()?.removeAllRanges();
               setQuickSelection(null);
             }}
-            className="glass-pill-btn px-2 py-1 rounded-xl text-[11px] text-[#22D3EE]"
+            className="glass-pill-btn px-2 py-1 rounded-xl text-[11px] text-[var(--accent-primary)]"
           >
             <Underline className="w-3.5 h-3.5" />
             <span>{lang === 'vi' ? 'Gạch chân' : 'Underline'}</span>
@@ -1708,8 +1708,8 @@ export const PageInteractiveLayer: React.FC<PageInteractiveLayerProps> = ({
               readOnly
                 ? 'pointer-events-none border-transparent'
                 : isSelected
-                ? 'pointer-events-auto border-[#22D3EE] ring-2 ring-[#22D3EE]/50'
-                : 'pointer-events-auto border-transparent hover:border-[#22D3EE]'
+                ? 'pointer-events-auto border-[var(--accent-primary)] ring-2 ring-[var(--border-accent)]'
+                : 'pointer-events-auto border-transparent hover:border-[var(--accent-primary)]'
             }`}
           >
             <img
@@ -1726,13 +1726,13 @@ export const PageInteractiveLayer: React.FC<PageInteractiveLayerProps> = ({
             />
             {!readOnly && (
               <>
-                <div className="opacity-0 group-hover:opacity-100 absolute -top-7 right-0 flex items-center gap-1 bg-[#05070D]/90 border border-[#22D3EE]/40 rounded-lg px-1.5 py-0.5 transition">
+                <div className="opacity-0 group-hover:opacity-100 absolute -top-7 right-0 flex items-center gap-1 bg-[var(--surface-elevated)] border border-[var(--border-accent)] rounded-lg px-1.5 py-0.5 shadow-sm">
                   <button
                     onClick={(e) => {
                       e.stopPropagation();
                       updateImageItem(img.id, { rotation: (img.rotation + 90) % 360 });
                     }}
-                    className="text-[#22D3EE] p-0.5"
+                    className="text-[var(--accent-primary)] p-0.5"
                     title="Rotate 90°"
                   >
                     <RotateCw className="w-3 h-3" />
@@ -1750,7 +1750,7 @@ export const PageInteractiveLayer: React.FC<PageInteractiveLayerProps> = ({
                 </div>
                 <div
                   onPointerDown={(e) => beginObjectDrag(e, 'image', img.id, img.rect, 'resize')}
-                  className="opacity-0 group-hover:opacity-100 absolute -bottom-1.5 -right-1.5 w-3.5 h-3.5 rounded-full bg-[#22D3EE] border-2 border-[#05070D] cursor-nwse-resize"
+                  className="opacity-0 group-hover:opacity-100 absolute -bottom-1.5 -right-1.5 w-3.5 h-3.5 rounded-full bg-[var(--accent-primary)] border-2 border-[var(--bg-obsidian-void)] cursor-nwse-resize"
                 />
               </>
             )}
@@ -1795,7 +1795,7 @@ export const PageInteractiveLayer: React.FC<PageInteractiveLayerProps> = ({
                 className={`group absolute border-2 rounded-lg flex items-center justify-center font-extrabold tracking-widest uppercase select-none z-22 ${
                   readOnly
                     ? 'pointer-events-none'
-                    : `pointer-events-auto cursor-move ${isSelected ? 'ring-2 ring-[#22D3EE]' : ''}`
+                    : `pointer-events-auto cursor-move ${isSelected ? 'ring-2 ring-[var(--accent-primary)]' : ''}`
                 } ${ann.stampImageDataUrl ? '' : 'bg-white/10 backdrop-blur-[1px]'}`}
               >
                 {ann.stampImageDataUrl ? (
@@ -1823,7 +1823,7 @@ export const PageInteractiveLayer: React.FC<PageInteractiveLayerProps> = ({
                       onPointerDown={(e) =>
                         beginObjectDrag(e, 'annotation', ann.id, ann.rect!, 'resize')
                       }
-                      className="opacity-0 group-hover:opacity-100 absolute -bottom-1.5 -right-1.5 w-3.5 h-3.5 rounded-full bg-[#22D3EE] border-2 border-[#05070D] cursor-nwse-resize"
+                      className="opacity-0 group-hover:opacity-100 absolute -bottom-1.5 -right-1.5 w-3.5 h-3.5 rounded-full bg-[var(--accent-primary)] border-2 border-[var(--bg-obsidian-void)] cursor-nwse-resize"
                     />
                   </>
                 )}
@@ -1859,10 +1859,10 @@ export const PageInteractiveLayer: React.FC<PageInteractiveLayerProps> = ({
                   }
                 }}
                 title={ann.text || (ann.kind === 'callout' ? 'Callout' : 'Note')}
-                className={`w-7 h-7 rounded-xl flex items-center justify-center hover:scale-105 transition ${
+                className={`w-7 h-7 rounded-xl flex items-center justify-center hover:scale-105 shadow-md ${
                   ann.kind === 'callout'
-                    ? 'bg-[#22D3EE] text-[#05070D] shadow-[0_0_16px_rgba(34,211,238,0.6)]'
-                    : 'bg-amber-400 text-[#05070D] shadow-[0_0_16px_rgba(245,158,11,0.6)]'
+                    ? 'bg-[var(--accent-secondary)] text-white'
+                    : 'bg-[var(--accent-primary)] text-[var(--accent-on-primary)]'
                 }`}
               >
                 <MessageSquare className="w-4 h-4" />
@@ -1878,7 +1878,7 @@ export const PageInteractiveLayer: React.FC<PageInteractiveLayerProps> = ({
                       onPointerDown={(e) =>
                         beginObjectDrag(e, 'annotation', ann.id, ann.rect!, 'move')
                       }
-                      className="flex items-center gap-1 font-semibold text-[#22D3EE] cursor-move"
+                      className="flex items-center gap-1 font-semibold text-[var(--accent-primary)] cursor-move"
                     >
                       <GripVertical className="w-3 h-3" />
                       <span>{ann.author}</span>
@@ -1908,9 +1908,9 @@ export const PageInteractiveLayer: React.FC<PageInteractiveLayerProps> = ({
                   {(ann.replies || []).map((rep) => (
                     <div
                       key={rep.id}
-                      className="pl-2 border-l-2 border-[#22D3EE]/40 text-[11px] text-[#CBD5E1]"
+                      className="pl-2 border-l-2 border-[var(--border-accent)] text-[11px] text-[var(--chrome-secondary)]"
                     >
-                      <span className="text-[#22D3EE] font-medium">{rep.author}: </span>
+                      <span className="text-[var(--accent-primary)] font-medium">{rep.author}: </span>
                       {rep.content}
                     </div>
                   ))}
@@ -1968,19 +1968,19 @@ export const PageInteractiveLayer: React.FC<PageInteractiveLayerProps> = ({
               width: `${cf.rect.width * 100}%`,
               height: `${cf.rect.height * 100}%`,
             }}
-            className={`group absolute border bg-sky-100/85 rounded-[4px] flex items-center px-1.5 z-24 ${
+            className={`group absolute border bg-amber-50/90 rounded-[4px] flex items-center px-1.5 z-24 ${
               readOnly
-                ? 'pointer-events-none border-[#22D3EE]/70'
+                ? 'pointer-events-none border-[var(--border-accent)]'
                 : isSelected
-                ? 'pointer-events-auto border-[#22D3EE] ring-2 ring-[#22D3EE]/60'
-                : 'pointer-events-auto border-[#22D3EE]'
+                ? 'pointer-events-auto border-[var(--accent-primary)] ring-2 ring-[var(--border-accent)]'
+                : 'pointer-events-auto border-[var(--accent-primary)]'
             }`}
           >
             {!readOnly && (
               <div
                 onPointerDown={(e) => beginObjectDrag(e, 'form', cf.id, cf.rect, 'move')}
                 title="Drag to move field"
-                className="opacity-0 group-hover:opacity-100 absolute -top-5 left-0 flex items-center gap-0.5 bg-[#05070D]/90 text-[#22D3EE] border border-[#22D3EE]/40 rounded px-1 py-0.5 text-[9px] font-mono cursor-move"
+                className="opacity-0 group-hover:opacity-100 absolute -top-5 left-0 flex items-center gap-0.5 bg-[var(--surface-elevated)] text-[var(--accent-primary)] border border-[var(--border-accent)] rounded px-1 py-0.5 text-[9px] font-mono cursor-move shadow-sm"
               >
                 <GripVertical className="w-2.5 h-2.5" />
                 <span>{cf.name}</span>
@@ -1993,7 +1993,7 @@ export const PageInteractiveLayer: React.FC<PageInteractiveLayerProps> = ({
                 disabled={readOnly}
                 checked={Boolean(cf.value)}
                 onChange={(e) => updateFormField(cf.id, { value: e.target.checked })}
-                className="w-4 h-4 mx-auto accent-[#22D3EE]"
+                className="w-4 h-4 mx-auto accent-[var(--accent-primary)]"
               />
             ) : cf.type === 'dropdown' ? (
               <select
@@ -2042,7 +2042,7 @@ export const PageInteractiveLayer: React.FC<PageInteractiveLayerProps> = ({
                 </button>
                 <div
                   onPointerDown={(e) => beginObjectDrag(e, 'form', cf.id, cf.rect, 'resize')}
-                  className="opacity-0 group-hover:opacity-100 absolute -bottom-1.5 -right-1.5 w-3 h-3 rounded-full bg-[#22D3EE] border-2 border-[#05070D] cursor-nwse-resize"
+                  className="opacity-0 group-hover:opacity-100 absolute -bottom-1.5 -right-1.5 w-3 h-3 rounded-full bg-[var(--accent-primary)] border-2 border-[var(--bg-obsidian-void)] cursor-nwse-resize"
                 />
               </>
             )}
@@ -2073,8 +2073,8 @@ export const PageInteractiveLayer: React.FC<PageInteractiveLayerProps> = ({
               readOnly
                 ? 'pointer-events-none border-transparent'
                 : isSelected
-                ? 'pointer-events-auto border-[#22D3EE] ring-2 ring-[#22D3EE]/50 cursor-move'
-                : 'pointer-events-auto border-[#22D3EE]/50 hover:border-[#22D3EE] cursor-move'
+                ? 'pointer-events-auto border-[var(--accent-primary)] ring-2 ring-[var(--border-accent)] cursor-move'
+                : 'pointer-events-auto border-[var(--border-accent)] hover:border-[var(--accent-primary)] cursor-move'
             }`}
           >
             <img
@@ -2101,7 +2101,7 @@ export const PageInteractiveLayer: React.FC<PageInteractiveLayerProps> = ({
                 </button>
                 <div
                   onPointerDown={(e) => beginObjectDrag(e, 'signature', sig.id, sig.rect, 'resize')}
-                  className="opacity-0 group-hover:opacity-100 absolute -bottom-1.5 -right-1.5 w-3.5 h-3.5 rounded-full bg-[#22D3EE] border-2 border-[#05070D] cursor-nwse-resize"
+                  className="opacity-0 group-hover:opacity-100 absolute -bottom-1.5 -right-1.5 w-3.5 h-3.5 rounded-full bg-[var(--accent-primary)] border-2 border-[var(--bg-obsidian-void)] cursor-nwse-resize"
                 />
               </>
             )}
@@ -2119,7 +2119,7 @@ export const PageInteractiveLayer: React.FC<PageInteractiveLayerProps> = ({
             width: `${mark.rect.width * 100}%`,
             height: `${mark.rect.height * 100}%`,
           }}
-          className={`group absolute bg-[#05070D]/82 border-2 border-rose-500 flex items-center justify-center z-26 ${
+          className={`group absolute bg-[#141210]/88 border-2 border-rose-500 flex items-center justify-center z-26 ${
             readOnly ? 'pointer-events-none' : 'pointer-events-auto'
           }`}
         >
@@ -2147,7 +2147,7 @@ export const PageInteractiveLayer: React.FC<PageInteractiveLayerProps> = ({
               bottom: `${draftCrop.bottom * 100}%`,
               left: `${draftCrop.left * 100}%`,
             }}
-            className="absolute border-2 border-[#22D3EE] shadow-[0_0_0_9999px_rgba(5,7,13,0.62)]"
+            className="absolute border-2 border-[var(--accent-primary)] shadow-[0_0_0_9999px_rgba(20,18,16,0.62)]"
           >
             {/* Direct draggable edge handles */}
             <div
@@ -2157,7 +2157,7 @@ export const PageInteractiveLayer: React.FC<PageInteractiveLayerProps> = ({
               }}
               className="absolute -top-1.5 inset-x-4 h-3 cursor-ns-resize flex items-center justify-center"
             >
-              <span className="w-10 h-1.5 rounded-full bg-[#22D3EE]" />
+              <span className="w-10 h-1.5 rounded-full bg-[var(--accent-primary)]" />
             </div>
             <div
               onPointerDown={(e) => {
@@ -2166,7 +2166,7 @@ export const PageInteractiveLayer: React.FC<PageInteractiveLayerProps> = ({
               }}
               className="absolute -bottom-1.5 inset-x-4 h-3 cursor-ns-resize flex items-center justify-center"
             >
-              <span className="w-10 h-1.5 rounded-full bg-[#22D3EE]" />
+              <span className="w-10 h-1.5 rounded-full bg-[var(--accent-primary)]" />
             </div>
             <div
               onPointerDown={(e) => {
@@ -2175,7 +2175,7 @@ export const PageInteractiveLayer: React.FC<PageInteractiveLayerProps> = ({
               }}
               className="absolute -left-1.5 inset-y-4 w-3 cursor-ew-resize flex items-center justify-center"
             >
-              <span className="h-10 w-1.5 rounded-full bg-[#22D3EE]" />
+              <span className="h-10 w-1.5 rounded-full bg-[var(--accent-primary)]" />
             </div>
             <div
               onPointerDown={(e) => {
@@ -2184,7 +2184,7 @@ export const PageInteractiveLayer: React.FC<PageInteractiveLayerProps> = ({
               }}
               className="absolute -right-1.5 inset-y-4 w-3 cursor-ew-resize flex items-center justify-center"
             >
-              <span className="h-10 w-1.5 rounded-full bg-[#22D3EE]" />
+              <span className="h-10 w-1.5 rounded-full bg-[var(--accent-primary)]" />
             </div>
 
             <div className="glass-modal absolute top-3 left-1/2 -translate-x-1/2 rounded-2xl px-3 py-2 flex flex-wrap items-center justify-center gap-2 text-xs whitespace-nowrap max-w-[92%]">
@@ -2211,7 +2211,7 @@ export const PageInteractiveLayer: React.FC<PageInteractiveLayerProps> = ({
                     'emerald'
                   );
                 }}
-                className="glass-pill-btn px-2.5 py-1 rounded-xl text-[11px] text-[#22D3EE]"
+                className="glass-pill-btn px-2.5 py-1 rounded-xl text-[11px] text-[var(--accent-primary)]"
               >
                 {lang === 'vi' ? 'Tất cả trang' : 'All Pages'}
               </button>

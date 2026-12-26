@@ -33,7 +33,7 @@ export const LayoutToolsModal: React.FC = () => {
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-[#03050A]/74 backdrop-blur-md flex items-center justify-center p-6"
+      className="fixed inset-0 z-50 bg-[var(--surface-backdrop)] backdrop-blur-md flex items-center justify-center p-6"
       onClick={() => setActiveModal(null)}
     >
       <div
@@ -41,7 +41,7 @@ export const LayoutToolsModal: React.FC = () => {
         onClick={(e) => e.stopPropagation()}
       >
         <ModalHeader
-          icon={<SlidersHorizontal className="w-4 h-4 text-[#22D3EE]" />}
+          icon={<SlidersHorizontal className="w-4 h-4 text-[var(--accent-primary)]" />}
           title={t.organizer.watermarkHeader}
           subtitle={lang === 'vi' ? 'Hình mờ, Đầu trang, Chân trang & Đánh số Bates' : 'Watermark, Header, Footer & Bates Numbering'}
           onClose={() => setActiveModal(null)}
@@ -51,7 +51,7 @@ export const LayoutToolsModal: React.FC = () => {
           {/* Watermark Section (Text OR Image + Over/Under Layer) */}
           <section className="rounded-2xl bg-white/[0.025] border border-white/[0.06] p-5 space-y-4">
             <div className="flex items-center justify-between gap-4">
-              <h3 className="text-xs font-semibold uppercase tracking-[0.12em] text-[#22D3EE]">
+              <h3 className="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--accent-primary)]">
                 {t.organizer.watermarkTitle}
               </h3>
               <div className="w-auto">
@@ -79,7 +79,7 @@ export const LayoutToolsModal: React.FC = () => {
                   onClick={() => setWatermark({ mode: 'image' })}
                   className="glass-pill-btn px-3 py-1.5 rounded-xl text-xs"
                 >
-                  <ImagePlus className="w-3.5 h-3.5 text-[#22D3EE]" />
+                  <ImagePlus className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
                   <span>{lang === 'vi' ? 'Watermark Ảnh / Logo' : 'Image / Logo'}</span>
                 </button>
               </div>
@@ -130,7 +130,7 @@ export const LayoutToolsModal: React.FC = () => {
                         ? 'Chọn ảnh Logo...'
                         : 'Select Logo Image...'}
                     </span>
-                    <ImagePlus className="w-4 h-4 text-[#22D3EE] shrink-0" />
+                    <ImagePlus className="w-4 h-4 text-[var(--accent-primary)] shrink-0" />
                     <input
                       type="file"
                       accept="image/png,image/jpeg,image/webp"
@@ -219,7 +219,7 @@ export const LayoutToolsModal: React.FC = () => {
           {/* Header / Footer / Bates Section */}
           <section className="rounded-2xl bg-white/[0.025] border border-white/[0.06] p-5 space-y-4">
             <div className="flex items-center justify-between gap-4">
-              <h3 className="text-xs font-semibold uppercase tracking-[0.12em] text-[#3B82F6]">
+              <h3 className="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--accent-secondary)]">
                 {t.organizer.headerFooterTitle}
               </h3>
               <div className="w-auto">
@@ -233,10 +233,10 @@ export const LayoutToolsModal: React.FC = () => {
 
             <p className="text-[11px] text-[#94A3B8]">
               {lang === 'vi' ? 'Biến hỗ trợ' : 'Variables'}:{' '}
-              <code className="text-[#22D3EE]">{'{page}'}</code>,{' '}
-              <code className="text-[#22D3EE]">{'{total}'}</code>,{' '}
-              <code className="text-[#22D3EE]">{'{date}'}</code>,{' '}
-              <code className="text-[#22D3EE]">{'{bates}'}</code>
+              <code className="text-[var(--accent-primary)]">{'{page}'}</code>,{' '}
+              <code className="text-[var(--accent-primary)]">{'{total}'}</code>,{' '}
+              <code className="text-[var(--accent-primary)]">{'{date}'}</code>,{' '}
+              <code className="text-[var(--accent-primary)]">{'{bates}'}</code>
             </p>
 
             <div className="grid grid-cols-3 gap-2.5">

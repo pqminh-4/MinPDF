@@ -125,7 +125,7 @@ export const FloatingZoomHud: React.FC<FloatingZoomHudProps> = ({ onJumpToPage }
 
         <button
           onClick={() => setZoom(activeTab.id, 1.0)}
-          className="text-[11.5px] font-mono tabular-nums text-[#E2E8F0] hover:text-[#22D3EE] px-1 min-w-[44px] text-center transition"
+          className="text-[11.5px] font-mono tabular-nums text-[var(--chrome-platinum)] hover:text-[var(--accent-primary)] px-1 min-w-[44px] text-center"
           title="100% (Ctrl+0)"
         >
           {Math.round(activeTab.zoom * 100)}%
@@ -167,7 +167,7 @@ export const FloatingZoomHud: React.FC<FloatingZoomHudProps> = ({ onJumpToPage }
               title={l.label}
               className="glass-ghost-btn w-7 h-7 rounded-full"
             >
-              <span className={viewLayout === l.id ? 'text-[#22D3EE]' : 'text-current'}>
+              <span className={viewLayout === l.id ? 'text-[var(--accent-primary-soft)]' : 'text-current'}>
                 {l.icon}
               </span>
             </button>
@@ -205,7 +205,7 @@ export const FloatingZoomHud: React.FC<FloatingZoomHudProps> = ({ onJumpToPage }
             {paperTheme === 'original' ? (
               <Sun className="w-3.5 h-3.5" />
             ) : (
-              <Moon className="w-3.5 h-3.5 text-[#22D3EE]" />
+              <Moon className="w-3.5 h-3.5 text-[var(--accent-primary-soft)]" />
             )}
             <span className="hidden md:inline">
               {paperTheme === 'obsidian'
@@ -227,20 +227,20 @@ export const FloatingZoomHud: React.FC<FloatingZoomHudProps> = ({ onJumpToPage }
                       setPaperTheme(pt.id);
                       setThemeMenuOpen(false);
                     }}
-                    className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-xs transition ${
+                    className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-xs ${
                       selected
-                        ? 'bg-[#22D3EE]/[0.12] text-[#F8FAFC] border border-[#22D3EE]/30'
-                        : 'text-[#94A3B8] border border-transparent hover:bg-white/[0.05] hover:text-[#F1F5F9]'
+                        ? 'bg-[var(--accent-primary-bg)] text-[var(--chrome-platinum)] border border-[var(--border-accent)]'
+                        : 'text-[var(--chrome-secondary)] border border-transparent hover:bg-[var(--surface-hover)] hover:text-[var(--chrome-platinum)]'
                     }`}
                   >
                     <span className="flex items-center gap-2.5">
                       <span
-                        className="w-3.5 h-3.5 rounded-full border border-white/25 shrink-0"
+                        className="w-3.5 h-3.5 rounded-full border border-[var(--border-strong)] shrink-0"
                         style={{ backgroundColor: pt.dot }}
                       />
                       <span>{pt.label}</span>
                     </span>
-                    {selected && <Check className="w-3.5 h-3.5 text-[#22D3EE] shrink-0" />}
+                    {selected && <Check className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0" />}
                   </button>
                 );
               })}

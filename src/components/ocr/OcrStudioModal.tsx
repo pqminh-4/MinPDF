@@ -124,7 +124,7 @@ export const OcrStudioModal: React.FC = () => {
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-[#05070D]/80 backdrop-blur-md flex items-center justify-center p-6"
+      className="fixed inset-0 z-50 bg-[var(--surface-backdrop)] backdrop-blur-md flex items-center justify-center p-6"
       onClick={() => !running && setActiveModal(null)}
     >
       <div
@@ -134,7 +134,7 @@ export const OcrStudioModal: React.FC = () => {
         <div className="px-5 py-4 border-b border-white/[0.07] flex items-center justify-between">
           <div className="flex items-center gap-3">
             <div className="w-9 h-9 rounded-xl bg-white/[0.045] border border-white/[0.09] flex items-center justify-center">
-              <ScanText className="w-4 h-4 text-[#22D3EE]" />
+              <ScanText className="w-4 h-4 text-[var(--accent-primary)]" />
             </div>
             <div>
               <h2 className="text-sm font-semibold text-[#F8FAFC]">{t.ocr.title}</h2>
@@ -167,11 +167,11 @@ export const OcrStudioModal: React.FC = () => {
                 value={language}
                 disabled={running}
                 onChange={(e) => setLanguage(e.target.value as OcrLanguageOption)}
-                className="w-full bg-[#05070D]/80 text-xs text-[#E2E8F0] rounded-xl px-3 py-2 border border-white/10 focus:outline-none focus:border-[#22D3EE]"
+                className="obsidian-select w-full text-xs rounded-xl px-3 py-2"
               >
-                <option value="vie+eng">{t.ocr.langVieEng}</option>
-                <option value="vie">{t.ocr.langVie}</option>
-                <option value="eng">{t.ocr.langEng}</option>
+                <option value="vie+eng" className="bg-[var(--bg-obsidian-elevated)] text-[var(--chrome-platinum)]">{t.ocr.langVieEng}</option>
+                <option value="vie" className="bg-[var(--bg-obsidian-elevated)] text-[var(--chrome-platinum)]">{t.ocr.langVie}</option>
+                <option value="eng" className="bg-[var(--bg-obsidian-elevated)] text-[var(--chrome-platinum)]">{t.ocr.langEng}</option>
               </select>
             </div>
 
@@ -211,7 +211,7 @@ export const OcrStudioModal: React.FC = () => {
                   disabled={running}
                   onChange={(e) => setCustomRange(e.target.value)}
                   placeholder="1-3, 5"
-                  className="glass-well w-full rounded-xl px-2.5 py-1.5 text-xs font-mono text-[#22D3EE] focus:outline-none"
+                  className="obsidian-input w-full rounded-xl px-2.5 py-1.5 text-xs font-mono text-[var(--accent-primary)]"
                 />
               )}
             </div>
@@ -219,18 +219,18 @@ export const OcrStudioModal: React.FC = () => {
 
           {running && progress && (
             <div className="glass-well rounded-2xl p-4 relative overflow-hidden space-y-2">
-              <div className="absolute inset-x-0 top-0 h-0.5 bg-gradient-to-r from-transparent via-[#22D3EE] to-transparent animate-pulse" />
+              <div className="absolute inset-x-0 top-0 h-0.5 bg-gradient-to-r from-transparent via-[var(--accent-primary)] to-transparent animate-pulse" />
               <div className="flex items-center justify-between text-xs">
-                <span className="text-[#22D3EE] font-medium">
+                <span className="text-[var(--accent-primary)] font-medium">
                   {t.ocr.running} ({progress.pageNumber}/{progress.totalPages}) — {progress.status}
                 </span>
                 <span className="font-mono text-[#E2E8F0]">
                   {Math.round(progress.progress * 100)}%
                 </span>
               </div>
-              <div className="w-full h-2 rounded-full bg-white/10 overflow-hidden">
+              <div className="w-full h-2 rounded-full bg-[var(--surface-subtle)] overflow-hidden">
                 <div
-                  className="h-full bg-gradient-to-r from-[#22D3EE] to-[#3B82F6] transition-all duration-200"
+                  className="h-full bg-gradient-to-r from-[var(--accent-primary)] to-[var(--accent-secondary)] transition-all duration-200"
                   style={{ width: `${Math.max(4, Math.round(progress.progress * 100))}%` }}
                 />
               </div>
@@ -290,7 +290,7 @@ export const OcrStudioModal: React.FC = () => {
                 onClick={handleExportMd}
                 className="glass-pill-btn px-3 py-2 rounded-xl text-xs"
               >
-                <FileDown className="w-3.5 h-3.5 text-[#22D3EE]" />
+                <FileDown className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
                 <span>{t.ocr.exportMarkdown}</span>
               </button>
             </div>

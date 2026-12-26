@@ -231,7 +231,7 @@ export const LeftNavigationDock: React.FC<LeftNavigationDockProps> = ({ onJumpTo
               onClick={() => onJumpToPage(node.pageNumber)}
               className="flex items-center gap-1.5 min-w-0 text-left flex-1 text-[#E2E8F0]"
             >
-              <Bookmark className="w-3.5 h-3.5 text-[#22D3EE] shrink-0" />
+              <Bookmark className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0" />
               <span className="truncate">{node.title}</span>
             </button>
           )}
@@ -248,7 +248,7 @@ export const LeftNavigationDock: React.FC<LeftNavigationDockProps> = ({ onJumpTo
                 addBookmark(subTitle, activeTab.currentPage, node.id);
               }}
               title={lang === 'vi' ? 'Thêm mục lục con' : 'Add child bookmark'}
-              className="p-1 text-[#94A3B8] hover:text-[#22D3EE] hover:bg-white/[0.06] rounded-md"
+              className="p-1 text-[#94A3B8] hover:text-[var(--accent-primary)] hover:bg-[var(--surface-hover)] rounded-md"
             >
               <CornerDownRight className="w-3 h-3" />
             </button>
@@ -326,7 +326,7 @@ export const LeftNavigationDock: React.FC<LeftNavigationDockProps> = ({ onJumpTo
         >
           <PanelLeftOpen className="w-4 h-4" />
           {activeTab.edits.annotations.length > 0 && (
-            <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-[#22D3EE]" />
+            <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-[var(--accent-primary)]" />
           )}
         </button>
       </div>
@@ -352,11 +352,11 @@ export const LeftNavigationDock: React.FC<LeftNavigationDockProps> = ({ onJumpTo
                     aria-label={item.label}
                     className="glass-ghost-btn relative h-7 rounded-[8px]"
                   >
-                    <span className={isActive ? 'text-[#22D3EE]' : 'text-current'}>
+                    <span className={isActive ? 'text-[var(--accent-primary)]' : 'text-current'}>
                       {item.icon}
                     </span>
                     {item.badge !== undefined && item.badge > 0 && item.id !== 'thumbnails' && (
-                      <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-[#22D3EE]" />
+                      <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-[var(--accent-primary)]" />
                     )}
                   </button>
                 );
@@ -409,7 +409,7 @@ export const LeftNavigationDock: React.FC<LeftNavigationDockProps> = ({ onJumpTo
               <button
                 onClick={handleAddAttachmentFile}
                 title={lang === 'vi' ? 'Thêm tệp đính kèm' : 'Attach File'}
-                className="glass-ghost-btn h-6 px-2 rounded-md text-[10px] text-[#22D3EE]"
+                className="glass-ghost-btn h-6 px-2 rounded-md text-[10px] text-[var(--accent-primary)]"
               >
                 <Plus className="w-3 h-3" />
                 <span>{lang === 'vi' ? 'Thêm' : 'Add'}</span>
@@ -446,7 +446,7 @@ export const LeftNavigationDock: React.FC<LeftNavigationDockProps> = ({ onJumpTo
                     <div className="mt-1.5 flex items-center justify-between px-1">
                       <span
                         className={`text-[11px] font-mono tabular-nums ${
-                          isCurrent ? 'text-[#22D3EE] font-semibold' : 'text-[#94A3B8]'
+                          isCurrent ? 'text-[var(--accent-primary)] font-semibold' : 'text-[#94A3B8]'
                         }`}
                       >
                         {t.app.page} {logicalNum}
@@ -460,7 +460,7 @@ export const LeftNavigationDock: React.FC<LeftNavigationDockProps> = ({ onJumpTo
                               if (target) target.rotationDelta = (target.rotationDelta + 90) % 360;
                             });
                           }}
-                          className="p-1 rounded-md bg-white/[0.08] hover:bg-[#22D3EE]/20 text-[#E2E8F0]"
+                          className="p-1 rounded-md bg-[var(--surface-subtle)] hover:bg-[var(--accent-primary-bg)] text-[var(--chrome-platinum)]"
                           title={t.view.rotateRight}
                         >
                           <RotateCw className="w-3 h-3" />
@@ -581,7 +581,7 @@ export const LeftNavigationDock: React.FC<LeftNavigationDockProps> = ({ onJumpTo
                         />
                         {ann.kind}
                         {ann.isNativeImported && (
-                          <span className="px-1 rounded bg-white/10 text-[9px] text-[#22D3EE]">
+                          <span className="px-1 rounded bg-[var(--accent-primary-bg)] text-[9px] text-[var(--accent-primary)]">
                             PDF
                           </span>
                         )}
@@ -643,7 +643,7 @@ export const LeftNavigationDock: React.FC<LeftNavigationDockProps> = ({ onJumpTo
                           }
                           className="glass-ghost-btn w-7 h-7 rounded-lg"
                         >
-                          <Download className="w-3.5 h-3.5 text-[#22D3EE]" />
+                          <Download className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
                         </button>
                         <button
                           onClick={() => removeAttachmentItem(att.name, false)}
@@ -657,10 +657,10 @@ export const LeftNavigationDock: React.FC<LeftNavigationDockProps> = ({ onJumpTo
                   {addedAttachments.map((att) => (
                     <div
                       key={att.id}
-                      className="rounded-xl bg-[#22D3EE]/[0.06] border border-[#22D3EE]/25 p-3 flex items-center justify-between gap-2"
+                      className="rounded-xl bg-[var(--accent-primary-bg)] border border-[var(--border-accent)] p-3 flex items-center justify-between gap-2"
                     >
                       <div className="min-w-0">
-                        <div className="text-xs font-medium text-[#22D3EE] truncate">
+                        <div className="text-xs font-medium text-[var(--accent-primary)] truncate">
                           {att.name}
                         </div>
                         <div className="text-[10px] font-mono tabular-nums text-[#64748B]">

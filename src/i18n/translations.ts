@@ -4,7 +4,7 @@ export const translations = {
   vi: {
     app: {
       name: 'MinPDF',
-      tagline: 'Liquid Glass Obsidian',
+      tagline: 'Editorial PDF Studio',
       openPdf: 'Mở tệp PDF',
       save: 'Lưu',
       saveAs: 'Lưu thành...',
@@ -20,7 +20,7 @@ export const translations = {
       closeTab: 'Đóng tab',
       newTab: 'Mở PDF mới',
       createSample: 'Tạo PDF mẫu để trải nghiệm',
-      dragDropHint: 'Kéo thả tệp PDF vào không gian kính Obsidian hoặc chọn tệp từ máy tính',
+      dragDropHint: 'Kéo thả tệp PDF vào không gian biên tập MinPDF hoặc chọn tệp từ máy tính',
       recentFiles: 'Tài liệu gần đây',
       noRecentFiles: 'Chưa có tài liệu mở gần đây',
       quickActions: 'Tác vụ nhanh',
@@ -292,7 +292,7 @@ export const translations = {
   en: {
     app: {
       name: 'MinPDF',
-      tagline: 'Liquid Glass Obsidian',
+      tagline: 'Editorial PDF Studio',
       openPdf: 'Open PDF',
       save: 'Save',
       saveAs: 'Save As...',
@@ -308,7 +308,7 @@ export const translations = {
       closeTab: 'Close tab',
       newTab: 'Open new PDF',
       createSample: 'Create Interactive Sample PDF',
-      dragDropHint: 'Drop any PDF into the Obsidian glass stage or pick files from disk',
+      dragDropHint: 'Drop any PDF into the MinPDF editorial desk or pick files from disk',
       recentFiles: 'Recent Documents',
       noRecentFiles: 'No recent documents yet',
       quickActions: 'Quick Actions',

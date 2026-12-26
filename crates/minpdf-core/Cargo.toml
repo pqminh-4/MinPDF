@@ -2,11 +2,11 @@
 name = "minpdf-core"
 version = "2.1.1"
 edition = "2021"
-description = "MinPDF shared native Rust PDF engine (lopdf + ISO 32000 Annots + AES-256 + Incremental Signatures + Redaction + C-FFI)"
+description = "MinPDF shared native Rust PDF engine (lopdf + ISO 32000 Annots + AES-256 + Incremental Signatures + Redaction)"
 
 [lib]
 name = "minpdf_core"
-crate-type = ["rlib", "cdylib"]
+crate-type = ["rlib"]
 
 [dependencies]
 lopdf = "0.34"
@@ -19,5 +19,4 @@ cbc = { version = "0.1", features = ["alloc"] }
 rand = "0.8"
 rayon = "1.10"
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
 tempfile = "3.13"

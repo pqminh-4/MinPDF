@@ -1,6 +1,5 @@
 pub mod annotations;
 pub mod crypto;
-pub mod ffi;
 pub mod io;
 pub mod optimize;
 pub mod redaction;

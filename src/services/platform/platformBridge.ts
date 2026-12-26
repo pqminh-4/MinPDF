@@ -25,6 +25,92 @@ export interface RedactionRegionPayload {
   y1: number;
 }
 
+export interface NativePdfPermissions {
+  print: boolean;
+  highResPrint: boolean;
+  modify: boolean;
+  copy: boolean;
+  annotate: boolean;
+  fillForms: boolean;
+  extractAccessibility: boolean;
+  assemble: boolean;
+}
+
+export interface NativePdfEncryptionInfo {
+  isEncrypted: boolean;
+  version: number;
+  revision: number;
+  keyBits: number;
+  permissions: NativePdfPermissions;
+}
+
+export interface NativeAnnotationReplyDto {
+  id: string;
+  author: string;
+  text: string;
+  createdAt: string;
+}
+
+export interface NativeInteractiveAnnotationDto {
+  id: string;
+  pageNumber: number;
+  kind: string;
+  rect?: [number, number, number, number] | null;
+  quadRects: Array<[number, number, number, number]>;
+  points: Array<[number, number]>;
+  colorHex: string;
+  fillColorHex?: string | null;
+  opacity: number;
+  strokeWidth: number;
+  text: string;
+  author: string;
+  subject: string;
+  createdAt: string;
+  replies: NativeAnnotationReplyDto[];
+  nativeObjNum?: number | null;
+}
+
+export interface NativeIncrementalSignRequest {
+  signerName: string;
+  reason: string;
+  location: string;
+  contactInfo: string;
+  pageNumber: number;
+  visibleRect?: [number, number, number, number];
+  signingTimePdf?: string;
+  subFilter?: string;
+}
+
+export interface NativePreparedSigMeta {
+  fieldName: string;
+  byteRange: [number, number, number, number];
+  contentsHexOffset: number;
+  contentsHexLen: number;
+  sha256Hex: string;
+}
+
+export interface NativePreparedSigPayload {
+  meta: NativePreparedSigMeta;
+  pdfBase64: string;
+}
+
+export interface NativeInspectedPdfSignature {
+  fieldName: string;
+  signerName: string;
+  reason: string;
+  location: string;
+  contactInfo: string;
+  signingTime: string;
+  subFilter: string;
+  byteRange: [number, number, number, number];
+  byteRangeValid: boolean;
+  coversWholeDocument: boolean;
+  cmsDerHex: string;
+  sha256Hex: string;
+  sha384Hex: string;
+  sha512Hex: string;
+}
+
 export interface PlatformBridge {
   readonly isDesktop: boolean;
   openPdfDialog(multiple?: boolean): Promise<OpenedPdfSource[]>;
@@ -37,7 +123,11 @@ export interface PlatformBridge {
   savePdfAs(defaultName: string, bytes: Uint8Array): Promise<SaveResult>;
   saveBinaryFile(defaultName: string, bytes: Uint8Array, mimeType: string): Promise<boolean>;
   mergePdfsNative(fileBuffers: Uint8Array[]): Promise<Uint8Array>;
-  splitPdfNative(bytes: Uint8Array, ranges: number[][]): Promise<Uint8Array[]>;
+  splitPdfNative(
+    bytes: Uint8Array,
+    ranges: number[][],
+    password?: string
+  ): Promise<Uint8Array[]>;
   compressPdfNative(
     bytes: Uint8Array,
     preset: 'extreme' | 'balanced' | 'lossless',
@@ -46,11 +136,13 @@ export interface PlatformBridge {
   removeTextOperatorsInRect(
     bytes: Uint8Array,
     pageNumber: number,
-    pdfRect: [number, number, number, number]
+    pdfRect: [number, number, number, number],
+    password?: string
   ): Promise<Uint8Array>;
   sanitizeRedactedPdf(
     bytes: Uint8Array,
-    regions: RedactionRegionPayload[]
+    regions: RedactionRegionPayload[],
+    password?: string
   ): Promise<Uint8Array>;
   scrubMetadata(bytes: Uint8Array, password?: string): Promise<Uint8Array>;
   readMetadata(bytes: Uint8Array, password?: string): Promise<PdfMetadataInfo | null>;
@@ -61,6 +153,22 @@ export interface PlatformBridge {
     currentPassword?: string
   ): Promise<Uint8Array>;
   decryptPdf(bytes: Uint8Array, currentPassword?: string): Promise<Uint8Array>;
+  inspectEncryption(bytes: Uint8Array): Promise<NativePdfEncryptionInfo | null>;
+  readAnnotationsNative(
+    bytes: Uint8Array,
+    password?: string
+  ): Promise<NativeInteractiveAnnotationDto[] | null>;
+  prepareSignatureNative(
+    bytes: Uint8Array,
+    request: NativeIncrementalSignRequest
+  ): Promise<NativePreparedSigPayload | null>;
+  finalizeSignatureNative(
+    preparedPdfBytes: Uint8Array,
+    contentsHexOffset: number,
+    contentsHexLen: number,
+    cmsDerHex: string
+  ): Promise<Uint8Array>;
+  inspectSignaturesNative(bytes: Uint8Array): Promise<NativeInspectedPdfSignature[] | null>;
   onDesktopDrop(
     onDropPaths: (paths: string[]) => void,
     onDragHover?: (hovering: boolean) => void

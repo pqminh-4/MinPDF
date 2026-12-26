@@ -65,12 +65,12 @@ export const SplitViewContainer: React.FC<SplitViewContainerProps> = ({
         />
       </div>
 
-      {/* Refractive Cyber Cyan Split Divider */}
-      <div className="w-[2px] h-full bg-gradient-to-b from-transparent via-[#22D3EE]/50 to-transparent relative shrink-0">
+      {/* Editorial Split Divider */}
+      <div className="w-[2px] h-full bg-gradient-to-b from-transparent via-[var(--accent-primary)]/45 to-transparent relative shrink-0">
         <button
           onClick={() => setSyncScroll(!syncScroll)}
           title={t.app.syncScroll}
-          className="glass-island absolute top-4 -left-4 z-30 w-8 h-8 rounded-full flex items-center justify-center text-[#22D3EE] hover:scale-105 transition"
+          className="glass-island absolute top-4 -left-4 z-30 w-8 h-8 rounded-full flex items-center justify-center text-[var(--accent-primary)] hover:scale-105"
         >
           {syncScroll ? (
             <Link2 className="w-3.5 h-3.5" />
@@ -86,10 +86,14 @@ export const SplitViewContainer: React.FC<SplitViewContainerProps> = ({
           <select
             value={secondaryTab.id}
             onChange={(e) => setSplitTabId(e.target.value)}
-            className="glass-well rounded-xl px-3 py-1.5 text-xs text-[#E2E8F0] focus:outline-none border border-[#22D3EE]/30 max-w-xs"
+            className="obsidian-select rounded-xl px-3 py-1.5 text-xs max-w-xs"
           >
             {tabs.map((item) => (
-              <option key={item.id} value={item.id} className="bg-[#090E1A] text-[#E2E8F0]">
+              <option
+                key={item.id}
+                value={item.id}
+                className="bg-[var(--bg-obsidian-elevated)] text-[var(--chrome-platinum)]"
+              >
                 {item.name}
               </option>
             ))}

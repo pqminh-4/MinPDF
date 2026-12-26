@@ -127,7 +127,7 @@ export const ConvertCompressModal: React.FC = () => {
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-[#03050A]/74 backdrop-blur-md flex items-center justify-center p-6"
+      className="fixed inset-0 z-50 bg-[var(--surface-backdrop)] backdrop-blur-md flex items-center justify-center p-6"
       onClick={() => setActiveModal(null)}
     >
       <div
@@ -137,7 +137,7 @@ export const ConvertCompressModal: React.FC = () => {
         <div className="px-5 py-4 border-b border-white/[0.07] flex items-center justify-between">
           <div className="flex items-center gap-3">
             <div className="w-9 h-9 rounded-xl bg-white/[0.045] border border-white/[0.09] flex items-center justify-center">
-              <Sparkles className="w-4 h-4 text-[#22D3EE]" />
+              <Sparkles className="w-4 h-4 text-[var(--accent-primary)]" />
             </div>
             <h2 className="text-sm font-semibold text-[#F8FAFC]">{t.convert.title}</h2>
           </div>
@@ -157,7 +157,7 @@ export const ConvertCompressModal: React.FC = () => {
               onClick={() => setTab('compress')}
               className="glass-ghost-btn h-8 px-2.5 rounded-lg text-xs font-medium"
             >
-              <Minimize2 className={`w-3.5 h-3.5 ${tab === 'compress' ? 'text-[#22D3EE]' : ''}`} />
+              <Minimize2 className={`w-3.5 h-3.5 ${tab === 'compress' ? 'text-[var(--accent-primary)]' : ''}`} />
               <span className="truncate">{t.convert.compressTab}</span>
             </button>
             <button
@@ -165,7 +165,7 @@ export const ConvertCompressModal: React.FC = () => {
               onClick={() => setTab('pdf2img')}
               className="glass-ghost-btn h-8 px-2.5 rounded-lg text-xs font-medium"
             >
-              <FileImage className={`w-3.5 h-3.5 ${tab === 'pdf2img' ? 'text-[#22D3EE]' : ''}`} />
+              <FileImage className={`w-3.5 h-3.5 ${tab === 'pdf2img' ? 'text-[var(--accent-primary)]' : ''}`} />
               <span className="truncate">{t.convert.pdfToImagesTab}</span>
             </button>
             <button
@@ -173,7 +173,7 @@ export const ConvertCompressModal: React.FC = () => {
               onClick={() => setTab('img2pdf')}
               className="glass-ghost-btn h-8 px-2.5 rounded-lg text-xs font-medium"
             >
-              <ImagePlus className={`w-3.5 h-3.5 ${tab === 'img2pdf' ? 'text-[#22D3EE]' : ''}`} />
+              <ImagePlus className={`w-3.5 h-3.5 ${tab === 'img2pdf' ? 'text-[var(--accent-primary)]' : ''}`} />
               <span className="truncate">{t.convert.imagesToPdfTab}</span>
             </button>
             <button
@@ -181,7 +181,7 @@ export const ConvertCompressModal: React.FC = () => {
               onClick={() => setTab('exportText')}
               className="glass-ghost-btn h-8 px-2.5 rounded-lg text-xs font-medium"
             >
-              <FileCode2 className={`w-3.5 h-3.5 ${tab === 'exportText' ? 'text-[#22D3EE]' : ''}`} />
+              <FileCode2 className={`w-3.5 h-3.5 ${tab === 'exportText' ? 'text-[var(--accent-primary)]' : ''}`} />
               <span className="truncate">{t.convert.exportTextTab}</span>
             </button>
           </div>
@@ -222,7 +222,7 @@ export const ConvertCompressModal: React.FC = () => {
                   </div>
                   <div>
                     <div className="text-[11px] text-[#94A3B8]">{t.convert.compressedSize}</div>
-                    <div className="text-sm font-mono font-bold text-[#22D3EE]">
+                    <div className="text-sm font-mono font-bold text-[var(--accent-primary)]">
                       {fmtSize(newLen)}
                     </div>
                   </div>
@@ -331,8 +331,8 @@ export const ConvertCompressModal: React.FC = () => {
 
           {tab === 'img2pdf' && (
             <div className="space-y-4">
-              <label className="glass-well rounded-2xl p-8 border border-dashed border-[#22D3EE]/40 flex flex-col items-center justify-center cursor-pointer text-center">
-                <ImagePlus className="w-7 h-7 text-[#22D3EE] mb-2" />
+              <label className="glass-well rounded-2xl p-8 border border-dashed border-[var(--border-accent)] flex flex-col items-center justify-center cursor-pointer text-center">
+                <ImagePlus className="w-7 h-7 text-[var(--accent-primary)] mb-2" />
                 <span className="text-xs font-medium text-[#E2E8F0]">
                   {pickedImages.length > 0
                     ? `${pickedImages.length} images selected`
@@ -365,7 +365,7 @@ export const ConvertCompressModal: React.FC = () => {
                 onClick={() => handleExportStructured('md')}
                 className="glass-pill-btn py-4 rounded-2xl text-xs font-semibold flex-col gap-2"
               >
-                <FileCode2 className="w-5 h-5 text-[#22D3EE]" />
+                <FileCode2 className="w-5 h-5 text-[var(--accent-primary)]" />
                 <span>{t.convert.exportMdNow}</span>
               </button>
               <button
@@ -373,7 +373,7 @@ export const ConvertCompressModal: React.FC = () => {
                 onClick={() => handleExportStructured('html')}
                 className="glass-pill-btn py-4 rounded-2xl text-xs font-semibold flex-col gap-2"
               >
-                <FileCode2 className="w-5 h-5 text-[#3B82F6]" />
+                <FileCode2 className="w-5 h-5 text-[var(--accent-secondary)]" />
                 <span>{t.convert.exportHtmlNow}</span>
               </button>
               <button

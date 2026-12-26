@@ -67,6 +67,17 @@ export function syncVersionFiles(newVersion, rootDir = ROOT) {
   );
   fs.writeFileSync(cargoPath, cargoNext, 'utf8');
 
+  // 4. crates/minpdf-core/Cargo.toml
+  const coreCargoPath = path.join(rootDir, 'crates', 'minpdf-core', 'Cargo.toml');
+  if (fs.existsSync(coreCargoPath)) {
+    const coreCargoRaw = fs.readFileSync(coreCargoPath, 'utf8');
+    const coreCargoNext = coreCargoRaw.replace(
+      /(\[package\][\s\S]*?\nversion\s*=\s*")([^"]+)(")/,
+      `$1${cleanVer}$3`
+    );
+    fs.writeFileSync(coreCargoPath, coreCargoNext, 'utf8');
+  }
+
   return cleanVer;
 }
 
@@ -161,7 +172,7 @@ function main() {
   const signature = fs.readFileSync(nsisSigPath, 'utf8').trim();
   const releaseNotes =
     opts.notes ||
-    `MinPDF v${version} — Liquid Glass Obsidian Edition\n\n- Ký số mật mã Ed25519 hỗ trợ tự động cập nhật trực tiếp trong ứng dụng.\n- Đầy đủ bộ cài Windows NSIS (.exe) và WiX (.msi).`;
+    `MinPDF v${version} — Editorial PDF Studio\n\n- Ký số mật mã Ed25519 hỗ trợ tự động cập nhật trực tiếp trong ứng dụng.\n- Đầy đủ bộ cài Windows NSIS (.exe) và WiX (.msi).`;
 
   const manifest = buildLatestJson({
     version,
@@ -179,7 +190,15 @@ function main() {
   const tag = `v${version}`;
   if (!opts.skipGit) {
     console.log(`[MinPDF Release] Committing & pushing tag ${tag} to origin...`);
-    runCmd('git', ['add', 'package.json', 'src-tauri/Cargo.toml', 'src-tauri/Cargo.lock', 'src-tauri/tauri.conf.json']);
+    runCmd('git', [
+      'add',
+      'package.json',
+      'Cargo.lock',
+      'crates/minpdf-core/Cargo.toml',
+      'src-tauri/Cargo.toml',
+      'src-tauri/Cargo.lock',
+      'src-tauri/tauri.conf.json',
+    ]);
     try {
       runCmd('git', ['commit', '-m', `release: v${version}`]);
     } catch {
@@ -205,7 +224,7 @@ function main() {
       tag,
       ...uploadFiles,
       '--title',
-      `MinPDF ${tag} — Liquid Glass Obsidian`,
+      `MinPDF ${tag} — Editorial PDF Studio`,
       '--notes',
       releaseNotes,
       '--latest',

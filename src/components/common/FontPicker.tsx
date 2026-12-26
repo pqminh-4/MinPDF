@@ -233,8 +233,8 @@ export const FontPicker: React.FC<FontPickerProps> = ({
           title={activeLabel}
           className={
             variant === 'compact'
-              ? 'flex items-center gap-1 bg-[#05070D]/85 border border-white/15 hover:border-[#22D3EE]/60 rounded-md px-1.5 py-0.5 text-[10px] text-[#E2E8F0] max-w-[125px] transition'
-              : 'obsidian-input flex-1 flex items-center justify-between gap-2 rounded-xl px-2.5 h-8 text-xs hover:border-white/20 transition min-w-0'
+              ? 'flex items-center gap-1 bg-[var(--surface-input)] border border-[var(--border-strong)] hover:border-[var(--border-accent)] rounded-md px-1.5 py-0.5 text-[10px] text-[var(--chrome-platinum)] max-w-[125px]'
+              : 'obsidian-input flex-1 flex items-center justify-between gap-2 rounded-xl px-2.5 h-8 text-xs hover:border-[var(--border-strong)] min-w-0'
           }
         >
           <span
@@ -248,9 +248,9 @@ export const FontPicker: React.FC<FontPickerProps> = ({
               : activeLabel}
           </span>
           <ChevronDown
-            className={`shrink-0 text-[#94A3B8] transition-transform ${
+            className={`shrink-0 text-[var(--chrome-secondary)] transition-transform ${
               variant === 'compact' ? 'w-2.5 h-2.5' : 'w-3.5 h-3.5'
-            } ${open ? 'rotate-180 text-[#22D3EE]' : ''}`}
+            } ${open ? 'rotate-180 text-[var(--accent-primary)]' : ''}`}
           />
         </button>
 
@@ -264,7 +264,7 @@ export const FontPicker: React.FC<FontPickerProps> = ({
                 ? 'Nhập tệp font từ máy (.ttf / .otf)'
                 : 'Import local font files (.ttf / .otf)'
             }
-            className="glass-pill-btn h-8 px-2.5 rounded-xl text-[11px] shrink-0 text-[#22D3EE]"
+            className="glass-pill-btn h-8 px-2.5 rounded-xl text-[11px] shrink-0 text-[var(--accent-primary-soft)]"
           >
             <FolderPlus className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">{lang === 'vi' ? 'Thêm font' : 'Import'}</span>
@@ -282,9 +282,9 @@ export const FontPicker: React.FC<FontPickerProps> = ({
           }`}
         >
           {/* Search + Actions Header */}
-          <div className="p-2 border-b border-white/[0.07] space-y-1.5 bg-[#05070D]/60">
+          <div className="p-2 border-b border-[var(--border-hairline)] space-y-1.5 bg-[var(--surface-card)]">
             <div className="relative">
-              <Search className="w-3.5 h-3.5 text-[#64748B] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="w-3.5 h-3.5 text-[var(--chrome-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 ref={searchRef}
                 value={query}
@@ -292,13 +292,13 @@ export const FontPicker: React.FC<FontPickerProps> = ({
                 placeholder={
                   lang === 'vi' ? 'Tìm font chữ trên máy...' : 'Search fonts on device...'
                 }
-                className="obsidian-input w-full rounded-lg pl-7 pr-6 py-1 text-[11px] placeholder:text-[#64748B]"
+                className="obsidian-input w-full rounded-lg pl-7 pr-6 py-1 text-[11px] placeholder:text-[var(--chrome-muted)]"
               />
               {query && (
                 <button
                   type="button"
                   onClick={() => setQuery('')}
-                  className="absolute right-1.5 top-1/2 -translate-y-1/2 text-[#64748B] hover:text-[#E2E8F0]"
+                  className="absolute right-1.5 top-1/2 -translate-y-1/2 text-[var(--chrome-muted)] hover:text-[var(--chrome-platinum)]"
                 >
                   <X className="w-3 h-3" />
                 </button>
@@ -310,7 +310,7 @@ export const FontPicker: React.FC<FontPickerProps> = ({
                 type="button"
                 disabled={importing}
                 onClick={handleImportFiles}
-                className="glass-pill-btn flex-1 py-1 px-2 rounded-lg text-[10px] text-[#22D3EE]"
+                className="glass-pill-btn flex-1 py-1 px-2 rounded-lg text-[10px] text-[var(--accent-primary-soft)]"
               >
                 <FolderPlus className="w-3 h-3" />
                 <span>
@@ -334,9 +334,9 @@ export const FontPicker: React.FC<FontPickerProps> = ({
                       ? 'Quét lại danh sách font cài trên máy'
                       : 'Scan installed fonts on this machine'
                   }
-                  className="glass-pill-btn py-1 px-2 rounded-lg text-[10px] text-[#94A3B8]"
+                  className="glass-pill-btn py-1 px-2 rounded-lg text-[10px] text-[var(--chrome-secondary)]"
                 >
-                  <RefreshCw className={`w-3 h-3 ${scanning ? 'animate-spin text-[#22D3EE]' : ''}`} />
+                  <RefreshCw className={`w-3 h-3 ${scanning ? 'animate-spin text-[var(--accent-primary)]' : ''}`} />
                   {!bridge.isDesktop && (
                     <span>{lang === 'vi' ? 'Quét máy' : 'Scan PC'}</span>
                   )}
@@ -346,12 +346,12 @@ export const FontPicker: React.FC<FontPickerProps> = ({
           </div>
 
           {/* Scrollable Font List */}
-          <div className="max-h-64 overflow-y-auto p-1.5 space-y-2 bg-[#070B14]/95">
+          <div className="max-h-64 overflow-y-auto p-1.5 space-y-2 bg-[var(--surface-elevated)]">
             {/* 1. Built-in Unicode Fonts */}
             {filteredBuiltins.length > 0 && (
               <div>
-                <div className="px-2 py-0.5 text-[9px] uppercase tracking-wider text-[#64748B] flex items-center gap-1">
-                  <Sparkles className="w-2.5 h-2.5 text-[#22D3EE]" />
+                <div className="px-2 py-0.5 text-[9px] uppercase tracking-wider text-[var(--chrome-muted)] flex items-center gap-1">
+                  <Sparkles className="w-2.5 h-2.5 text-[var(--accent-primary)]" />
                   <span>{lang === 'vi' ? 'Font tích hợp sẵn' : 'Bundled Unicode Fonts'}</span>
                 </div>
                 <div className="space-y-0.5 mt-0.5">
@@ -362,16 +362,16 @@ export const FontPicker: React.FC<FontPickerProps> = ({
                         key={item.value}
                         type="button"
                         onClick={() => handleSelect(item.value)}
-                        className={`w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg text-left text-xs transition ${
+                        className={`w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg text-left text-xs ${
                           active
-                            ? 'bg-[#22D3EE]/20 text-[#22D3EE]'
-                            : 'text-[#E2E8F0] hover:bg-white/5'
+                            ? 'bg-[var(--accent-primary-bg)] text-[var(--accent-primary)] font-medium'
+                            : 'text-[var(--chrome-platinum)] hover:bg-[var(--surface-hover)]'
                         }`}
                       >
                         <span className="truncate" style={{ fontFamily: item.css }}>
                           {item.label}
                         </span>
-                        {active && <Check className="w-3.5 h-3.5 shrink-0 text-[#22D3EE]" />}
+                        {active && <Check className="w-3.5 h-3.5 shrink-0 text-[var(--accent-primary)]" />}
                       </button>
                     );
                   })}
@@ -398,10 +398,10 @@ export const FontPicker: React.FC<FontPickerProps> = ({
                       <div
                         key={primary.family.toLowerCase()}
                         onClick={() => handleSelect(primary.family)}
-                        className={`group flex items-center justify-between gap-1.5 px-2 py-1.5 rounded-lg cursor-pointer text-xs transition ${
+                        className={`group flex items-center justify-between gap-1.5 px-2 py-1.5 rounded-lg cursor-pointer text-xs ${
                           active
-                            ? 'bg-emerald-500/20 text-emerald-300'
-                            : 'text-[#E2E8F0] hover:bg-white/5'
+                            ? 'bg-emerald-500/15 text-emerald-500 font-medium'
+                            : 'text-[var(--chrome-platinum)] hover:bg-[var(--surface-hover)]'
                         }`}
                       >
                         <div className="min-w-0 flex-1">
@@ -437,7 +437,7 @@ export const FontPicker: React.FC<FontPickerProps> = ({
             <div>
               <div className="px-2 py-0.5 text-[9px] uppercase tracking-wider text-[#94A3B8] flex items-center justify-between">
                 <span className="flex items-center gap-1">
-                  <HardDrive className="w-2.5 h-2.5 text-[#3B82F6]" />
+                  <HardDrive className="w-2.5 h-2.5 text-[var(--accent-secondary)]" />
                   <span>
                     {lang === 'vi'
                       ? `Font trên máy tính (${systemFonts.length})`
@@ -469,10 +469,10 @@ export const FontPicker: React.FC<FontPickerProps> = ({
                         key={sf.family}
                         type="button"
                         onClick={() => handleSelect(sf.family)}
-                        className={`w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg text-left text-xs transition ${
+                        className={`w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg text-left text-xs ${
                           active
-                            ? 'bg-[#22D3EE]/20 text-[#22D3EE]'
-                            : 'text-[#CBD5E1] hover:bg-white/5 hover:text-[#E2E8F0]'
+                            ? 'bg-[var(--accent-primary-bg)] text-[var(--accent-primary)] font-medium'
+                            : 'text-[var(--chrome-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--chrome-platinum)]'
                         }`}
                       >
                         <span
@@ -483,16 +483,16 @@ export const FontPicker: React.FC<FontPickerProps> = ({
                         </span>
                         <span className="flex items-center gap-1 shrink-0">
                           {sf.boldPath && (
-                            <span className="text-[8px] px-1 rounded bg-white/5 text-[#94A3B8] font-bold">
+                            <span className="text-[8px] px-1 rounded bg-[var(--surface-subtle)] text-[var(--chrome-secondary)] font-bold">
                               B
                             </span>
                           )}
                           {sf.italicPath && (
-                            <span className="text-[8px] px-1 rounded bg-white/5 text-[#94A3B8] italic">
+                            <span className="text-[8px] px-1 rounded bg-[var(--surface-subtle)] text-[var(--chrome-secondary)] italic">
                               I
                             </span>
                           )}
-                          {active && <Check className="w-3.5 h-3.5 text-[#22D3EE]" />}
+                          {active && <Check className="w-3.5 h-3.5 text-[var(--accent-primary)]" />}
                         </span>
                       </button>
                     );

@@ -3,15 +3,13 @@ import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { confirm as tauriConfirm, open, save } from '@tauri-apps/plugin-dialog';
 import { readFile } from '@tauri-apps/plugin-fs';
-import {
-  PDFDict,
-  PDFDocument,
-  PDFInvalidObject,
-  PDFName,
-  PDFRef,
-} from '@cantoo/pdf-lib';
 import type { PdfMetadataInfo, PdfSecurityConfig, SystemFontFamily } from '@/types/pdf';
 import type {
+  NativeIncrementalSignRequest,
+  NativeInspectedPdfSignature,
+  NativeInteractiveAnnotationDto,
+  NativePdfEncryptionInfo,
+  NativePreparedSigPayload,
   OpenedPdfSource,
   PlatformBridge,
   RedactionRegionPayload,
@@ -21,43 +19,6 @@ import type {
 function basename(filePath: string): string {
   const parts = filePath.split(/[\\/]/);
   return parts[parts.length - 1] || 'document.pdf';
-}
-
-function stripEncryptionTrailer(doc: PDFDocument): boolean {
-  const encRef = doc.context.trailerInfo.Encrypt;
-  let had = Boolean(encRef);
-  if (encRef) {
-    if (encRef instanceof PDFRef) {
-      doc.context.delete(encRef);
-    }
-    doc.context.trailerInfo.Encrypt = undefined;
-  }
-  for (const [ref, obj] of doc.context.enumerateIndirectObjects()) {
-    if (obj instanceof PDFInvalidObject) {
-      try {
-        const raw = new Uint8Array(obj.sizeInBytes());
-        obj.copyBytesInto(raw, 0);
-        const text = new TextDecoder('latin1').decode(raw);
-        if (text.includes('/XRef') || text.includes('/Encrypt')) {
-          doc.context.delete(ref);
-          if (text.includes('/Encrypt')) had = true;
-        }
-      } catch {
-        // ignore
-      }
-    } else if (
-      obj instanceof PDFDict &&
-      obj.get(PDFName.of('Filter')) === PDFName.of('Standard') &&
-      obj.has(PDFName.of('V')) &&
-      obj.has(PDFName.of('U')) &&
-      obj.has(PDFName.of('O'))
-    ) {
-      doc.context.delete(ref);
-      had = true;
-    }
-  }
-  doc.context.security = undefined;
-  return had;
 }
 
 /** Encodes a JSON object as UTF-8 Base64 for the `x-minpdf-params` Tauri binary IPC header */
@@ -113,6 +74,14 @@ export function createTauriAdapter(): PlatformBridge {
       bytes: new Uint8Array(buffer),
       lastModified: Date.now(),
     };
+  };
+
+  const inspectEncryption = async (bytes: Uint8Array): Promise<NativePdfEncryptionInfo | null> => {
+    try {
+      return await invoke<NativePdfEncryptionInfo>('inspect_encryption_native', bytes);
+    } catch {
+      return null;
+    }
   };
 
   return {
@@ -204,111 +173,72 @@ export function createTauriAdapter(): PlatformBridge {
       return new Uint8Array(result);
     },
 
-    async splitPdfNative(bytes: Uint8Array, ranges: number[][]): Promise<Uint8Array[]> {
+    async splitPdfNative(
+      bytes: Uint8Array,
+      ranges: number[][],
+      password?: string
+    ): Promise<Uint8Array[]> {
       const result = await invoke<ArrayBuffer>('split_pdf_native', bytes, {
-        headers: encodeHeaderParams({ ranges }),
+        headers: encodeHeaderParams({ ranges, password: password ?? null }),
       });
       return unpackBinaryBuffers(new Uint8Array(result));
     },
 
     async compressPdfNative(bytes, preset, password): Promise<Uint8Array> {
-      // If PDF is encrypted, decrypt cleanly with pdf-lib before handing to Rust lopdf
-      let working = bytes;
-      if (password) {
-        try {
-          const doc = await PDFDocument.load(bytes, { password });
-          working = new Uint8Array(await doc.save({ useObjectStreams: false }));
-        } catch {
-          // proceed with original bytes
-        }
-      }
-      const result = await invoke<ArrayBuffer>('compress_pdf_native', working, {
-        headers: encodeHeaderParams({ preset }),
+      const result = await invoke<ArrayBuffer>('compress_pdf_native', bytes, {
+        headers: encodeHeaderParams({ preset, password: password ?? null }),
       });
       return new Uint8Array(result);
     },
 
-    async removeTextOperatorsInRect(bytes, pageNumber, pdfRect): Promise<Uint8Array> {
+    async removeTextOperatorsInRect(bytes, pageNumber, pdfRect, password): Promise<Uint8Array> {
       const result = await invoke<ArrayBuffer>('remove_text_operators_in_rect', bytes, {
-        headers: encodeHeaderParams({ page_number: pageNumber, rect: pdfRect }),
+        headers: encodeHeaderParams({
+          page_number: pageNumber,
+          rect: pdfRect,
+          password: password ?? null,
+        }),
       });
       return new Uint8Array(result);
     },
 
-    async sanitizeRedactedPdf(bytes, regions: RedactionRegionPayload[]): Promise<Uint8Array> {
+    async sanitizeRedactedPdf(
+      bytes,
+      regions: RedactionRegionPayload[],
+      password?: string
+    ): Promise<Uint8Array> {
       const result = await invoke<ArrayBuffer>('sanitize_redacted_pdf_native', bytes, {
-        headers: encodeHeaderParams({ regions }),
+        headers: encodeHeaderParams({ regions, password: password ?? null }),
       });
       return new Uint8Array(result);
     },
 
     async scrubMetadata(bytes, password): Promise<Uint8Array> {
-      if (password) {
-        const doc = await PDFDocument.load(bytes, { password });
-        const wasEncrypted = stripEncryptionTrailer(doc);
-        doc.setTitle('');
-        doc.setAuthor('');
-        doc.setSubject('');
-        doc.setKeywords([]);
-        doc.setCreator('');
-        doc.setProducer('');
-        doc.catalog.delete(PDFName.of('Metadata'));
-        doc.catalog.delete(PDFName.of('PieceInfo'));
-        if (wasEncrypted) {
-          await doc.encrypt({ userPassword: password, ownerPassword: password });
-        }
-        return new Uint8Array(await doc.save({ useObjectStreams: true }));
-      }
-      const result = await invoke<ArrayBuffer>('scrub_pdf_metadata_native', bytes);
+      const result = await invoke<ArrayBuffer>('scrub_pdf_metadata_native', bytes, {
+        headers: encodeHeaderParams({ password: password ?? null }),
+      });
       return new Uint8Array(result);
     },
 
     async readMetadata(bytes, password): Promise<PdfMetadataInfo | null> {
-      if (password) {
-        try {
-          const doc = await PDFDocument.load(bytes, { password });
-          return {
-            title: doc.getTitle() || '',
-            author: doc.getAuthor() || '',
-            subject: doc.getSubject() || '',
-            keywords: doc.getKeywords() || '',
-            creator: doc.getCreator() || '',
-            producer: doc.getProducer() || '',
-            isEncrypted: true,
-            fileSizeBytes: bytes.byteLength,
-          };
-        } catch {
-          return null;
-        }
-      }
       try {
-        const dto = await invoke<PdfMetadataInfo>('read_pdf_metadata_native', bytes);
-        return { ...dto, fileSizeBytes: bytes.byteLength };
+        const [dto, encInfo] = await Promise.all([
+          invoke<PdfMetadataInfo>('read_pdf_metadata_native', bytes, {
+            headers: encodeHeaderParams({ password: password ?? null }),
+          }),
+          inspectEncryption(bytes),
+        ]);
+        return {
+          ...dto,
+          isEncrypted: encInfo ? encInfo.isEncrypted : Boolean(password),
+          fileSizeBytes: bytes.byteLength,
+        };
       } catch {
         return null;
       }
     },
 
     async updateMetadata(bytes, meta, password): Promise<Uint8Array> {
-      if (password) {
-        const doc = await PDFDocument.load(bytes, { password });
-        const wasEncrypted = stripEncryptionTrailer(doc);
-        doc.setTitle(meta.title);
-        doc.setAuthor(meta.author);
-        doc.setSubject(meta.subject);
-        doc.setKeywords(
-          meta.keywords
-            .split(',')
-            .map((k) => k.trim())
-            .filter(Boolean)
-        );
-        doc.setCreator(meta.creator || 'MinPDF');
-        doc.setProducer(meta.producer || 'MinPDF Liquid Glass Obsidian');
-        if (wasEncrypted) {
-          await doc.encrypt({ userPassword: password, ownerPassword: password });
-        }
-        return new Uint8Array(await doc.save({ useObjectStreams: true }));
-      }
       const result = await invoke<ArrayBuffer>('update_pdf_metadata_native', bytes, {
         headers: encodeHeaderParams({
           meta: {
@@ -316,43 +246,91 @@ export function createTauriAdapter(): PlatformBridge {
             author: meta.author,
             subject: meta.subject,
             keywords: meta.keywords,
-            creator: meta.creator,
-            producer: meta.producer,
+            creator: meta.creator || 'MinPDF',
+            producer: meta.producer || 'MinPDF Editorial Studio',
           },
+          password: password ?? null,
         }),
       });
       return new Uint8Array(result);
     },
 
     async encryptPdf(bytes, config: PdfSecurityConfig, currentPassword): Promise<Uint8Array> {
-      const doc = await PDFDocument.load(
-        bytes,
-        currentPassword ? { password: currentPassword } : { ignoreEncryption: true }
-      );
-      stripEncryptionTrailer(doc);
-      await doc.encrypt({
-        userPassword: config.userPassword || undefined,
-        ownerPassword: config.ownerPassword || config.userPassword || 'minpdf-owner',
-        permissions: {
-          printing: config.allowPrint ? 'highResolution' : false,
-          copying: config.allowCopy,
-          modifying: config.allowModify,
-          annotating: config.allowAnnotate,
-          fillingForms: config.allowAnnotate,
-          contentAccessibility: true,
-          documentAssembly: config.allowModify,
-        },
+      const result = await invoke<ArrayBuffer>('encrypt_pdf_native', bytes, {
+        headers: encodeHeaderParams({
+          userPassword: config.userPassword || '',
+          ownerPassword: config.ownerPassword || config.userPassword || 'minpdf-owner',
+          permissions: {
+            print: config.allowPrint,
+            highResPrint: config.allowPrint,
+            modify: config.allowModify,
+            copy: config.allowCopy,
+            annotate: config.allowAnnotate,
+            fillForms: config.allowAnnotate,
+            extractAccessibility: true,
+            assemble: config.allowModify,
+          },
+          currentPassword: currentPassword ?? null,
+        }),
       });
-      return new Uint8Array(await doc.save());
+      return new Uint8Array(result);
     },
 
     async decryptPdf(bytes, currentPassword): Promise<Uint8Array> {
-      const doc = await PDFDocument.load(
-        bytes,
-        currentPassword ? { password: currentPassword } : { ignoreEncryption: true }
-      );
-      stripEncryptionTrailer(doc);
-      return new Uint8Array(await doc.save({ useObjectStreams: true }));
+      const result = await invoke<ArrayBuffer>('decrypt_pdf_native', bytes, {
+        headers: encodeHeaderParams({ password: currentPassword ?? null }),
+      });
+      return new Uint8Array(result);
+    },
+
+    inspectEncryption,
+
+    async readAnnotationsNative(
+      bytes: Uint8Array,
+      password?: string
+    ): Promise<NativeInteractiveAnnotationDto[] | null> {
+      try {
+        return await invoke<NativeInteractiveAnnotationDto[]>('read_annotations_native', bytes, {
+          headers: encodeHeaderParams({ password: password ?? null }),
+        });
+      } catch {
+        return null;
+      }
+    },
+
+    async prepareSignatureNative(
+      bytes: Uint8Array,
+      request: NativeIncrementalSignRequest
+    ): Promise<NativePreparedSigPayload | null> {
+      return await invoke<NativePreparedSigPayload>('prepare_signature_native', bytes, {
+        headers: encodeHeaderParams(request),
+      });
+    },
+
+    async finalizeSignatureNative(
+      preparedPdfBytes: Uint8Array,
+      contentsHexOffset: number,
+      contentsHexLen: number,
+      cmsDerHex: string
+    ): Promise<Uint8Array> {
+      const result = await invoke<ArrayBuffer>('finalize_signature_native', preparedPdfBytes, {
+        headers: encodeHeaderParams({
+          contents_hex_offset: contentsHexOffset,
+          contents_hex_len: contentsHexLen,
+          cms_der_hex: cmsDerHex,
+        }),
+      });
+      return new Uint8Array(result);
+    },
+
+    async inspectSignaturesNative(
+      bytes: Uint8Array
+    ): Promise<NativeInspectedPdfSignature[] | null> {
+      try {
+        return await invoke<NativeInspectedPdfSignature[]>('inspect_signatures_native', bytes);
+      } catch {
+        return null;
+      }
     },
 
     async onDesktopDrop(onDropPaths, onDragHover): Promise<() => void> {

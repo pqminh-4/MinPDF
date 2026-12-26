@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlignCenter,
   AlignLeft,
@@ -32,7 +32,7 @@ import {
 } from '@/services/pdf/documentActions';
 import { searchInDocument } from '@/services/pdf/pdfRenderService';
 import { serializeEditedPdf } from '@/services/pdf/pdfSerializer';
-import { verifyPdfDigitalSignatures } from '@/services/pdf/digitalSignatureService';
+import { verifyPdfDigitalSignaturesAsync } from '@/services/pdf/digitalSignatureService';
 import { getPlatformBridge } from '@/services/platform/platformBridge';
 import { FontPicker } from '@/components/common/FontPicker';
 import {
@@ -40,20 +40,26 @@ import {
   ObsidianSlider,
   ObsidianSwitch,
 } from '@/components/common/StudioControls';
-import type { MeasureUnit, PaperTheme, RedactionMark, RightDockTab } from '@/types/pdf';
+import type {
+  DigitalSignatureVerification,
+  MeasureUnit,
+  PaperTheme,
+  RedactionMark,
+  RightDockTab,
+} from '@/types/pdf';
 
 interface RightInspectorDockProps {
   onJumpToPage: (page: number) => void;
 }
 
 const SWATCHES = [
-  '#22D3EE',
-  '#3B82F6',
+  '#D4933E',
+  '#6F84A3',
   '#F59E0B',
   '#10B981',
   '#F43F5E',
   '#A855F7',
-  '#0F172A',
+  '#1C1916',
   '#E2E8F0',
 ];
 
@@ -62,7 +68,7 @@ const STAMP_PRESETS = [
   { id: 'CONFIDENTIAL', label: 'MẬT / CONFIDENTIAL', color: '#F43F5E' },
   { id: 'DRAFT', label: 'BẢN NHÁP / DRAFT', color: '#F59E0B' },
   { id: 'URGENT', label: 'KHẨN / URGENT', color: '#EF4444' },
-  { id: 'VERIFIED', label: 'ĐÃ XÁC THỰC', color: '#22D3EE' },
+  { id: 'VERIFIED', label: 'ĐÃ XÁC THỰC', color: '#B6711C' },
 ];
 
 const REGEX_PATTERNS: Array<{ id: string; pattern: string }> = [
@@ -150,9 +156,20 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = ({ onJumpTo
     return () => window.removeEventListener('minpdf-focus-search', onFocusSearch);
   }, []);
 
-  const digitalSigs = useMemo(() => {
-    if (!activeTab) return [];
-    return verifyPdfDigitalSignatures(activeTab.bytes);
+  const [digitalSigs, setDigitalSigs] = useState<DigitalSignatureVerification[]>([]);
+
+  useEffect(() => {
+    if (!activeTab) {
+      setDigitalSigs([]);
+      return;
+    }
+    let cancelled = false;
+    void verifyPdfDigitalSignaturesAsync(activeTab.bytes).then((sigs) => {
+      if (!cancelled) setDigitalSigs(sigs);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [activeTab?.id, activeTab?.byteVersion, activeTab?.bytes]);
 
   if (!activeTab) return null;
@@ -281,7 +298,7 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = ({ onJumpTo
         pageNumber: m.pageNumber,
         rect,
         overlayText: toolStyle.redactionOverlayText || '[MẬT]',
-        fillColor: toolStyle.redactionFillColor || '#05070D',
+        fillColor: toolStyle.redactionFillColor || '#141210',
         textColor: '#E2E8F0',
         matchedText: m.text,
       }))
@@ -306,7 +323,7 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = ({ onJumpTo
         pageNumber: m.pageNumber,
         rect,
         overlayText: toolStyle.redactionOverlayText || '[MẬT]',
-        fillColor: toolStyle.redactionFillColor || '#05070D',
+        fillColor: toolStyle.redactionFillColor || '#141210',
         textColor: '#E2E8F0',
         matchedText: m.text,
       }))
@@ -470,7 +487,7 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = ({ onJumpTo
         >
           <PanelRightOpen className="w-4 h-4" />
           {hasCollapsedNotification && (
-            <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-[#22D3EE]" />
+            <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-[var(--accent-primary)]" />
           )}
         </button>
       </div>
@@ -506,11 +523,11 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = ({ onJumpTo
                     aria-label={item.label}
                     className="glass-ghost-btn relative h-7 rounded-[8px]"
                   >
-                    <span className={isActive ? 'text-[#22D3EE]' : 'text-current'}>
+                    <span className={isActive ? 'text-[var(--accent-primary)]' : 'text-current'}>
                       {item.icon}
                     </span>
                     {item.badge !== undefined && item.badge > 0 && (
-                      <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-[#22D3EE]" />
+                      <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-[var(--accent-primary)]" />
                     )}
                   </button>
                 );
@@ -530,7 +547,7 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = ({ onJumpTo
               )}
             </div>
             {rightDockTab === 'properties' && (
-              <span className="text-[10px] text-[#22D3EE] font-medium truncate max-w-[130px]">
+              <span className="text-[10px] text-[var(--accent-primary)] font-medium truncate max-w-[130px]">
                 {t.tools[activeTool]}
               </span>
             )}
@@ -652,17 +669,17 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = ({ onJumpTo
                           setActiveSearchMatchIndex(idx);
                           onJumpToPage(m.pageNumber);
                         }}
-                        className={`text-left rounded-xl p-2.5 text-xs transition border ${
+                        className={`text-left rounded-xl p-2.5 text-xs border ${
                           idx === activeSearchMatchIndex
-                            ? 'bg-[#22D3EE]/[0.11] border-[#22D3EE]/40 text-[#F8FAFC]'
-                            : 'bg-white/[0.02] border-white/[0.05] text-[#94A3B8] hover:bg-white/[0.045] hover:border-white/[0.12]'
+                            ? 'bg-[var(--accent-primary-bg)] border-[var(--border-accent)] text-[var(--chrome-platinum)]'
+                            : 'bg-[var(--surface-subtle)] border-[var(--border-hairline)] text-[var(--chrome-secondary)] hover:bg-[var(--surface-hover)] hover:border-[var(--border-strong)]'
                         }`}
                       >
-                        <div className="flex items-center justify-between text-[10px] font-mono tabular-nums text-[#22D3EE] mb-0.5">
+                        <div className="flex items-center justify-between text-[10px] font-mono tabular-nums text-[var(--accent-primary)] mb-0.5">
                           <span>
                             {t.app.page} {m.pageNumber}
                             {m.source && m.source !== 'pdf' && (
-                              <span className="ml-1.5 px-1 rounded bg-[#22D3EE]/15 uppercase">
+                              <span className="ml-1.5 px-1 rounded bg-[var(--accent-primary-bg)] uppercase">
                                 {m.source}
                               </span>
                             )}
@@ -687,7 +704,7 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = ({ onJumpTo
                   <div className="rounded-2xl bg-white/[0.025] border border-white/[0.06] p-3.5 space-y-3">
                     <div className="flex items-start gap-2.5">
                       <div className="w-8 h-8 rounded-xl bg-white/[0.05] border border-white/[0.08] flex items-center justify-center shrink-0">
-                        <FileText className="w-4 h-4 text-[#22D3EE]" />
+                        <FileText className="w-4 h-4 text-[var(--accent-primary)]" />
                       </div>
                       <div className="min-w-0">
                         <div className="text-xs font-semibold text-[#F8FAFC] truncate">
@@ -713,7 +730,7 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = ({ onJumpTo
                         <div className="text-[10px] text-[#64748B] uppercase tracking-wider">
                           {lang === 'vi' ? 'Tỷ lệ xem' : 'Zoom'}
                         </div>
-                        <div className="text-sm font-semibold font-mono tabular-nums text-[#22D3EE] mt-0.5">
+                        <div className="text-sm font-semibold font-mono tabular-nums text-[var(--accent-primary)] mt-0.5">
                           {Math.round(activeTab.zoom * 100)}%
                         </div>
                       </div>
@@ -731,7 +748,7 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = ({ onJumpTo
                           className="glass-pill-btn justify-start px-2.5 py-1.5 rounded-xl text-[11.5px]"
                         >
                           <span
-                            className="w-3 h-3 rounded-full border border-white/25 shrink-0"
+                            className="w-3 h-3 rounded-full border border-[var(--border-strong)] shrink-0"
                             style={{ backgroundColor: pt.dot }}
                           />
                           <span className="truncate">{pt.label}</span>
@@ -746,7 +763,7 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = ({ onJumpTo
                       onClick={() => setPresentationMode(true)}
                       className="glass-pill-btn justify-start px-3 py-2 rounded-xl text-xs"
                     >
-                      <Play className="w-3.5 h-3.5 text-[#22D3EE]" />
+                      <Play className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
                       <span>{t.app.presentation} (F5)</span>
                     </button>
                     <button
@@ -762,7 +779,7 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = ({ onJumpTo
 
               {/* Contextual Action Tip for Focused Tools */}
               {['editText', 'addText', 'crop', 'redactArea'].includes(activeTool) && (
-                <div className="rounded-2xl bg-[#22D3EE]/[0.06] border border-[#22D3EE]/20 px-3 py-2.5 text-[11px] text-[#CBD5E1] leading-relaxed">
+                <div className="rounded-2xl bg-[var(--accent-primary-bg)] border border-[var(--border-accent)] px-3 py-2.5 text-[11px] text-[var(--chrome-secondary)] leading-relaxed">
                   {activeTool === 'editText' && t.props.editTextHint}
                   {activeTool === 'addText' && t.props.addTextHint}
                   {activeTool === 'crop' && t.props.cropHint}
@@ -963,14 +980,14 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = ({ onJumpTo
                       onClick={handleExportFormJson}
                       className="glass-pill-btn py-1.5 rounded-xl text-[11px]"
                     >
-                      <Download className="w-3 h-3 text-[#22D3EE]" />
+                      <Download className="w-3 h-3 text-[var(--accent-primary)]" />
                       <span>{t.app.export}</span>
                     </button>
                     <button
                       onClick={handleImportFormJson}
                       className="glass-pill-btn py-1.5 rounded-xl text-[11px]"
                     >
-                      <Upload className="w-3 h-3 text-[#3B82F6]" />
+                      <Upload className="w-3 h-3 text-[var(--accent-secondary)]" />
                       <span>{t.app.import}</span>
                     </button>
                   </div>
@@ -1017,7 +1034,7 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = ({ onJumpTo
                         onClick={() => applyStylePatch({ strokeColor: hex })}
                         className={`w-5 h-5 rounded-full transition border ${
                           activeStrokeColor === hex
-                            ? 'scale-115 ring-2 ring-[#22D3EE] border-white'
+                            ? 'scale-115 ring-2 ring-[var(--accent-primary)] border-white'
                             : 'border-white/25 hover:scale-105'
                         }`}
                         style={{ backgroundColor: hex }}
@@ -1101,7 +1118,7 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = ({ onJumpTo
                               })
                             }
                             title={lang === 'vi' ? 'Nhân bản' : 'Duplicate'}
-                            className="glass-ghost-btn w-6 h-6 rounded-md text-[#22D3EE]"
+                            className="glass-ghost-btn w-6 h-6 rounded-md text-[var(--accent-primary)]"
                           >
                             <CopyPlus className="w-3 h-3" />
                           </button>
@@ -1184,9 +1201,13 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = ({ onJumpTo
                         }}
                         className="obsidian-select flex-1 h-7 rounded-lg px-1.5 text-[11px] font-mono text-[#94A3B8]"
                       >
-                        <option value="">Size...</option>
+                        <option value="" className="bg-[var(--bg-obsidian-elevated)] text-[var(--chrome-platinum)]">Size...</option>
                         {[8, 10, 11, 12, 14, 16, 18, 22, 28, 36, 48, 72].map((sz) => (
-                          <option key={sz} value={sz} className="bg-[#090E1A] text-[#F1F5F9]">
+                          <option
+                            key={sz}
+                            value={sz}
+                            className="bg-[var(--bg-obsidian-elevated)] text-[var(--chrome-platinum)]"
+                          >
                             {sz} pt
                           </option>
                         ))}
@@ -1303,7 +1324,7 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = ({ onJumpTo
                             onClick={() => applyStylePatch({ textColor: hex })}
                             className={`w-5 h-5 rounded-full border transition ${
                               (selectedTextObj?.color ?? toolStyle.textColor) === hex
-                                ? 'ring-2 ring-[#22D3EE] border-white scale-110'
+                                ? 'ring-2 ring-[var(--accent-primary)] border-white scale-110'
                                 : 'border-white/25 hover:scale-105'
                             }`}
                             style={{ backgroundColor: hex }}
@@ -1342,15 +1363,15 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = ({ onJumpTo
                         </button>
                       </div>
                       <div className="flex flex-wrap items-center gap-1.5">
-                        {['#FFFFFF', '#F8FAFC', '#FEF9C3', '#E0F2FE', '#05070D'].map((hex) => (
+                        {['#FFFFFF', '#F8FAFC', '#FEF9C3', '#FAF6EF', '#141210'].map((hex) => (
                           <button
                             key={hex}
                             onClick={() => applyStylePatch({ textBackgroundColor: hex })}
-                            className={`w-5 h-5 rounded-md border transition ${
+                            className={`w-5 h-5 rounded-md border ${
                               (selectedTextObj?.backgroundColor ??
                                 toolStyle.textBackgroundColor) === hex
-                                ? 'ring-2 ring-[#22D3EE] border-white'
-                                : 'border-white/25'
+                                ? 'ring-2 ring-[var(--accent-primary)] border-white'
+                                : 'border-[var(--border-strong)]'
                             }`}
                             style={{ backgroundColor: hex }}
                           />
@@ -1443,10 +1464,10 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = ({ onJumpTo
                             stampImageDataUrl: undefined,
                           })
                         }
-                        className={`px-3 py-1.5 rounded-xl text-xs font-bold tracking-wide text-left border transition ${
+                        className={`px-3 py-1.5 rounded-xl text-xs font-bold tracking-wide text-left border ${
                           toolStyle.stampPreset === sp.id && !toolStyle.stampImageDataUrl
-                            ? 'bg-white/[0.08] border-[#22D3EE]/50'
-                            : 'bg-white/[0.02] border-white/[0.06] hover:border-white/20'
+                            ? 'bg-[var(--accent-primary-bg)] border-[var(--border-accent)]'
+                            : 'bg-[var(--surface-subtle)] border-[var(--border-hairline)] hover:border-[var(--border-strong)]'
                         }`}
                         style={{ color: sp.color }}
                       >
@@ -1466,7 +1487,7 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = ({ onJumpTo
                     className="obsidian-input w-full rounded-xl px-2.5 py-1.5 text-xs"
                   />
                   <label className="glass-pill-btn w-full py-2 rounded-xl text-xs cursor-pointer">
-                    <ImagePlus className="w-3.5 h-3.5 text-[#22D3EE]" />
+                    <ImagePlus className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
                     <span>
                       {toolStyle.stampImageDataUrl
                         ? lang === 'vi'
@@ -1518,7 +1539,7 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = ({ onJumpTo
                           measureScaleFactor: Math.max(0.01, Number(e.target.value) || 1),
                         })
                       }
-                      className="obsidian-input w-24 rounded-xl px-2.5 py-1 text-xs font-mono tabular-nums text-[#22D3EE]"
+                      className="obsidian-input w-24 rounded-xl px-2.5 py-1 text-xs font-mono tabular-nums text-[var(--accent-primary)]"
                     />
                   </div>
                 </InspectorSection>
@@ -1531,7 +1552,7 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = ({ onJumpTo
               >
                 <div>
                   <label className="text-[10px] uppercase tracking-wider text-[#94A3B8] flex items-center gap-1 mb-1">
-                    <User className="w-3 h-3 text-[#22D3EE]" />
+                    <User className="w-3 h-3 text-[var(--accent-primary)]" />
                     <span>{lang === 'vi' ? 'Tên tác giả chú thích' : 'Annotation Author'}</span>
                   </label>
                   <input
@@ -1598,7 +1619,7 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = ({ onJumpTo
                 )}
                 <button
                   onClick={() => setActiveModal('signature')}
-                  className="glass-pill-btn w-full py-1.5 rounded-xl text-[11px] text-[#22D3EE]"
+                  className="glass-pill-btn w-full py-1.5 rounded-xl text-[11px] text-[var(--accent-primary)]"
                 >
                   {lang === 'vi' ? 'Ký số chứng thư .P12 / PAdES...' : 'Sign with .P12 / PAdES...'}
                 </button>
@@ -1693,7 +1714,7 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = ({ onJumpTo
                 onClick={() => setActiveModal('security')}
                 className="glass-pill-btn w-full py-2 rounded-xl text-xs font-medium mt-auto"
               >
-                <Lock className="w-3.5 h-3.5 text-[#22D3EE]" />
+                <Lock className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
                 <span>{t.security.title}</span>
               </button>
             </>
@@ -1709,7 +1730,7 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = ({ onJumpTo
                 <span className="text-[#94A3B8]">
                   {lang === 'vi' ? 'Trang đã nhúng OCR' : 'Searchable OCR Pages'}
                 </span>
-                <span className="font-mono tabular-nums font-semibold text-[#22D3EE]">
+                <span className="font-mono tabular-nums font-semibold text-[var(--accent-primary)]">
                   {Object.keys(activeTab.edits.ocrLayers).length}
                 </span>
               </div>
