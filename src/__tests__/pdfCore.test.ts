@@ -18,6 +18,13 @@ import {
   serializeEditedPdf,
 } from '@/services/pdf/pdfSerializer';
 import { generateInteractiveSamplePdf } from '@/services/pdf/samplePdfGenerator';
+import {
+  generateSelfSignedPkcs12Async,
+  parsePkcs12CertificateAsync,
+  signPdfWithPkcs12,
+  verifyPdfDigitalSignaturesAsync,
+} from '@/services/pdf/digitalSignatureService';
+import { canUseWinRtForLanguage } from '@/services/ocr/ocrService';
 import { createEmptyEdits, useWorkspaceStore } from '@/stores/useWorkspaceStore';
 import { createWebAdapter } from '@/services/platform/webAdapter';
 
@@ -259,5 +266,65 @@ describe('MinPDF Workspace Store (Tabs, Undo/Redo, Split-View, i18n)', () => {
 
     useWorkspaceStore.getState().closeTab(tabId);
     expect(useWorkspaceStore.getState().tabs.length).toBe(0);
+  });
+});
+
+describe('MinPDF WinRT OCR Routing & PKCS#7/PAdES Async Flow', () => {
+  it('selects WinRT OCR only when required language pack is installed', () => {
+    const enOnly = {
+      available: true,
+      languages: ['en-US'],
+      hasVietnamese: false,
+      hasEnglish: true,
+    };
+    const viAndEn = {
+      available: true,
+      languages: ['vi-VN', 'en-US'],
+      hasVietnamese: true,
+      hasEnglish: true,
+    };
+    const none = {
+      available: false,
+      languages: [],
+      hasVietnamese: false,
+      hasEnglish: false,
+    };
+
+    expect(canUseWinRtForLanguage(enOnly, 'eng')).toBe(true);
+    expect(canUseWinRtForLanguage(enOnly, 'vie')).toBe(false);
+    expect(canUseWinRtForLanguage(enOnly, 'vie+eng')).toBe(false);
+    expect(canUseWinRtForLanguage(viAndEn, 'vie+eng')).toBe(true);
+    expect(canUseWinRtForLanguage(viAndEn, 'vie')).toBe(true);
+    expect(canUseWinRtForLanguage(none, 'eng')).toBe(false);
+  });
+
+  it('signs and verifies PAdES-B-B with Vietnamese UTF-8 CN and verificationStatus metadata', async () => {
+    const sampleBytes = await generateInteractiveSamplePdf();
+    const { p12Bytes, info } = await generateSelfSignedPkcs12Async({
+      commonName: 'Nguyễn Minh Khôi',
+      organization: 'MinPDF Studio',
+      password: 'qa-password',
+      algorithm: 'rsa2048',
+    });
+    const parsed = await parsePkcs12CertificateAsync(p12Bytes, 'qa-password');
+    expect(parsed.subjectName).toBe('Nguyễn Minh Khôi (MinPDF Studio)');
+    expect(parsed.sha256Fingerprint).toBe(info.sha256Fingerprint);
+
+    const signed = await signPdfWithPkcs12(sampleBytes, {
+      p12Bytes,
+      p12Password: 'qa-password',
+      subFilter: 'ETSI.CAdES.detached',
+      reason: 'Automated QA',
+      location: 'Hanoi',
+      pageNumber: 1,
+    });
+
+    const verified = await verifyPdfDigitalSignaturesAsync(signed);
+    expect(verified.length).toBe(1);
+    expect(verified[0].signatureIntact).toBe(true);
+    expect(verified[0].coversWholeDocument).toBe(true);
+    expect(verified[0].verificationStatus).toBe('selfSignedValid');
+    expect(verified[0].signerName).toBe('Nguyễn Minh Khôi (MinPDF Studio)');
+    expect(verified[0].isPades).toBe(true);
   });
 });

@@ -9,8 +9,16 @@ import {
   PDFString,
   rgb,
 } from '@cantoo/pdf-lib';
-import type { DigitalSignatureVerification, NormalizedRect } from '@/types/pdf';
-import { getPlatformBridge } from '@/services/platform/platformBridge';
+import type {
+  DigitalSignatureVerification,
+  NormalizedRect,
+  SignatureVerificationStatus,
+} from '@/types/pdf';
+import {
+  getPlatformBridge,
+  type NativeCertInfoDto,
+  type SigningKeyAlgorithm,
+} from '@/services/platform/platformBridge';
 import {
   loadUnicodeFonts,
   normRectToRawPdf,
@@ -25,15 +33,18 @@ const OID_SIGNING_CERTIFICATE_V2 = '1.2.840.113549.1.9.16.2.47';
 const OID_SHA256 = '2.16.840.1.101.3.4.2.1';
 
 export interface ParsedPkcs12Certificate {
-  privateKey: forge.pki.rsa.PrivateKey;
-  certificate: forge.pki.Certificate;
-  certChain: forge.pki.Certificate[];
+  privateKey?: forge.pki.rsa.PrivateKey;
+  certificate?: forge.pki.Certificate;
+  certChain?: forge.pki.Certificate[];
   subjectName: string;
   issuerName: string;
   serialNumber: string;
   validFrom: string;
   validTo: string;
   sha256Fingerprint: string;
+  algorithm?: string;
+  isSelfSigned?: boolean;
+  chainLength?: number;
 }
 
 export interface PdfDigitalSignOptions {
@@ -71,12 +82,31 @@ function base64ToUint8(base64: string): Uint8Array {
   return binaryStringToUint8(binary);
 }
 
+const ASN1_UTF8_TAG = forge.asn1.Type.UTF8 as unknown as forge.asn1.Class;
+
+function decodeForgeAttrValue(attr: forge.pki.CertificateField): string {
+  const raw = String(attr.value ?? '');
+  if (attr.valueTagClass === ASN1_UTF8_TAG) {
+    try {
+      return forge.util.decodeUtf8(raw);
+    } catch {
+      return raw;
+    }
+  }
+  return raw;
+}
+
 function formatDistinguishedName(attrs: forge.pki.CertificateField[]): string {
-  const cn = attrs.find((a) => a.shortName === 'CN' || a.name === 'commonName')?.value;
-  const o = attrs.find((a) => a.shortName === 'O' || a.name === 'organizationName')?.value;
-  if (cn && o && cn !== o) return `${String(cn)} (${String(o)})`;
-  if (cn) return String(cn);
-  return attrs.map((a) => `${a.shortName || a.name}=${String(a.value)}`).join(', ') || 'Unknown';
+  const cnAttr = attrs.find((a) => a.shortName === 'CN' || a.name === 'commonName');
+  const oAttr = attrs.find((a) => a.shortName === 'O' || a.name === 'organizationName');
+  const cn = cnAttr ? decodeForgeAttrValue(cnAttr) : '';
+  const o = oAttr ? decodeForgeAttrValue(oAttr) : '';
+  if (cn && o && cn !== o) return `${cn} (${o})`;
+  if (cn) return cn;
+  return (
+    attrs.map((a) => `${a.shortName || a.name}=${decodeForgeAttrValue(a)}`).join(', ') ||
+    'Unknown'
+  );
 }
 
 function computeCertSha256(cert: forge.pki.Certificate): { rawDigest: string; hexFormatted: string } {
@@ -143,18 +173,55 @@ export function parsePkcs12Certificate(
     }) || allCerts[0];
 
   const { hexFormatted } = computeCertSha256(leafCert);
+  const subjectName = formatDistinguishedName(leafCert.subject.attributes);
+  const issuerName = formatDistinguishedName(leafCert.issuer.attributes);
 
   return {
     privateKey,
     certificate: leafCert,
     certChain: allCerts,
-    subjectName: formatDistinguishedName(leafCert.subject.attributes),
-    issuerName: formatDistinguishedName(leafCert.issuer.attributes),
+    subjectName,
+    issuerName,
     serialNumber: leafCert.serialNumber,
     validFrom: leafCert.validity.notBefore.toISOString(),
     validTo: leafCert.validity.notAfter.toISOString(),
     sha256Fingerprint: hexFormatted,
+    algorithm: 'RSA-2048',
+    isSelfSigned: subjectName === issuerName,
+    chainLength: allCerts.length,
   };
+}
+
+function mapNativeCertInfo(dto: NativeCertInfoDto): ParsedPkcs12Certificate {
+  return {
+    subjectName: dto.subjectName,
+    issuerName: dto.issuerName,
+    serialNumber: dto.serialNumber,
+    validFrom: dto.validFrom,
+    validTo: dto.validTo,
+    sha256Fingerprint: dto.sha256Fingerprint,
+    algorithm: dto.algorithm,
+    isSelfSigned: dto.isSelfSigned,
+    chainLength: dto.chainLength,
+  };
+}
+
+/**
+ * Parses a PKCS#12 (.p12/.pfx) certificate bundle.
+ * On Desktop, delegates to pure-Rust `minpdf-core` (`parse_pkcs12_native`) supporting both
+ * RSA and ECDSA-P256 certificates without exposing private keys to JavaScript.
+ * On Web/PWA, falls back to `node-forge` RSA parsing.
+ */
+export async function parsePkcs12CertificateAsync(
+  p12Bytes: Uint8Array,
+  password: string
+): Promise<ParsedPkcs12Certificate> {
+  const bridge = getPlatformBridge();
+  if (bridge.isDesktop) {
+    const info = await bridge.parsePkcs12Native(p12Bytes, password);
+    if (info) return mapNativeCertInfo(info);
+  }
+  return parsePkcs12Certificate(p12Bytes, password);
 }
 
 /**
@@ -178,9 +245,11 @@ export function generateSelfSignedPkcs12(opts: {
   cert.validity.notBefore = new Date(now.getTime() - 60_000);
   cert.validity.notAfter = new Date(now.getTime() + (opts.validityDays || 365) * 86_400_000);
 
+  const commonName = opts.commonName.trim() || 'MinPDF Signer';
+  const organization = opts.organization?.trim() || 'MinPDF Studio';
   const attrs: forge.pki.CertificateField[] = [
-    { name: 'commonName', value: opts.commonName.trim() || 'MinPDF Signer' },
-    { name: 'organizationName', value: opts.organization?.trim() || 'MinPDF Studio' },
+    { name: 'commonName', value: commonName, valueTagClass: ASN1_UTF8_TAG },
+    { name: 'organizationName', value: organization, valueTagClass: ASN1_UTF8_TAG },
     { name: 'countryName', value: (opts.country?.trim() || 'VN').slice(0, 2).toUpperCase() },
   ];
   if (opts.email?.trim()) {
@@ -200,14 +269,56 @@ export function generateSelfSignedPkcs12(opts: {
 
   cert.sign(keys.privateKey, forge.md.sha256.create());
 
+  const asciiFriendlyName =
+    commonName
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/đ/g, 'd')
+      .replace(/Đ/g, 'D')
+      .replace(/[^\x20-\x7E]/g, '')
+      .trim() || 'MinPDF Signer';
+
   const p12Asn1 = forge.pkcs12.toPkcs12Asn1(keys.privateKey, [cert], opts.password, {
     algorithm: '3des',
-    friendlyName: opts.commonName.trim() || 'MinPDF Signer',
+    friendlyName: asciiFriendlyName,
   });
   const derBytes = forge.asn1.toDer(p12Asn1).getBytes();
   const p12Bytes = binaryStringToUint8(derBytes);
   const info = parsePkcs12Certificate(p12Bytes, opts.password);
   return { p12Bytes, info };
+}
+
+/**
+ * Generates a self-signed X.509v3 certificate packaged as PKCS#12 (.p12).
+ * On Desktop, uses pure-Rust `minpdf-core` (`generate_pkcs12_native`) supporting both
+ * ECDSA-P256 and RSA-2048. On Web/PWA, uses `node-forge` RSA-2048.
+ */
+export async function generateSelfSignedPkcs12Async(opts: {
+  commonName: string;
+  organization?: string;
+  country?: string;
+  email?: string;
+  algorithm?: SigningKeyAlgorithm;
+  validityDays?: number;
+  password: string;
+}): Promise<{ p12Bytes: Uint8Array; info: ParsedPkcs12Certificate }> {
+  const bridge = getPlatformBridge();
+  if (bridge.isDesktop) {
+    const generated = await bridge.generatePkcs12Native({
+      commonName: opts.commonName.trim() || 'MinPDF Signer',
+      organization: opts.organization?.trim() || 'MinPDF Studio',
+      algorithm: opts.algorithm || 'ecdsaP256',
+      validityDays: opts.validityDays || 730,
+      password: opts.password,
+    });
+    if (generated) {
+      return {
+        p12Bytes: base64ToUint8(generated.p12Base64),
+        info: mapNativeCertInfo(generated.info),
+      };
+    }
+  }
+  return generateSelfSignedPkcs12(opts);
 }
 
 /**
@@ -259,10 +370,13 @@ function buildDetachedCmsDerHex(
   subFilter: 'ETSI.CAdES.detached' | 'adbe.pkcs7.detached',
   signDate: Date
 ): string {
+  if (!parsed.privateKey || !parsed.certificate) {
+    throw new Error('JS CMS signing requires an RSA private key and X.509 certificate.');
+  }
   const p7 = forge.pkcs7.createSignedData();
   p7.content = forge.util.createBuffer(uint8ToBinaryString(signedSlice), 'raw');
 
-  for (const cert of parsed.certChain) {
+  for (const cert of parsed.certChain || [parsed.certificate]) {
     p7.addCertificate(cert);
   }
 
@@ -324,16 +438,16 @@ export async function signPdfWithPkcs12(
   pdfBytes: Uint8Array,
   options: PdfDigitalSignOptions
 ): Promise<Uint8Array> {
-  const parsed = parsePkcs12Certificate(options.p12Bytes, options.p12Password);
   const subFilter = options.subFilter || 'ETSI.CAdES.detached';
   const signDate = new Date();
   const bridge = getPlatformBridge();
 
-  // Desktop fast-path: strict ISO 32000-1 incremental signature via Rust minpdf-core
+  // Desktop fast-path: 100% pure-Rust PKCS#12 + CMS/PAdES-B-B + ISO 32000-1 incremental signing
+  // Supports RSA-2048 and ECDSA-P256 directly in minpdf-core without touching node-forge!
   if (bridge.isDesktop && !options.pdfPassword) {
     try {
-      const prepared = await bridge.prepareSignatureNative(pdfBytes, {
-        signerName: parsed.subjectName,
+      const signedNative = await bridge.signPdfWithPkcs12Native(pdfBytes, options.p12Bytes, {
+        p12Password: options.p12Password,
         reason: options.reason?.trim() || '',
         location: options.location?.trim() || '',
         contactInfo: options.contactInfo?.trim() || '',
@@ -349,21 +463,8 @@ export async function signPdfWithPkcs12(
         signingTimePdf: formatPdfDate(signDate),
         subFilter,
       });
-
-      if (prepared) {
-        const preparedBytes = base64ToUint8(prepared.pdfBase64);
-        const [b0, b1, b2, b3] = prepared.meta.byteRange;
-        const signedSlice = new Uint8Array(b1 + b3);
-        signedSlice.set(preparedBytes.subarray(b0, b0 + b1), 0);
-        signedSlice.set(preparedBytes.subarray(b2, b2 + b3), b1);
-
-        const cmsDerHex = buildDetachedCmsDerHex(signedSlice, parsed, subFilter, signDate);
-        return await bridge.finalizeSignatureNative(
-          preparedBytes,
-          prepared.meta.contentsHexOffset,
-          prepared.meta.contentsHexLen,
-          cmsDerHex
-        );
+      if (signedNative) {
+        return signedNative;
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -373,6 +474,8 @@ export async function signPdfWithPkcs12(
       // Fall through to pdf-lib rewrite when source PDF is encrypted
     }
   }
+
+  const parsed = parsePkcs12Certificate(options.p12Bytes, options.p12Password);
 
   const doc = await PDFDocument.load(
     pdfBytes,
@@ -739,11 +842,30 @@ function verifyCmsHexIntoResult(
     }
 
     if (!baseResult.signatureIntact) {
+      baseResult.verificationStatus = 'invalid';
       baseResult.error = 'RSA cryptographic signature verification failed.';
+      baseResult.verificationDetail = baseResult.error;
+    } else if (!baseResult.coversWholeDocument) {
+      baseResult.verificationStatus = 'modifiedAfterSigning';
+      baseResult.verificationDetail = 'Document had incremental updates appended after signing.';
+    } else {
+      baseResult.verificationStatus = baseResult.certificateSelfSigned
+        ? 'selfSignedValid'
+        : 'trustedValid';
+      baseResult.verificationDetail = baseResult.certificateSelfSigned
+        ? 'Valid RSA CMS signature (self-signed certificate).'
+        : 'Valid RSA CMS signature (CA-issued certificate).';
     }
+    baseResult.algorithm = 'RSA';
+    baseResult.chainLength = certs.length;
+    baseResult.certificateExpired =
+      Date.now() > signerCert.validity.notAfter.getTime() ||
+      Date.now() < signerCert.validity.notBefore.getTime();
   } catch (err) {
     baseResult.signatureIntact = false;
+    baseResult.verificationStatus = 'invalid';
     baseResult.error = err instanceof Error ? err.message : String(err);
+    baseResult.verificationDetail = baseResult.error;
   }
   return baseResult;
 }
@@ -823,45 +945,62 @@ export function verifyPdfDigitalSignatures(pdfBytes: Uint8Array): DigitalSignatu
 
 /**
  * Verifies all digital signatures in a PDF document.
- * On Desktop, walks the true PDF object graph (`/AcroForm` + `/Annots`) via Rust `inspect_signatures_native`
- * instead of fragile raw-file regex scanning, then validates the detached CMS signature cryptographically.
+ * On Desktop, walks the true PDF object graph (`/AcroForm` + `/Annots`) and performs pure-Rust
+ * RSA/ECDSA-P256 cryptographic + X.509 certificate trust-chain verification via `minpdf-core`
+ * (`inspect_signatures_native`). On Web/PWA, falls back to `node-forge`.
  */
 export async function verifyPdfDigitalSignaturesAsync(
-  pdfBytes: Uint8Array
+  pdfBytes: Uint8Array,
+  password?: string
 ): Promise<DigitalSignatureVerification[]> {
   const bridge = getPlatformBridge();
   if (bridge.isDesktop) {
-    const nativeSigs = await bridge.inspectSignaturesNative(pdfBytes);
+    const nativeSigs = await bridge.inspectSignaturesNative(pdfBytes, password);
     if (nativeSigs !== null) {
       return nativeSigs.map((sig, idx) => {
         const subFilter = sig.subFilter || 'adbe.pkcs7.detached';
-        const baseResult: DigitalSignatureVerification = {
+        const status: SignatureVerificationStatus = sig.verificationStatus || 'invalid';
+        const signatureIntact =
+          status === 'trustedValid' ||
+          status === 'selfSignedValid' ||
+          status === 'modifiedAfterSigning';
+
+        const result: DigitalSignatureVerification = {
           id: `sig_native_${idx + 1}`,
           fieldName: sig.fieldName || `Signature #${idx + 1}`,
-          signerName: sig.signerName || 'Unknown Signer',
-          issuerName: 'Unknown Issuer',
-          serialNumber: '',
+          signerName: sig.certSubject || sig.signerName || 'Unknown Signer',
+          issuerName: sig.certIssuer || 'Unknown Issuer',
+          serialNumber: sig.certSerialNumber || '',
           reason: sig.reason || undefined,
           location: sig.location || undefined,
           contactInfo: sig.contactInfo || undefined,
           signingTime: parsePdfDate(sig.signingTime),
+          validFrom: sig.certValidFrom || undefined,
+          validTo: sig.certValidTo || undefined,
           subFilter,
           isPades: subFilter.toLowerCase().includes('cades'),
           byteRange: sig.byteRange,
           coversWholeDocument: sig.coversWholeDocument,
-          signatureIntact: false,
-          certificateSelfSigned: false,
-          sha256Fingerprint: '',
+          signatureIntact,
+          certificateSelfSigned: sig.certSelfSigned,
+          sha256Fingerprint: sig.certFingerprintSha256 || '',
+          verificationStatus: status,
+          verificationDetail: sig.verificationDetail || undefined,
+          algorithm: sig.certAlgorithm || undefined,
+          chainVerified: sig.certChainVerified,
+          chainLength: sig.certChainLength,
+          certificateExpired: sig.certExpired,
         };
+
         if (!sig.byteRangeValid) {
-          baseResult.error = 'ByteRange is invalid or exceeds PDF file bounds.';
-          return baseResult;
+          result.signatureIntact = false;
+          result.verificationStatus = 'invalid';
+          result.error = sig.verificationDetail || 'ByteRange is invalid or exceeds PDF file bounds.';
+        } else if (status === 'invalid' || status === 'legacyUnverified') {
+          result.error = sig.verificationDetail || 'Cryptographic signature verification failed.';
         }
-        return verifyCmsHexIntoResult(baseResult, pdfBytes, sig.cmsDerHex, {
-          sha256Hex: sig.sha256Hex,
-          sha384Hex: sig.sha384Hex,
-          sha512Hex: sig.sha512Hex,
-        });
+
+        return result;
       });
     }
   }

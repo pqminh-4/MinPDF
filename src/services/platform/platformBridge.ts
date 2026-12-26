@@ -1,4 +1,9 @@
-import type { PdfMetadataInfo, PdfSecurityConfig, SystemFontFamily } from '@/types/pdf';
+import type {
+  PdfMetadataInfo,
+  PdfSecurityConfig,
+  SignatureVerificationStatus,
+  SystemFontFamily,
+} from '@/types/pdf';
 
 export interface OpenedPdfSource {
   name: string;
@@ -94,6 +99,44 @@ export interface NativePreparedSigPayload {
   pdfBase64: string;
 }
 
+export type SigningKeyAlgorithm = 'rsa2048' | 'ecdsaP256';
+
+export interface NativeCertInfoDto {
+  subjectName: string;
+  issuerName: string;
+  serialNumber: string;
+  validFrom: string;
+  validTo: string;
+  algorithm: string;
+  isSelfSigned: boolean;
+  sha256Fingerprint: string;
+  chainLength: number;
+}
+
+export interface NativeGeneratePkcs12Params {
+  commonName: string;
+  organization: string;
+  algorithm?: SigningKeyAlgorithm;
+  validityDays?: number;
+  password: string;
+}
+
+export interface NativeGeneratedPkcs12Payload {
+  p12Base64: string;
+  info: NativeCertInfoDto;
+}
+
+export interface NativeSignPdfPkcs12Request {
+  p12Password: string;
+  reason: string;
+  location: string;
+  contactInfo: string;
+  pageNumber: number;
+  visibleRect?: [number, number, number, number];
+  signingTimePdf?: string;
+  subFilter?: string;
+}
+
 export interface NativeInspectedPdfSignature {
   fieldName: string;
   signerName: string;
@@ -109,6 +152,39 @@ export interface NativeInspectedPdfSignature {
   sha256Hex: string;
   sha384Hex: string;
   sha512Hex: string;
+  verificationStatus: SignatureVerificationStatus;
+  verificationDetail: string;
+  certSubject: string;
+  certIssuer: string;
+  certSerialNumber: string;
+  certValidFrom: string;
+  certValidTo: string;
+  certAlgorithm: string;
+  certFingerprintSha256: string;
+  certSelfSigned: boolean;
+  certChainVerified: boolean;
+  certChainLength: number;
+  certExpired: boolean;
+}
+
+export interface WinRtOcrEnvInfo {
+  available: boolean;
+  languages: string[];
+  hasVietnamese: boolean;
+  hasEnglish: boolean;
+}
+
+export interface WinRtOcrWordDto {
+  text: string;
+  rect: { x: number; y: number; width: number; height: number };
+  confidence: number;
+}
+
+export interface WinRtOcrPageResult {
+  pageNumber: number;
+  text: string;
+  words: WinRtOcrWordDto[];
+  engineName: string;
 }
 
 export interface PlatformBridge {
@@ -158,6 +234,15 @@ export interface PlatformBridge {
     bytes: Uint8Array,
     password?: string
   ): Promise<NativeInteractiveAnnotationDto[] | null>;
+  parsePkcs12Native(p12Bytes: Uint8Array, password: string): Promise<NativeCertInfoDto | null>;
+  generatePkcs12Native(
+    params: NativeGeneratePkcs12Params
+  ): Promise<NativeGeneratedPkcs12Payload | null>;
+  signPdfWithPkcs12Native(
+    pdfBytes: Uint8Array,
+    p12Bytes: Uint8Array,
+    request: NativeSignPdfPkcs12Request
+  ): Promise<Uint8Array | null>;
   prepareSignatureNative(
     bytes: Uint8Array,
     request: NativeIncrementalSignRequest
@@ -168,7 +253,15 @@ export interface PlatformBridge {
     contentsHexLen: number,
     cmsDerHex: string
   ): Promise<Uint8Array>;
-  inspectSignaturesNative(bytes: Uint8Array): Promise<NativeInspectedPdfSignature[] | null>;
+  inspectSignaturesNative(
+    bytes: Uint8Array,
+    password?: string
+  ): Promise<NativeInspectedPdfSignature[] | null>;
+  inspectWinRtOcrEnv(): Promise<WinRtOcrEnvInfo>;
+  recognizePageWinRtOcr(
+    rgbaBytes: Uint8Array,
+    params: { pageNumber: number; width: number; height: number; language: string }
+  ): Promise<WinRtOcrPageResult | null>;
   onDesktopDrop(
     onDropPaths: (paths: string[]) => void,
     onDragHover?: (hovering: boolean) => void

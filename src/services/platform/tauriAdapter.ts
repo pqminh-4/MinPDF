@@ -5,15 +5,21 @@ import { confirm as tauriConfirm, open, save } from '@tauri-apps/plugin-dialog';
 import { readFile } from '@tauri-apps/plugin-fs';
 import type { PdfMetadataInfo, PdfSecurityConfig, SystemFontFamily } from '@/types/pdf';
 import type {
+  NativeCertInfoDto,
+  NativeGeneratedPkcs12Payload,
+  NativeGeneratePkcs12Params,
   NativeIncrementalSignRequest,
   NativeInspectedPdfSignature,
   NativeInteractiveAnnotationDto,
   NativePdfEncryptionInfo,
   NativePreparedSigPayload,
+  NativeSignPdfPkcs12Request,
   OpenedPdfSource,
   PlatformBridge,
   RedactionRegionPayload,
   SaveResult,
+  WinRtOcrEnvInfo,
+  WinRtOcrPageResult,
 } from './platformBridge';
 
 function basename(filePath: string): string {
@@ -298,6 +304,33 @@ export function createTauriAdapter(): PlatformBridge {
       }
     },
 
+    async parsePkcs12Native(
+      p12Bytes: Uint8Array,
+      password: string
+    ): Promise<NativeCertInfoDto | null> {
+      return await invoke<NativeCertInfoDto>('parse_pkcs12_native', p12Bytes, {
+        headers: encodeHeaderParams({ password }),
+      });
+    },
+
+    async generatePkcs12Native(
+      params: NativeGeneratePkcs12Params
+    ): Promise<NativeGeneratedPkcs12Payload | null> {
+      return await invoke<NativeGeneratedPkcs12Payload>('generate_pkcs12_native', { params });
+    },
+
+    async signPdfWithPkcs12Native(
+      pdfBytes: Uint8Array,
+      p12Bytes: Uint8Array,
+      request: NativeSignPdfPkcs12Request
+    ): Promise<Uint8Array | null> {
+      const packed = packBinaryBuffers([pdfBytes, p12Bytes]);
+      const result = await invoke<ArrayBuffer>('sign_pdf_pkcs12_native', packed, {
+        headers: encodeHeaderParams(request),
+      });
+      return new Uint8Array(result);
+    },
+
     async prepareSignatureNative(
       bytes: Uint8Array,
       request: NativeIncrementalSignRequest
@@ -324,13 +357,33 @@ export function createTauriAdapter(): PlatformBridge {
     },
 
     async inspectSignaturesNative(
-      bytes: Uint8Array
+      bytes: Uint8Array,
+      password?: string
     ): Promise<NativeInspectedPdfSignature[] | null> {
       try {
-        return await invoke<NativeInspectedPdfSignature[]>('inspect_signatures_native', bytes);
+        return await invoke<NativeInspectedPdfSignature[]>('inspect_signatures_native', bytes, {
+          headers: encodeHeaderParams({ password: password ?? null }),
+        });
       } catch {
         return null;
       }
+    },
+
+    async inspectWinRtOcrEnv(): Promise<WinRtOcrEnvInfo> {
+      try {
+        return await invoke<WinRtOcrEnvInfo>('inspect_winrt_ocr_env');
+      } catch {
+        return { available: false, languages: [], hasVietnamese: false, hasEnglish: false };
+      }
+    },
+
+    async recognizePageWinRtOcr(
+      rgbaBytes: Uint8Array,
+      params: { pageNumber: number; width: number; height: number; language: string }
+    ): Promise<WinRtOcrPageResult | null> {
+      return await invoke<WinRtOcrPageResult>('recognize_page_winrt_ocr', rgbaBytes, {
+        headers: encodeHeaderParams(params),
+      });
     },
 
     async onDesktopDrop(onDropPaths, onDragHover): Promise<() => void> {

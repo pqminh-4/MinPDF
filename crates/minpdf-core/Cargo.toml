@@ -2,7 +2,7 @@
 name = "minpdf-core"
 version = "2.1.1"
 edition = "2021"
-description = "MinPDF shared native Rust PDF engine (lopdf + ISO 32000 Annots + AES-256 + Incremental Signatures + Redaction)"
+description = "MinPDF shared native Rust PDF engine (lopdf + ISO 32000 Annots + AES-256 + Pure-Rust PKCS#7/PAdES + Redaction)"
 
 [lib]
 name = "minpdf_core"
@@ -20,3 +20,13 @@ rand = "0.8"
 rayon = "1.10"
 serde = { version = "1", features = ["derive"] }
 tempfile = "3.13"
+der = { version = "0.7", features = ["alloc", "oid", "pem", "std"] }
+const-oid = { version = "0.9", features = ["db"] }
+spki = { version = "0.7", features = ["alloc", "std"] }
+pkcs8 = { version = "0.10", features = ["alloc", "pkcs5", "std"] }
+signature = "2"
+rsa = { version = "0.9", features = ["sha2"] }
+p256 = { version = "0.13", features = ["ecdsa", "pkcs8"] }
+x509-cert = { version = "0.2", features = ["builder"] }
+cms = { version = "0.2", features = ["builder"] }
+p12-keystore = "0.2"

@@ -407,6 +407,24 @@ html[data-theme="light"] .text-\[\#64748B\] {
   color: var(--chrome-muted);
 }
 
+html[data-theme="light"] .text-emerald-200,
+html[data-theme="light"] .text-emerald-300,
+html[data-theme="light"] .text-emerald-300\/90,
+html[data-theme="light"] .text-emerald-400 {
+  color: #047857;
+}
+
+html[data-theme="light"] .text-amber-300 {
+  color: #92400e;
+}
+
+html[data-theme="light"] .text-rose-200,
+html[data-theme="light"] .text-rose-300,
+html[data-theme="light"] .text-rose-300\/90,
+html[data-theme="light"] .text-rose-400 {
+  color: #be123c;
+}
+
 html[data-theme="light"] .border-white\/\[0\.04\],
 html[data-theme="light"] .border-white\/\[0\.06\],
 html[data-theme="light"] .border-white\/\[0\.07\],

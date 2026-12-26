@@ -1,8 +1,8 @@
 pub mod pdf;
 
 use pdf::{
-    font_commands, io_commands, optimize_commands, redaction_commands, security_commands,
-    structure_commands,
+    font_commands, io_commands, ocr_commands, optimize_commands, redaction_commands,
+    security_commands, structure_commands,
 };
 use tauri::{Emitter, Manager};
 
@@ -51,9 +51,14 @@ pub fn run() {
             security_commands::decrypt_pdf_native,
             security_commands::inspect_encryption_native,
             security_commands::read_annotations_native,
+            security_commands::parse_pkcs12_native,
+            security_commands::generate_pkcs12_native,
+            security_commands::sign_pdf_pkcs12_native,
             security_commands::prepare_signature_native,
             security_commands::finalize_signature_native,
             security_commands::inspect_signatures_native,
+            ocr_commands::inspect_winrt_ocr_env,
+            ocr_commands::recognize_page_winrt_ocr,
             redaction_commands::sanitize_redacted_pdf_native,
         ])
         .run(tauri::generate_context!())

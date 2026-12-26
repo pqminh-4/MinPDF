@@ -1,11 +1,8 @@
-name: MinPDF Editorial Studio CI & Release
+name: MinPDF Release (Tauri v2 + Ed25519 OTA)
 
 on:
   push:
-    branches: [main]
     tags: ['v*']
-  pull_request:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -62,9 +59,20 @@ jobs:
           cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
           cargo test --manifest-path src-tauri/Cargo.toml
 
+      - name: Audit MinDesign decoupling
+        shell: pwsh
+        run: |
+          $pattern = 'vendor[/]mindesign|minstudio[-](ui|gpui|tokens|aether)'
+          $matches = git grep -n -E $pattern
+          if ($LASTEXITCODE -eq 0 -and $matches) {
+            Write-Error "Forbidden coupling detected:`n$matches"
+            exit 1
+          }
+          Write-Host "Decoupling audit passed (0 matches)."
+
   release:
     needs: verify
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
     steps:
       - name: Checkout repository

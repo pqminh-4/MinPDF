@@ -1,7 +1,8 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   CheckCircle2,
   Copy,
+  Cpu,
   FileDown,
   HardDrive,
   Layers,
@@ -14,11 +15,16 @@ import { useTranslation } from '@/i18n/useTranslation';
 import { getOrLoadPdfProxy } from '@/services/pdf/documentActions';
 import { parsePageRange } from '@/services/pdf/pdfSerializer';
 import {
+  canUseWinRtForLanguage,
   runOcrOnPages,
+  type OcrEnginePreference,
   type OcrLanguageOption,
   type OcrProgressEvent,
 } from '@/services/ocr/ocrService';
-import { getPlatformBridge } from '@/services/platform/platformBridge';
+import {
+  getPlatformBridge,
+  type WinRtOcrEnvInfo,
+} from '@/services/platform/platformBridge';
 import type { OcrPageResult } from '@/types/pdf';
 
 export const OcrStudioModal: React.FC = () => {
@@ -30,6 +36,13 @@ export const OcrStudioModal: React.FC = () => {
   const activeTab = useActiveTab();
 
   const [language, setLanguage] = useState<OcrLanguageOption>('vie+eng');
+  const [enginePreference, setEnginePreference] = useState<OcrEnginePreference>('auto');
+  const [winrtEnv, setWinrtEnv] = useState<WinRtOcrEnvInfo>({
+    available: false,
+    languages: [],
+    hasVietnamese: false,
+    hasEnglish: false,
+  });
   const [scope, setScope] = useState<'current' | 'range' | 'all'>('current');
   const [customRange, setCustomRange] = useState('1-3');
   const [running, setRunning] = useState(false);
@@ -38,7 +51,23 @@ export const OcrStudioModal: React.FC = () => {
   const [combinedText, setCombinedText] = useState('');
   const abortRef = useRef<AbortController | null>(null);
 
+  useEffect(() => {
+    if (activeModal !== 'ocr') return;
+    let cancelled = false;
+    void getPlatformBridge()
+      .inspectWinRtOcrEnv()
+      .then((env) => {
+        if (!cancelled) setWinrtEnv(env);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeModal]);
+
   if (activeModal !== 'ocr' || !activeTab) return null;
+
+  const isDesktop = getPlatformBridge().isDesktop;
+  const willAutoUseWinRt = isDesktop && canUseWinRtForLanguage(winrtEnv, language);
 
   const activePages = activeTab.edits.pages.filter((p) => !p.deleted);
 
@@ -70,7 +99,8 @@ export const OcrStudioModal: React.FC = () => {
         targets,
         language,
         (ev) => setProgress(ev),
-        controller.signal
+        controller.signal,
+        enginePreference
       );
       setResults(out);
       const md = out
@@ -139,9 +169,13 @@ export const OcrStudioModal: React.FC = () => {
             <div>
               <h2 className="text-sm font-semibold text-[#F8FAFC]">{t.ocr.title}</h2>
               <div className="flex items-center gap-1.5 text-[10.5px] text-emerald-300/90 font-mono mt-0.5">
-                <HardDrive className="w-3 h-3" />
+                {winrtEnv.available ? <Cpu className="w-3 h-3" /> : <HardDrive className="w-3 h-3" />}
                 <span>
-                  {lang === 'vi'
+                  {winrtEnv.available
+                    ? lang === 'vi'
+                      ? `Windows WinRT OCR (${winrtEnv.languages.slice(0, 3).join(', ')}) + Tesseract.js Ngoại tuyến`
+                      : `Windows WinRT OCR (${winrtEnv.languages.slice(0, 3).join(', ')}) + Offline Tesseract.js`
+                    : lang === 'vi'
                     ? 'Đóng gói 100% Ngoại tuyến (Local WASM + vie/eng.traineddata.gz)'
                     : '100% Bundled Offline Engine (Local WASM + vie/eng.traineddata.gz)'}
                 </span>
@@ -159,8 +193,8 @@ export const OcrStudioModal: React.FC = () => {
 
         <div className="p-6 space-y-4 flex-1 overflow-y-auto">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            <div className="glass-well rounded-2xl p-3.5">
-              <label className="text-[11px] uppercase tracking-wider text-[#94A3B8] block mb-1.5">
+            <div className="glass-well rounded-2xl p-3.5 space-y-1.5">
+              <label className="text-[11px] uppercase tracking-wider text-[#94A3B8] block">
                 {t.ocr.languageLabel}
               </label>
               <select
@@ -175,46 +209,81 @@ export const OcrStudioModal: React.FC = () => {
               </select>
             </div>
 
-            <div className="glass-well rounded-2xl p-3.5 space-y-2">
+            <div className="glass-well rounded-2xl p-3.5 space-y-1.5">
               <label className="text-[11px] uppercase tracking-wider text-[#94A3B8] block">
-                {t.ocr.scopeLabel}
+                {lang === 'vi' ? 'Động cơ OCR' : 'OCR Engine'}
               </label>
-              <div className="grid grid-cols-3 gap-1.5">
-                <button
-                  disabled={running}
-                  data-active={scope === 'current'}
-                  onClick={() => setScope('current')}
-                  className="glass-pill-btn py-1.5 rounded-xl text-[11px]"
+              <select
+                value={enginePreference}
+                disabled={running}
+                onChange={(e) => setEnginePreference(e.target.value as OcrEnginePreference)}
+                className="obsidian-select w-full text-xs rounded-xl px-3 py-2"
+              >
+                <option value="auto" className="bg-[var(--bg-obsidian-elevated)] text-[var(--chrome-platinum)]">
+                  {lang === 'vi'
+                    ? `Tự động (${willAutoUseWinRt ? 'WinRT' : 'Tesseract'})`
+                    : `Auto (${willAutoUseWinRt ? 'WinRT' : 'Tesseract'})`}
+                </option>
+                <option
+                  value="winrt"
+                  disabled={!isDesktop || !winrtEnv.available}
+                  className="bg-[var(--bg-obsidian-elevated)] text-[var(--chrome-platinum)]"
                 >
-                  {t.ocr.scopeCurrent} ({activeTab.currentPage})
-                </button>
-                <button
-                  disabled={running}
-                  data-active={scope === 'range'}
-                  onClick={() => setScope('range')}
-                  className="glass-pill-btn py-1.5 rounded-xl text-[11px]"
-                >
-                  {lang === 'vi' ? 'Khoảng trang' : 'Range'}
-                </button>
-                <button
-                  disabled={running}
-                  data-active={scope === 'all'}
-                  onClick={() => setScope('all')}
-                  className="glass-pill-btn py-1.5 rounded-xl text-[11px]"
-                >
-                  {t.ocr.scopeAll} ({activePages.length})
-                </button>
-              </div>
-              {scope === 'range' && (
-                <input
-                  value={customRange}
-                  disabled={running}
-                  onChange={(e) => setCustomRange(e.target.value)}
-                  placeholder="1-3, 5"
-                  className="obsidian-input w-full rounded-xl px-2.5 py-1.5 text-xs font-mono text-[var(--accent-primary)]"
-                />
+                  {lang === 'vi' ? 'Windows WinRT (Bản địa)' : 'Windows WinRT (Native)'}
+                </option>
+                <option value="tesseract" className="bg-[var(--bg-obsidian-elevated)] text-[var(--chrome-platinum)]">
+                  Tesseract.js WASM (Offline)
+                </option>
+              </select>
+              {isDesktop && winrtEnv.available && !winrtEnv.hasVietnamese && language !== 'eng' && (
+                <div className="text-[10px] text-[#94A3B8] leading-snug">
+                  {lang === 'vi'
+                    ? 'Windows chưa có gói vi-VN — chế độ Tự động dùng Tesseract ngoại tuyến.'
+                    : 'No vi-VN Windows pack — Auto uses bundled offline Tesseract.'}
+                </div>
               )}
             </div>
+          </div>
+
+          <div className="glass-well rounded-2xl p-3.5 space-y-2">
+            <label className="text-[11px] uppercase tracking-wider text-[#94A3B8] block">
+              {t.ocr.scopeLabel}
+            </label>
+            <div className="grid grid-cols-3 gap-2">
+              <button
+                disabled={running}
+                data-active={scope === 'current'}
+                onClick={() => setScope('current')}
+                className="glass-pill-btn py-1.5 px-2.5 rounded-xl text-[11px]"
+              >
+                {t.ocr.scopeCurrent} ({activeTab.currentPage})
+              </button>
+              <button
+                disabled={running}
+                data-active={scope === 'range'}
+                onClick={() => setScope('range')}
+                className="glass-pill-btn py-1.5 px-2.5 rounded-xl text-[11px]"
+              >
+                {lang === 'vi' ? 'Khoảng trang' : 'Range'}
+              </button>
+              <button
+                disabled={running}
+                data-active={scope === 'all'}
+                onClick={() => setScope('all')}
+                className="glass-pill-btn py-1.5 px-2.5 rounded-xl text-[11px]"
+              >
+                {t.ocr.scopeAll} ({activePages.length})
+              </button>
+            </div>
+            {scope === 'range' && (
+              <input
+                value={customRange}
+                disabled={running}
+                onChange={(e) => setCustomRange(e.target.value)}
+                placeholder="1-3, 5"
+                className="obsidian-input w-full rounded-xl px-2.5 py-1.5 text-xs font-mono text-[var(--accent-primary)]"
+              />
+            )}
           </div>
 
           {running && progress && (
@@ -297,13 +366,20 @@ export const OcrStudioModal: React.FC = () => {
           </div>
 
           {results.length > 0 && (
-            <div className="flex items-center gap-2 text-xs text-emerald-400">
-              <CheckCircle2 className="w-4 h-4" />
-              <span>
-                {lang === 'vi'
-                  ? `Đã nhận diện ${results.reduce((acc, r) => acc + r.words.length, 0)} từ trên ${results.length} trang.`
-                  : `Recognized ${results.reduce((acc, r) => acc + r.words.length, 0)} words across ${results.length} page(s).`}
-              </span>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-emerald-400">
+              <div className="flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4" />
+                <span>
+                  {lang === 'vi'
+                    ? `Đã nhận diện ${results.reduce((acc, r) => acc + r.words.length, 0)} từ trên ${results.length} trang.`
+                    : `Recognized ${results.reduce((acc, r) => acc + r.words.length, 0)} words across ${results.length} page(s).`}
+                </span>
+              </div>
+              {results[0]?.engineName && (
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-[var(--surface-card)] border border-[var(--border-hairline)] text-[var(--accent-primary)]">
+                  {results[0].engineName}
+                </span>
+              )}
             </div>
           )}
         </div>

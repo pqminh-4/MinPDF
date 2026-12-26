@@ -49,7 +49,7 @@ export const SecurityMetadataModal: React.FC = () => {
     let cancelled = false;
     const activeBridge = getPlatformBridge();
     void Promise.all([
-      verifyPdfDigitalSignaturesAsync(activeTab.bytes),
+      verifyPdfDigitalSignaturesAsync(activeTab.bytes, activeTab.password),
       activeBridge.inspectEncryption(activeTab.bytes).catch(() => null),
     ]).then(([sigs, enc]) => {
       if (!cancelled) {
@@ -60,7 +60,7 @@ export const SecurityMetadataModal: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [activeModal, activeTab?.id, activeTab?.byteVersion, activeTab?.bytes]);
+  }, [activeModal, activeTab?.id, activeTab?.byteVersion, activeTab?.bytes, activeTab?.password]);
 
   if (activeModal !== 'security' || !activeTab) return null;
 
@@ -242,28 +242,80 @@ export const SecurityMetadataModal: React.FC = () => {
             ) : (
               <div className="grid grid-cols-1 gap-3">
                 {digitalSigs.map((sig) => {
-                  const ok = sig.signatureIntact && sig.coversWholeDocument;
+                  const status =
+                    sig.verificationStatus ??
+                    (sig.signatureIntact
+                      ? sig.coversWholeDocument
+                        ? sig.certificateSelfSigned
+                          ? 'selfSignedValid'
+                          : 'trustedValid'
+                        : 'modifiedAfterSigning'
+                      : 'invalid');
+                  const isValid = status === 'trustedValid' || status === 'selfSignedValid';
+                  const isWarn = status === 'modifiedAfterSigning' || status === 'legacyUnverified';
+                  const statusLabel =
+                    status === 'trustedValid'
+                      ? lang === 'vi'
+                        ? 'Hợp lệ & Tin cậy (CA)'
+                        : 'Valid & Trusted (CA)'
+                      : status === 'selfSignedValid'
+                      ? lang === 'vi'
+                        ? 'Hợp lệ (Tự ký)'
+                        : 'Valid (Self-Signed)'
+                      : status === 'modifiedAfterSigning'
+                      ? lang === 'vi'
+                        ? 'Đã sửa sau khi ký'
+                        : 'Modified After Signing'
+                      : status === 'legacyUnverified'
+                      ? lang === 'vi'
+                        ? 'Định dạng cũ chưa xác thực'
+                        : 'Legacy Unverified'
+                      : lang === 'vi'
+                      ? 'Không hợp lệ / Bị giả mạo'
+                      : 'Invalid / Tampered';
                   return (
                     <div
                       key={sig.id}
                       className={`rounded-2xl p-3.5 border text-xs space-y-1.5 ${
-                        ok
+                        isValid
                           ? 'bg-emerald-500/10 border-emerald-400/40'
+                          : isWarn
+                          ? 'bg-amber-500/10 border-amber-400/40'
                           : 'bg-rose-500/10 border-rose-400/45'
                       }`}
                     >
-                      <div className="flex items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="font-bold text-[#E2E8F0] flex items-center gap-1.5">
-                          {ok ? (
+                          {isValid ? (
                             <CheckCircle2 className="w-4 h-4 text-emerald-400" />
                           ) : (
-                            <ShieldAlert className="w-4 h-4 text-rose-400" />
+                            <ShieldAlert
+                              className={`w-4 h-4 ${isWarn ? 'text-amber-300' : 'text-rose-400'}`}
+                            />
                           )}
                           <span>{sig.signerName}</span>
                         </span>
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-[var(--surface-card)] border border-[var(--border-hairline)] text-[var(--accent-primary)]">
-                          {sig.subFilter}
-                        </span>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
+                              isValid
+                                ? 'bg-emerald-500/15 border-emerald-400/35 text-emerald-300'
+                                : isWarn
+                                ? 'bg-amber-500/15 border-amber-400/35 text-amber-300'
+                                : 'bg-rose-500/15 border-rose-400/35 text-rose-300'
+                            }`}
+                          >
+                            {statusLabel}
+                          </span>
+                          {sig.algorithm && (
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-[var(--surface-card)] border border-[var(--border-hairline)] text-[#CBD5E1]">
+                              {sig.algorithm}
+                            </span>
+                          )}
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-[var(--surface-card)] border border-[var(--border-hairline)] text-[var(--accent-primary)]">
+                            {sig.subFilter}
+                          </span>
+                        </div>
                       </div>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-1 text-[11px] text-[#CBD5E1]">
                         <div>
@@ -271,6 +323,22 @@ export const SecurityMetadataModal: React.FC = () => {
                           {sig.issuerName}
                           {sig.certificateSelfSigned && (
                             <span className="ml-1 text-amber-300">(Self-Signed)</span>
+                          )}
+                          {sig.chainVerified !== undefined && (
+                            <span
+                              className={`ml-1.5 text-[10px] font-mono ${
+                                sig.chainVerified ? 'text-emerald-300' : 'text-rose-300'
+                              }`}
+                            >
+                              {sig.chainVerified
+                                ? `• X.509 Chain OK (${sig.chainLength ?? 1})`
+                                : '• X.509 Chain Broken'}
+                            </span>
+                          )}
+                          {sig.certificateExpired && (
+                            <span className="ml-1.5 text-[10px] text-amber-300 font-semibold">
+                              • {lang === 'vi' ? 'Hết hạn' : 'Expired'}
+                            </span>
                           )}
                         </div>
                         {sig.signingTime && (
@@ -296,6 +364,9 @@ export const SecurityMetadataModal: React.FC = () => {
                         SHA-256: {sig.sha256Fingerprint || 'N/A'} • ByteRange: [
                         {sig.byteRange.join(', ')}]
                       </div>
+                      {sig.verificationDetail && !sig.error && (
+                        <div className="text-[11px] text-[#94A3B8]">{sig.verificationDetail}</div>
+                      )}
                       {sig.error && <div className="text-[11px] text-rose-300">{sig.error}</div>}
                     </div>
                   );

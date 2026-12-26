@@ -1,5 +1,6 @@
 pub mod font_commands;
 pub mod io_commands;
+pub mod ocr_commands;
 pub mod optimize_commands;
 pub mod redaction_commands;
 pub mod security_commands;

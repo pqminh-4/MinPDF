@@ -438,6 +438,18 @@ export function createWebAdapter(): PlatformBridge {
       return null;
     },
 
+    async parsePkcs12Native() {
+      return null;
+    },
+
+    async generatePkcs12Native() {
+      return null;
+    },
+
+    async signPdfWithPkcs12Native() {
+      return null;
+    },
+
     async prepareSignatureNative() {
       return null;
     },
@@ -447,6 +459,14 @@ export function createWebAdapter(): PlatformBridge {
     },
 
     async inspectSignaturesNative() {
+      return null;
+    },
+
+    async inspectWinRtOcrEnv() {
+      return { available: false, languages: [], hasVietnamese: false, hasEnglish: false };
+    },
+
+    async recognizePageWinRtOcr() {
       return null;
     },
 

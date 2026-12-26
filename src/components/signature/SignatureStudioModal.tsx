@@ -23,14 +23,17 @@ import {
 } from '@/services/fonts/fontRegistryService';
 import type { FontFamilyChoice } from '@/types/pdf';
 import {
-  generateSelfSignedPkcs12,
-  parsePkcs12Certificate,
+  generateSelfSignedPkcs12Async,
+  parsePkcs12CertificateAsync,
   signPdfWithPkcs12,
   type ParsedPkcs12Certificate,
 } from '@/services/pdf/digitalSignatureService';
 import { serializeEditedPdf } from '@/services/pdf/pdfSerializer';
 import { openPdfSourceAsTab } from '@/services/pdf/documentActions';
-import { getPlatformBridge } from '@/services/platform/platformBridge';
+import {
+  getPlatformBridge,
+  type SigningKeyAlgorithm,
+} from '@/services/platform/platformBridge';
 
 const INK_COLORS = ['#0F172A', '#1D4ED8', '#0284C7', '#BE123C'];
 
@@ -70,6 +73,9 @@ export const SignatureStudioModal: React.FC = () => {
   const [includeVisualSeal, setIncludeVisualSeal] = useState(true);
   const [genOrg, setGenOrg] = useState('MinPDF Studio');
   const [genPass, setGenPass] = useState('minpdf2026');
+  const [genAlgorithm, setGenAlgorithm] = useState<SigningKeyAlgorithm>(() =>
+    getPlatformBridge().isDesktop ? 'ecdsaP256' : 'rsa2048'
+  );
   const [signingBusy, setSigningBusy] = useState(false);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -216,7 +222,7 @@ export const SignatureStudioModal: React.FC = () => {
     setCertError('');
     if (p12Password) {
       try {
-        const parsed = parsePkcs12Certificate(bytes, p12Password);
+        const parsed = await parsePkcs12CertificateAsync(bytes, p12Password);
         setCertInfo(parsed);
       } catch {
         // Wait for user to type correct passphrase
@@ -224,10 +230,11 @@ export const SignatureStudioModal: React.FC = () => {
     }
   };
 
-  const handleUnlockP12 = () => {
+  const handleUnlockP12 = async () => {
     if (!p12Bytes) return;
+    setSigningBusy(true);
     try {
-      const parsed = parsePkcs12Certificate(p12Bytes, p12Password);
+      const parsed = await parsePkcs12CertificateAsync(p12Bytes, p12Password);
       setCertInfo(parsed);
       setCertError('');
     } catch (err) {
@@ -239,37 +246,40 @@ export const SignatureStudioModal: React.FC = () => {
           ? 'Sai mật khẩu hoặc tệp .p12/.pfx không hợp lệ'
           : 'Invalid passphrase or corrupted .p12/.pfx file'
       );
+    } finally {
+      setSigningBusy(false);
     }
   };
 
-  const handleGenerateSelfSignedP12 = () => {
+  const handleGenerateSelfSignedP12 = async () => {
     setSigningBusy(true);
     setCertError('');
-    setTimeout(() => {
-      try {
-        const pwd = genPass.trim() || 'minpdf2026';
-        const { p12Bytes: generated, info } = generateSelfSignedPkcs12({
-          commonName: signerName.trim() || 'MinPDF Signer',
-          organization: genOrg.trim() || 'MinPDF Studio',
-          password: pwd,
-          validityDays: 730,
-        });
-        setP12Bytes(generated);
-        setP12Name(`${(signerName.trim() || 'signer').replace(/\s+/g, '_')}.p12`);
-        setP12Password(pwd);
-        setCertInfo(info);
-        pushToast(
-          lang === 'vi'
-            ? 'Đã khởi tạo chứng thư X.509 RSA-2048 (.p12) thành công'
-            : 'Generated X.509 RSA-2048 (.p12) certificate',
-          'emerald'
-        );
-      } catch (err) {
-        setCertError(String(err));
-      } finally {
-        setSigningBusy(false);
-      }
-    }, 20);
+    await new Promise((r) => setTimeout(r, 15));
+    try {
+      const pwd = genPass.trim() || 'minpdf2026';
+      const { p12Bytes: generated, info } = await generateSelfSignedPkcs12Async({
+        commonName: signerName.trim() || 'MinPDF Signer',
+        organization: genOrg.trim() || 'MinPDF Studio',
+        algorithm: genAlgorithm,
+        password: pwd,
+        validityDays: 730,
+      });
+      setP12Bytes(generated);
+      setP12Name(`${(signerName.trim() || 'signer').replace(/\s+/g, '_')}.p12`);
+      setP12Password(pwd);
+      setCertInfo(info);
+      const algoLabel = info.algorithm || (genAlgorithm === 'ecdsaP256' ? 'ECDSA-P256' : 'RSA-2048');
+      pushToast(
+        lang === 'vi'
+          ? `Đã khởi tạo chứng thư X.509 ${algoLabel} (.p12) thành công`
+          : `Generated X.509 ${algoLabel} (.p12) certificate`,
+        'emerald'
+      );
+    } catch (err) {
+      setCertError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSigningBusy(false);
+    }
   };
 
   const handleDownloadGeneratedP12 = async () => {
@@ -597,12 +607,17 @@ export const SignatureStudioModal: React.FC = () => {
                     </div>
                   )}
 
-                  {/* Quick Self-Signed X.509 RSA-2048 Generator */}
+                  {/* Quick Self-Signed X.509 Generator (Pure Rust ECDSA-P256 / RSA-2048 on Desktop) */}
                   <div className="pt-2 border-t border-white/10 space-y-2">
-                    <div className="text-[11px] text-[#94A3B8]">
-                      {lang === 'vi'
-                        ? 'Hoặc tạo mới chứng thư X.509 RSA-2048 tự ký (Self-Signed .p12):'
-                        : 'Or generate a new RSA-2048 X.509 Self-Signed .p12 certificate:'}
+                    <div className="flex items-center justify-between gap-2 text-[11px] text-[#94A3B8]">
+                      <span>
+                        {lang === 'vi'
+                          ? 'Hoặc tạo mới chứng thư X.509 tự ký (Self-Signed .p12):'
+                          : 'Or generate a new X.509 Self-Signed .p12 certificate:'}
+                      </span>
+                      <span className="font-mono text-[10px] text-[var(--accent-primary)]">
+                        {getPlatformBridge().isDesktop ? 'Rust CMS' : 'Web RSA'}
+                      </span>
                     </div>
                     <div className="grid grid-cols-3 gap-1.5">
                       <input
@@ -625,9 +640,36 @@ export const SignatureStudioModal: React.FC = () => {
                         className="glass-well rounded-xl px-2.5 py-1.5 text-[11px] text-[#E2E8F0] focus:outline-none"
                       />
                     </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        disabled={!getPlatformBridge().isDesktop || signingBusy}
+                        data-active={genAlgorithm === 'ecdsaP256'}
+                        onClick={() => setGenAlgorithm('ecdsaP256')}
+                        title={
+                          getPlatformBridge().isDesktop
+                            ? 'Pure-Rust ECDSA P-256 (fast, compact)'
+                            : lang === 'vi'
+                            ? 'ECDSA P-256 khả dụng trên MinPDF Desktop (Rust)'
+                            : 'ECDSA P-256 requires MinPDF Desktop (Rust)'
+                        }
+                        className="glass-pill-btn py-1 rounded-xl text-[11px]"
+                      >
+                        ECDSA P-256 (Rust)
+                      </button>
+                      <button
+                        type="button"
+                        disabled={signingBusy}
+                        data-active={genAlgorithm === 'rsa2048'}
+                        onClick={() => setGenAlgorithm('rsa2048')}
+                        className="glass-pill-btn py-1 rounded-xl text-[11px]"
+                      >
+                        RSA-2048
+                      </button>
+                    </div>
                     <button
                       disabled={signingBusy}
-                      onClick={handleGenerateSelfSignedP12}
+                      onClick={() => void handleGenerateSelfSignedP12()}
                       className="glass-pill-btn w-full py-1.5 rounded-xl text-xs text-[var(--accent-primary)]"
                     >
                       <Sparkles className="w-3.5 h-3.5" />
@@ -635,8 +677,12 @@ export const SignatureStudioModal: React.FC = () => {
                         {signingBusy
                           ? '...'
                           : lang === 'vi'
-                          ? 'Khởi tạo chứng thư X.509 RSA-2048 (.p12)'
-                          : 'Generate RSA-2048 X.509 Certificate (.p12)'}
+                          ? `Khởi tạo chứng thư X.509 ${
+                              genAlgorithm === 'ecdsaP256' ? 'ECDSA P-256' : 'RSA-2048'
+                            } (.p12)`
+                          : `Generate ${
+                              genAlgorithm === 'ecdsaP256' ? 'ECDSA P-256' : 'RSA-2048'
+                            } X.509 Certificate (.p12)`}
                       </span>
                     </button>
                   </div>
@@ -645,7 +691,17 @@ export const SignatureStudioModal: React.FC = () => {
 
                   {certInfo && (
                     <div className="rounded-xl bg-emerald-500/10 border border-emerald-400/35 p-2.5 text-[11px] space-y-0.5 text-emerald-200">
-                      <div className="font-semibold">Subject: {certInfo.subjectName}</div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold truncate">Subject: {certInfo.subjectName}</span>
+                        {certInfo.algorithm && (
+                          <span className="px-1.5 py-0.5 rounded bg-[var(--surface-card)] border border-[var(--border-hairline)] font-mono text-[10px] text-[var(--accent-primary)] shrink-0">
+                            {certInfo.algorithm}
+                            {certInfo.chainLength && certInfo.chainLength > 1
+                              ? ` • ${certInfo.chainLength} certs`
+                              : ''}
+                          </span>
+                        )}
+                      </div>
                       <div className="opacity-85">Issuer: {certInfo.issuerName}</div>
                       <div className="font-mono text-[10px] opacity-75 truncate">
                         SHA-256: {certInfo.sha256Fingerprint}

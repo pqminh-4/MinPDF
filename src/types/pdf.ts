@@ -317,6 +317,7 @@ export interface OcrPageResult {
   words: OcrWordBox[];
   language: string;
   confidence: number;
+  engineName?: string;
 }
 
 export interface AddedAttachmentItem {
@@ -350,6 +351,13 @@ export interface PdfSecurityConfig {
   allowAnnotate: boolean;
 }
 
+export type SignatureVerificationStatus =
+  | 'trustedValid'
+  | 'selfSignedValid'
+  | 'modifiedAfterSigning'
+  | 'legacyUnverified'
+  | 'invalid';
+
 export interface DigitalSignatureVerification {
   id: string;
   fieldName: string;
@@ -369,6 +377,12 @@ export interface DigitalSignatureVerification {
   signatureIntact: boolean;
   certificateSelfSigned: boolean;
   sha256Fingerprint: string;
+  verificationStatus?: SignatureVerificationStatus;
+  verificationDetail?: string;
+  algorithm?: string;
+  chainVerified?: boolean;
+  chainLength?: number;
+  certificateExpired?: boolean;
   error?: string;
 }
 

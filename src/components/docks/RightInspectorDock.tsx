@@ -164,13 +164,13 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = ({ onJumpTo
       return;
     }
     let cancelled = false;
-    void verifyPdfDigitalSignaturesAsync(activeTab.bytes).then((sigs) => {
+    void verifyPdfDigitalSignaturesAsync(activeTab.bytes, activeTab.password).then((sigs) => {
       if (!cancelled) setDigitalSigs(sigs);
     });
     return () => {
       cancelled = true;
     };
-  }, [activeTab?.id, activeTab?.byteVersion, activeTab?.bytes]);
+  }, [activeTab?.id, activeTab?.byteVersion, activeTab?.bytes, activeTab?.password]);
 
   if (!activeTab) return null;
 
@@ -1586,35 +1586,66 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = ({ onJumpTo
                   </p>
                 ) : (
                   <div className="space-y-1.5">
-                    {digitalSigs.map((sig) => (
-                      <div
-                        key={sig.id}
-                        className={`rounded-xl p-2.5 border text-[11px] ${
-                          sig.signatureIntact && sig.coversWholeDocument
-                            ? 'bg-emerald-500/10 border-emerald-400/35 text-emerald-200'
-                            : 'bg-rose-500/10 border-rose-400/35 text-rose-200'
-                        }`}
-                      >
-                        <div className="font-semibold truncate flex items-center gap-1.5">
-                          <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                          <span className="truncate">{sig.signerName}</span>
+                    {digitalSigs.map((sig) => {
+                      const status =
+                        sig.verificationStatus ??
+                        (sig.signatureIntact
+                          ? sig.coversWholeDocument
+                            ? sig.certificateSelfSigned
+                              ? 'selfSignedValid'
+                              : 'trustedValid'
+                            : 'modifiedAfterSigning'
+                          : 'invalid');
+                      const isValid = status === 'trustedValid' || status === 'selfSignedValid';
+                      const isWarn =
+                        status === 'modifiedAfterSigning' || status === 'legacyUnverified';
+                      const statusText =
+                        status === 'trustedValid'
+                          ? lang === 'vi'
+                            ? 'Hợp lệ & Tin cậy'
+                            : 'Trusted & Valid'
+                          : status === 'selfSignedValid'
+                          ? lang === 'vi'
+                            ? 'Hợp lệ (Tự ký)'
+                            : 'Valid (Self-Signed)'
+                          : status === 'modifiedAfterSigning'
+                          ? lang === 'vi'
+                            ? 'Đã sửa sau khi ký'
+                            : 'Modified after signing'
+                          : status === 'legacyUnverified'
+                          ? lang === 'vi'
+                            ? 'Chưa xác thực'
+                            : 'Legacy unverified'
+                          : lang === 'vi'
+                          ? 'Chữ ký không hợp lệ'
+                          : 'Invalid signature';
+                      return (
+                        <div
+                          key={sig.id}
+                          className={`rounded-xl p-2.5 border text-[11px] ${
+                            isValid
+                              ? 'bg-emerald-500/10 border-emerald-400/35 text-emerald-200'
+                              : isWarn
+                              ? 'bg-amber-500/10 border-amber-400/35 text-amber-300'
+                              : 'bg-rose-500/10 border-rose-400/35 text-rose-200'
+                          }`}
+                        >
+                          <div className="font-semibold truncate flex items-center gap-1.5">
+                            <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                            <span className="truncate">{sig.signerName}</span>
+                          </div>
+                          <div className="text-[10px] opacity-85 mt-0.5">
+                            {sig.isPades ? 'PAdES-B-B' : 'PKCS#7'}
+                            {sig.algorithm ? ` (${sig.algorithm})` : ''} • {statusText}
+                            {sig.chainVerified !== undefined
+                              ? sig.chainVerified
+                                ? ' • X.509 OK'
+                                : ' • Chain Err'
+                              : ''}
+                          </div>
                         </div>
-                        <div className="text-[10px] opacity-80 mt-0.5">
-                          {sig.isPades ? 'PAdES-B-B' : 'PKCS#7'} •{' '}
-                          {sig.signatureIntact
-                            ? sig.coversWholeDocument
-                              ? lang === 'vi'
-                                ? 'Hợp lệ & Nguyên vẹn'
-                                : 'Valid & Intact'
-                              : lang === 'vi'
-                              ? 'Đã sửa sau khi ký'
-                              : 'Modified after signing'
-                            : lang === 'vi'
-                            ? 'Chữ ký không hợp lệ'
-                            : 'Invalid signature'}
-                        </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
                 <button
