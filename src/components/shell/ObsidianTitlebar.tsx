@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Columns2,
   Command,
@@ -14,6 +14,7 @@ import {
   Layers,
   Maximize2,
   Minus,
+  Moon,
   Plus,
   Printer,
   Redo2,
@@ -21,6 +22,7 @@ import {
   Search,
   ShieldAlert,
   Sparkles,
+  Sun,
   Undo2,
   X,
 } from 'lucide-react';
@@ -72,6 +74,24 @@ export const ObsidianTitlebar: React.FC<ObsidianTitlebarProps> = ({ onPasswordPr
   const checkForUpdates = useUpdateStore((s) => s.checkForUpdates);
 
   const [dragTabIdx, setDragTabIdx] = useState<number | null>(null);
+  const [surfaceTheme, setSurfaceTheme] = useState<'dark' | 'light'>(() => {
+    try {
+      return window.localStorage.getItem('minpdf-ui-theme') === 'light' ? 'light' : 'dark';
+    } catch {
+      return 'dark';
+    }
+  });
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', surfaceTheme);
+    document.documentElement.classList.toggle('dark', surfaceTheme === 'dark');
+    try {
+      window.localStorage.setItem('minpdf-ui-theme', surfaceTheme);
+    } catch {
+      // ignore
+    }
+  }, [surfaceTheme]);
+
   const activeTab = useActiveTab();
 
   const modes: Array<{ id: WorkspaceMode; label: string; icon: React.ReactNode }> = [
@@ -123,7 +143,7 @@ export const ObsidianTitlebar: React.FC<ObsidianTitlebarProps> = ({ onPasswordPr
             <MinPdfLogo
               variant="lockup"
               size={25}
-              subtitle={bridge.isDesktop ? 'Obsidian Rust' : 'Obsidian Studio'}
+              subtitle={bridge.isDesktop ? 'Rust Core' : 'Editorial Studio'}
             />
           </div>
         ) : (
@@ -149,22 +169,22 @@ export const ObsidianTitlebar: React.FC<ObsidianTitlebarProps> = ({ onPasswordPr
                     }}
                     onClick={() => setActiveTab(tab.id)}
                     title={tab.name}
-                    className={`group flex items-center gap-1.5 h-7 px-2.5 rounded-lg text-[11.5px] font-medium max-w-[180px] shrink-0 transition-all border ${
+                    className={`group flex items-center gap-1.5 h-7 px-2.5 rounded-lg text-[11.5px] font-medium max-w-[180px] shrink-0 border ${
                       isActive
-                        ? 'bg-white/[0.085] text-[#F8FAFC] border-white/[0.11] shadow-[inset_0_1px_0_rgba(255,255,255,0.16)]'
-                        : 'bg-transparent text-[#94A3B8] border-transparent hover:bg-white/[0.045] hover:text-[#E2E8F0]'
+                        ? 'bg-[var(--surface-hover)] text-[var(--chrome-platinum)] border-[var(--border-strong)]'
+                        : 'bg-transparent text-[var(--chrome-secondary)] border-transparent hover:bg-[var(--surface-subtle)] hover:text-[var(--chrome-platinum)]'
                     }`}
                   >
                     <FileText
                       className={`w-3.5 h-3.5 shrink-0 ${
-                        isActive ? 'text-[#22D3EE]' : 'text-[#64748B]'
+                        isActive ? 'text-[var(--accent-primary-soft)]' : 'text-[var(--chrome-muted)]'
                       }`}
                     />
                     <span className="truncate">{tab.name}</span>
                     {tab.isDirty && (
                       <span
                         title={t.app.unsaved}
-                        className="w-1.5 h-1.5 rounded-full bg-[#22D3EE] shadow-[0_0_8px_#22D3EE] shrink-0"
+                        className="w-1.5 h-1.5 rounded-full bg-[var(--accent-primary)] shrink-0"
                       />
                     )}
                     <span
@@ -211,7 +231,7 @@ export const ObsidianTitlebar: React.FC<ObsidianTitlebarProps> = ({ onPasswordPr
                 title={`${m.label} (${MODE_SHORTCUT_HINT[m.id]})`}
                 className="glass-ghost-btn h-7 px-2 xl:px-2.5 rounded-[9px] text-[11.5px] font-medium shrink-0"
               >
-                <span className={isActive ? 'text-[#22D3EE]' : 'text-current'}>{m.icon}</span>
+                <span className={isActive ? 'text-[var(--accent-primary-soft)]' : 'text-current'}>{m.icon}</span>
                 <span className="hidden lg:inline">{m.label}</span>
               </button>
             );
@@ -246,7 +266,7 @@ export const ObsidianTitlebar: React.FC<ObsidianTitlebarProps> = ({ onPasswordPr
               title={`${t.app.save} (Ctrl+S)`}
               className="glass-ghost-btn h-7 px-2 rounded-lg text-[11.5px] font-medium"
             >
-              <Save className={`w-3.5 h-3.5 ${activeTab.isDirty ? 'text-[#22D3EE]' : ''}`} />
+              <Save className={`w-3.5 h-3.5 ${activeTab.isDirty ? 'text-[var(--accent-primary-soft)]' : ''}`} />
               <span className="hidden 2xl:inline">
                 {isSaving ? t.app.saving : t.app.save}
               </span>
@@ -264,7 +284,7 @@ export const ObsidianTitlebar: React.FC<ObsidianTitlebarProps> = ({ onPasswordPr
               title={`${t.app.splitView} (Ctrl+\\)`}
               className="glass-ghost-btn w-7 h-7 rounded-lg"
             >
-              <Columns2 className={`w-3.5 h-3.5 ${splitView ? 'text-[#22D3EE]' : ''}`} />
+              <Columns2 className={`w-3.5 h-3.5 ${splitView ? 'text-[var(--accent-primary-soft)]' : ''}`} />
             </button>
 
             <div className="w-px h-3.5 bg-white/[0.09] mx-1" />
@@ -294,7 +314,7 @@ export const ObsidianTitlebar: React.FC<ObsidianTitlebarProps> = ({ onPasswordPr
             onClick={handleOpenDialog}
             className="glass-ghost-btn h-7 px-2.5 rounded-lg text-xs font-medium"
           >
-            <FolderOpen className="w-3.5 h-3.5 text-[#22D3EE]" />
+            <FolderOpen className="w-3.5 h-3.5 text-[var(--accent-primary-soft)]" />
             <span>{t.app.openPdf}</span>
           </button>
         )}
@@ -306,10 +326,10 @@ export const ObsidianTitlebar: React.FC<ObsidianTitlebarProps> = ({ onPasswordPr
             onClick={openUpdateModal}
             data-active="true"
             title={t.updater.updateBadgeTitle}
-            className="glass-ghost-btn h-7 px-2 rounded-lg text-[11px] font-semibold text-[#22D3EE]"
+            className="glass-ghost-btn h-7 px-2 rounded-lg text-[11px] font-semibold text-[var(--accent-primary-soft)]"
           >
-            <span className="w-1.5 h-1.5 rounded-full bg-[#22D3EE] animate-pulse" />
-            <Download className="w-3.5 h-3.5 text-[#22D3EE]" />
+            <span className="w-1.5 h-1.5 rounded-full bg-[var(--accent-primary)] animate-pulse" />
+            <Download className="w-3.5 h-3.5 text-[var(--accent-primary-soft)]" />
             <span className="hidden md:inline font-mono tabular-nums">v{availableVersion}</span>
           </button>
         ) : (
@@ -320,11 +340,25 @@ export const ObsidianTitlebar: React.FC<ObsidianTitlebarProps> = ({ onPasswordPr
           >
             <Download
               className={`w-3.5 h-3.5 ${
-                updateStatus === 'checking' ? 'text-[#22D3EE] animate-bounce' : ''
+                updateStatus === 'checking' ? 'text-[var(--accent-primary-soft)] animate-bounce' : ''
               }`}
             />
           </button>
         )}
+
+        <button
+          type="button"
+          onClick={() => setSurfaceTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
+          title={surfaceTheme === 'dark' ? 'Warm Paper Light' : 'Espresso Slate Dark'}
+          aria-label="Toggle Light/Dark theme"
+          className="glass-ghost-btn w-7 h-7 rounded-lg"
+        >
+          {surfaceTheme === 'dark' ? (
+            <Sun className="w-3.5 h-3.5 text-amber-400" />
+          ) : (
+            <Moon className="w-3.5 h-3.5 text-[#5a534a]" />
+          )}
+        </button>
 
         <button
           onClick={() => setActiveModal('shortcuts')}

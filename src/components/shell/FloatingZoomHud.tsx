@@ -74,7 +74,7 @@ export const FloatingZoomHud: React.FC<FloatingZoomHudProps> = ({ onJumpToPage }
 
   return (
     <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 pointer-events-none">
-      <div className="glass-modal rounded-full h-9 px-2 flex items-center gap-0.5 pointer-events-auto [&_button.glass-ghost-btn:not([data-active='true'])]:text-[#CBD5E1]">
+      <div className="glass-modal rounded-full h-9 px-2 flex items-center gap-0.5 pointer-events-auto">
         {/* Page Navigation */}
         <button
           onClick={() => onJumpToPage(Math.max(1, activeTab.currentPage - 1))}

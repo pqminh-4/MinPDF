@@ -80,7 +80,7 @@ export const FloatingModeToolbar: React.FC<FloatingModeToolbarProps> = ({
           opts?.compact ? 'w-7 px-0' : 'px-2.5'
         }`}
       >
-        <span className={isActive ? 'text-[#22D3EE]' : 'text-current'}>{icon}</span>
+        <span className={isActive ? 'text-[var(--accent-primary-soft)]' : 'text-current'}>{icon}</span>
         {!opts?.compact && <span className="hidden md:inline">{label}</span>}
       </button>
     );

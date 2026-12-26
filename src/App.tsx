@@ -654,15 +654,15 @@ export const App: React.FC = () => {
   };
 
   const toneDot = {
-    cyan: 'bg-[#22D3EE] shadow-[0_0_8px_#22D3EE]',
-    emerald: 'bg-emerald-400 shadow-[0_0_8px_#34D399]',
-    amber: 'bg-amber-400 shadow-[0_0_8px_#FBBF24]',
-    rose: 'bg-rose-400 shadow-[0_0_8px_#FB7185]',
+    cyan: 'bg-[var(--accent-primary)]',
+    emerald: 'bg-emerald-500',
+    amber: 'bg-amber-500',
+    rose: 'bg-rose-500',
   };
 
   return (
     <div
-      className="obsidian-stage h-screen w-screen flex flex-col overflow-hidden text-[#F1F5F9]"
+      className="obsidian-stage h-screen w-screen flex flex-col overflow-hidden text-[var(--chrome-platinum)]"
       onDragOver={(e) => e.preventDefault()}
       onDrop={handleWorkspaceDrop}
     >
@@ -701,13 +701,13 @@ export const App: React.FC = () => {
 
       {/* Desktop Native Drag-Drop Overlay */}
       {desktopDragHover && (
-        <div className="fixed inset-0 z-60 bg-[#03050A]/76 backdrop-blur-md flex items-center justify-center pointer-events-none animate-glass-in">
-          <div className="obsidian-drop-portal glass-modal rounded-[28px] px-12 py-10 flex flex-col items-center gap-3.5" data-drag-over="true">
-            <div className="w-14 h-14 rounded-2xl bg-[#22D3EE]/12 border border-[#22D3EE]/35 flex items-center justify-center">
-              <UploadCloud className="w-7 h-7 text-[#22D3EE]" />
+        <div className="fixed inset-0 z-60 bg-black/55 backdrop-blur-md flex items-center justify-center pointer-events-none animate-glass-in">
+          <div className="obsidian-drop-portal glass-modal rounded-[24px] px-12 py-10 flex flex-col items-center gap-3.5" data-drag-over="true">
+            <div className="w-14 h-14 rounded-2xl bg-[var(--accent-primary-bg)] border border-[var(--border-accent)] flex items-center justify-center">
+              <UploadCloud className="w-7 h-7 text-[var(--accent-primary-soft)]" />
             </div>
-            <div className="text-base font-semibold text-[#F8FAFC]">Drop PDF files to open</div>
-            <div className="text-xs text-[#94A3B8]">MinPDF Studio • Instant Local Load</div>
+            <div className="text-base font-semibold text-[var(--chrome-platinum)]">Drop PDF files to open</div>
+            <div className="text-xs text-[var(--chrome-secondary)]">MinPDF Studio • Instant Local Load</div>
           </div>
         </div>
       )}
@@ -737,7 +737,7 @@ export const App: React.FC = () => {
           <div
             key={toast.id}
             onClick={() => dismissToast(toast.id)}
-            className="glass-modal pointer-events-auto cursor-pointer px-3.5 py-2 rounded-xl text-xs font-medium text-[#F1F5F9] flex items-center gap-2.5 animate-glass-in"
+            className="glass-modal pointer-events-auto cursor-pointer px-3.5 py-2 rounded-xl text-xs font-medium text-[var(--chrome-platinum)] flex items-center gap-2.5 animate-glass-in"
           >
             <span className={`w-2 h-2 rounded-full shrink-0 ${toneDot[toast.tone]}`} />
             <span>{toast.message}</span>

@@ -45,11 +45,13 @@ fn decode_name_bytes(platform_id: u16, encoding_id: u16, raw: &[u8]) -> Option<S
         return None;
     }
     if platform_id == 0 || (platform_id == 3 && (encoding_id == 1 || encoding_id == 10)) {
-        if raw.len() % 2 != 0 {
+        if !raw.len().is_multiple_of(2) {
             return None;
         }
         let u16s: Vec<u16> = raw
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|c| u16::from_be_bytes([c[0], c[1]]))
             .collect();
         let s = String::from_utf16_lossy(&u16s).trim().replace('\0', "");
@@ -127,7 +129,7 @@ pub fn parse_sfnt_metadata_from_file(path: &Path) -> Option<ParsedFontMeta> {
         }
     }
 
-    if name_offset == 0 || name_length < 6 || name_length > 2 * 1024 * 1024 {
+    if name_offset == 0 || !(6..=2 * 1024 * 1024).contains(&name_length) {
         return None;
     }
 

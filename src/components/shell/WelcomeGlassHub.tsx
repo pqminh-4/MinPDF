@@ -144,72 +144,68 @@ export const WelcomeGlassHub: React.FC<WelcomeGlassHubProps> = ({ onPasswordProm
       onDragLeave={() => setIsDragOver(false)}
       onDrop={handleDrop}
     >
-      {/* Subtle Ambient Refraction Halo Behind Studio Canvas */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[820px] h-[460px] rounded-full bg-gradient-to-tr from-[#22D3EE]/[0.05] via-[#3B82F6]/[0.05] to-transparent blur-3xl"
-      />
-
-      <div className="relative w-full max-w-[1180px] grid grid-cols-1 lg:grid-cols-12 gap-6 animate-glass-in">
-        {/* Left Zone (7/12): Editorial Brand Hero & Optical Drop Portal */}
-        <section className="glass-island lg:col-span-7 rounded-[28px] p-8 lg:p-9 flex flex-col justify-between min-h-[500px]">
+      <div className="relative w-full max-w-[1160px] grid grid-cols-1 lg:grid-cols-12 gap-6 animate-glass-in">
+        {/* Left Zone (7/12): Editorial Desk Hero & Document Drop Portal */}
+        <section className="glass-island lg:col-span-7 rounded-[24px] p-7 lg:p-8 flex flex-col justify-between min-h-[490px]">
           <div>
-            {/* Quiet Smoked Status Eyebrow */}
+            {/* Editorial Engine Badge */}
             <div className="mb-5">
-              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/[0.04] border border-white/[0.08] text-[11px] font-medium text-[#CBD5E1]">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#22D3EE] shadow-[0_0_8px_#22D3EE]" />
-                <Cpu className="w-3.5 h-3.5 text-[#94A3B8]" />
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[var(--surface-subtle)] border border-[var(--border-hairline)] text-[11px] font-medium text-[var(--chrome-secondary)]">
+                <span className="w-1.5 h-1.5 rounded-full bg-[var(--accent-primary)]" />
+                <Cpu className="w-3.5 h-3.5 text-[var(--accent-primary-soft)]" />
                 <span>{bridge.isDesktop ? t.app.desktopEngine : t.app.webEngine}</span>
-                <span className="text-white/20">•</span>
-                <span className="font-mono tabular-nums text-[#94A3B8]">v{currentVersion}</span>
+                <span className="opacity-35">•</span>
+                <span className="font-mono tabular-nums text-[var(--chrome-muted)]">
+                  v{currentVersion}
+                </span>
               </div>
             </div>
 
             <MinPdfLogo
               variant="hero"
-              size={60}
+              size={56}
               subtitle={
                 bridge.isDesktop
-                  ? 'Rust Native • Liquid Glass Studio'
-                  : 'Web / PWA • Liquid Glass Studio'
+                  ? 'Rust minpdf-core • Editorial PDF Studio'
+                  : 'Web / PWA • Editorial PDF Studio'
               }
             />
 
-            <p className="mt-4 text-[13.5px] text-[#94A3B8] leading-relaxed max-w-xl">
+            <p className="mt-4 text-[13.5px] text-[var(--chrome-secondary)] leading-relaxed max-w-xl">
               {t.app.dragDropHint}
             </p>
           </div>
 
-          {/* Centerpiece Optical Drop Portal */}
+          {/* Centerpiece Tactile Drop Portal */}
           <div
             onClick={handleOpenDialog}
             data-drag-over={isDragOver}
-            className="obsidian-drop-portal my-7 flex-1 min-h-[196px] rounded-[22px] p-7 cursor-pointer flex flex-col items-center justify-center text-center group"
+            className="obsidian-drop-portal my-6 flex-1 min-h-[190px] rounded-[20px] p-6 cursor-pointer flex flex-col items-center justify-center text-center group"
           >
-            <div className="w-14 h-14 rounded-2xl bg-white/[0.045] border border-white/[0.10] group-hover:border-[#22D3EE]/45 group-hover:bg-[#22D3EE]/12 flex items-center justify-center mb-4 transition-all duration-300 shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]">
-              <UploadCloud className="w-6 h-6 text-[#CBD5E1] group-hover:text-[#22D3EE] group-hover:-translate-y-0.5 transition-all duration-200" />
+            <div className="w-13 h-13 rounded-2xl bg-[var(--accent-primary-bg)] border border-[var(--border-accent)] flex items-center justify-center mb-3.5">
+              <UploadCloud className="w-6 h-6 text-[var(--accent-primary-soft)] group-hover:-translate-y-0.5 transition-transform duration-200" />
             </div>
-            <div className="text-[15px] font-semibold text-[#F8FAFC] tracking-tight">
+            <div className="text-[15px] font-semibold text-[var(--chrome-platinum)] tracking-tight">
               {isDragOver
                 ? lang === 'vi'
                   ? 'Thả tệp PDF để mở ngay'
                   : 'Release to open PDF files'
                 : t.app.openPdf}
             </div>
-            <div className="text-xs text-[#64748B] mt-1.5">
+            <div className="text-xs text-[var(--chrome-muted)] mt-1.5">
               {lang === 'vi'
-                ? 'Hỗ trợ PDF 1.0 – 2.0 • Kéo thả nhiều tệp • Xử lý ngoại tuyến 100%'
-                : 'PDF 1.0 – 2.0 • Multi-file Drag & Drop • 100% Local Processing'}
+                ? 'Hỗ trợ PDF 1.0 – 2.0 • AES-256 & PAdES • Xử lý ngoại tuyến 100%'
+                : 'PDF 1.0 – 2.0 • AES-256 & PAdES • 100% Local Processing'}
             </div>
 
             <div className="flex flex-wrap items-center justify-center gap-2 mt-4">
-              <span className="px-2 py-0.5 rounded-md bg-white/[0.04] border border-white/[0.07] text-[10px] font-mono text-[#94A3B8]">
+              <span className="px-2 py-0.5 rounded-md bg-[var(--surface-subtle)] border border-[var(--border-hairline)] text-[10px] font-mono text-[var(--chrome-secondary)]">
                 Ctrl+O
               </span>
-              <span className="px-2 py-0.5 rounded-md bg-white/[0.04] border border-white/[0.07] text-[10px] font-mono text-[#94A3B8]">
+              <span className="px-2 py-0.5 rounded-md bg-[var(--surface-subtle)] border border-[var(--border-hairline)] text-[10px] font-mono text-[var(--chrome-secondary)]">
                 Ctrl+K
               </span>
-              <span className="px-2 py-0.5 rounded-md bg-white/[0.04] border border-white/[0.07] text-[10px] font-mono text-[#94A3B8]">
+              <span className="px-2 py-0.5 rounded-md bg-[var(--surface-subtle)] border border-[var(--border-hairline)] text-[10px] font-mono text-[var(--chrome-secondary)]">
                 F5 {t.app.presentation}
               </span>
               <button
@@ -218,7 +214,7 @@ export const WelcomeGlassHub: React.FC<WelcomeGlassHubProps> = ({ onPasswordProm
                   e.stopPropagation();
                   setActiveModal('shortcuts');
                 }}
-                className="px-2 py-0.5 rounded-md bg-white/[0.04] hover:bg-[#22D3EE]/12 border border-white/[0.08] hover:border-[#22D3EE]/35 text-[10px] font-mono text-[#CBD5E1] hover:text-[#22D3EE] transition"
+                className="px-2 py-0.5 rounded-md bg-[var(--accent-primary-bg)] border border-[var(--border-accent)] text-[10px] font-mono text-[var(--accent-primary-soft)] hover:brightness-110"
               >
                 ? {lang === 'vi' ? 'Phím tắt' : 'Shortcuts'}
               </button>
@@ -241,27 +237,27 @@ export const WelcomeGlassHub: React.FC<WelcomeGlassHubProps> = ({ onPasswordProm
                 disabled={busySample}
                 className="glass-pill-btn h-10 px-4 rounded-xl text-[13px] font-medium"
               >
-                <Sparkles className="w-4 h-4 text-[#22D3EE]" />
+                <Sparkles className="w-4 h-4 text-[var(--accent-primary-soft)]" />
                 <span>{t.app.createSample}</span>
               </button>
             </div>
 
-            <div className="hidden sm:inline-flex items-center gap-1.5 text-[11px] text-[#64748B]">
-              <ShieldCheck className="w-3.5 h-3.5 text-[#94A3B8]" />
+            <div className="hidden sm:inline-flex items-center gap-1.5 text-[11px] text-[var(--chrome-muted)]">
+              <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
               <span>{lang === 'vi' ? 'Bảo mật nội bộ' : 'Private & Offline'}</span>
             </div>
           </div>
         </section>
 
-        {/* Right Zone (5/12): Studio Bento (Quick Tools + Recent Documents) */}
+        {/* Right Zone (5/12): Editorial Bento (Quick Tools + Recent Documents) */}
         <div className="lg:col-span-5 flex flex-col gap-5">
-          {/* Quick Studio Actions */}
-          <section className="glass-island rounded-[24px] p-6">
+          {/* Quick Studio Actions with macOS Semantic Muted Icons */}
+          <section className="glass-island rounded-[22px] p-6">
             <div className="flex items-center justify-between mb-4">
-              <h2 className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#94A3B8]">
+              <h2 className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--chrome-secondary)]">
                 {t.app.quickActions}
               </h2>
-              <span className="text-[10px] font-mono text-[#64748B]">4 TOOLS</span>
+              <span className="text-[10px] font-mono text-[var(--chrome-muted)]">4 TOOLS</span>
             </div>
 
             <div className="grid grid-cols-2 gap-3">
@@ -269,79 +265,81 @@ export const WelcomeGlassHub: React.FC<WelcomeGlassHubProps> = ({ onPasswordProm
                 onClick={() => setActiveModal('mergeSplit')}
                 className="studio-action-tile rounded-2xl p-4 text-left group"
               >
-                <div className="w-9 h-9 rounded-xl bg-white/[0.04] border border-white/[0.08] group-hover:border-[#22D3EE]/40 group-hover:bg-[#22D3EE]/12 flex items-center justify-center mb-3 transition">
-                  <GitMerge className="w-4 h-4 text-[#CBD5E1] group-hover:text-[#22D3EE] transition" />
+                <div className="w-9 h-9 rounded-xl bg-amber-500/12 border border-amber-500/25 flex items-center justify-center mb-3">
+                  <GitMerge className="w-4 h-4 text-amber-500" />
                 </div>
-                <div className="text-[12.5px] font-semibold text-[#F1F5F9] leading-snug">
+                <div className="text-[12.5px] font-semibold text-[var(--chrome-platinum)] leading-snug">
                   {t.app.mergeAction}
                 </div>
-                <div className="text-[11px] text-[#64748B] mt-0.5">Rust lopdf</div>
+                <div className="text-[11px] text-[var(--chrome-muted)] mt-0.5">Rust minpdf-core</div>
               </button>
 
               <button
                 onClick={handleImagesToPdf}
                 className="studio-action-tile rounded-2xl p-4 text-left group"
               >
-                <div className="w-9 h-9 rounded-xl bg-white/[0.04] border border-white/[0.08] group-hover:border-[#3B82F6]/45 group-hover:bg-[#3B82F6]/12 flex items-center justify-center mb-3 transition">
-                  <ImagePlus className="w-4 h-4 text-[#CBD5E1] group-hover:text-[#3B82F6] transition" />
+                <div className="w-9 h-9 rounded-xl bg-sky-500/12 border border-sky-500/25 flex items-center justify-center mb-3">
+                  <ImagePlus className="w-4 h-4 text-sky-500" />
                 </div>
-                <div className="text-[12.5px] font-semibold text-[#F1F5F9] leading-snug">
+                <div className="text-[12.5px] font-semibold text-[var(--chrome-platinum)] leading-snug">
                   {t.app.imagesToPdfAction}
                 </div>
-                <div className="text-[11px] text-[#64748B] mt-0.5">PNG / JPG / WebP</div>
+                <div className="text-[11px] text-[var(--chrome-muted)] mt-0.5">PNG / JPG / WebP</div>
               </button>
 
               <button
                 onClick={() => openAndLaunchModal('ocr')}
                 className="studio-action-tile rounded-2xl p-4 text-left group"
               >
-                <div className="w-9 h-9 rounded-xl bg-white/[0.04] border border-white/[0.08] group-hover:border-emerald-400/40 group-hover:bg-emerald-500/12 flex items-center justify-center mb-3 transition">
-                  <ScanText className="w-4 h-4 text-[#CBD5E1] group-hover:text-emerald-400 transition" />
+                <div className="w-9 h-9 rounded-xl bg-emerald-500/12 border border-emerald-500/25 flex items-center justify-center mb-3">
+                  <ScanText className="w-4 h-4 text-emerald-500" />
                 </div>
-                <div className="text-[12.5px] font-semibold text-[#F1F5F9] leading-snug">
+                <div className="text-[12.5px] font-semibold text-[var(--chrome-platinum)] leading-snug">
                   {t.app.ocrAction}
                 </div>
-                <div className="text-[11px] text-[#64748B] mt-0.5">vie + eng offline</div>
+                <div className="text-[11px] text-[var(--chrome-muted)] mt-0.5">vie + eng offline</div>
               </button>
 
               <button
                 onClick={() => openAndLaunchModal('convert')}
                 className="studio-action-tile rounded-2xl p-4 text-left group"
               >
-                <div className="w-9 h-9 rounded-xl bg-white/[0.04] border border-white/[0.08] group-hover:border-amber-400/40 group-hover:bg-amber-500/12 flex items-center justify-center mb-3 transition">
-                  <Minimize2 className="w-4 h-4 text-[#CBD5E1] group-hover:text-amber-300 transition" />
+                <div className="w-9 h-9 rounded-xl bg-rose-500/12 border border-rose-500/25 flex items-center justify-center mb-3">
+                  <Minimize2 className="w-4 h-4 text-rose-500" />
                 </div>
-                <div className="text-[12.5px] font-semibold text-[#F1F5F9] leading-snug">
+                <div className="text-[12.5px] font-semibold text-[var(--chrome-platinum)] leading-snug">
                   {t.app.compressAction}
                 </div>
-                <div className="text-[11px] text-[#64748B] mt-0.5">Flate + Image</div>
+                <div className="text-[11px] text-[var(--chrome-muted)] mt-0.5">Flate + Image</div>
               </button>
             </div>
           </section>
 
           {/* Recent Documents Studio List */}
-          <section className="glass-island rounded-[24px] p-6 flex-1 flex flex-col min-h-[210px]">
+          <section className="glass-island rounded-[22px] p-6 flex-1 flex flex-col min-h-[206px]">
             <div className="flex items-center justify-between mb-3.5">
               <div className="flex items-center gap-2">
-                <h2 className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#94A3B8]">
+                <h2 className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--chrome-secondary)]">
                   {t.app.recentFiles}
                 </h2>
                 {recentFiles.length > 0 && (
-                  <span className="px-1.5 py-0.5 rounded-full bg-white/[0.06] text-[10px] font-mono tabular-nums text-[#CBD5E1]">
+                  <span className="px-1.5 py-0.5 rounded-full bg-[var(--surface-subtle)] border border-[var(--border-hairline)] text-[10px] font-mono tabular-nums text-[var(--chrome-secondary)]">
                     {recentFiles.length}
                   </span>
                 )}
               </div>
-              <Clock className="w-3.5 h-3.5 text-[#64748B]" />
+              <Clock className="w-3.5 h-3.5 text-[var(--chrome-muted)]" />
             </div>
 
             {recentFiles.length === 0 ? (
-              <div className="flex-1 flex flex-col items-center justify-center text-center py-6 px-4 rounded-2xl bg-white/[0.015] border border-white/[0.04]">
-                <div className="w-10 h-10 rounded-full bg-white/[0.04] border border-white/[0.07] flex items-center justify-center mb-2.5">
-                  <FileText className="w-4 h-4 text-[#64748B]" />
+              <div className="flex-1 flex flex-col items-center justify-center text-center py-6 px-4 rounded-2xl bg-[var(--surface-subtle)] border border-[var(--border-hairline)]">
+                <div className="w-10 h-10 rounded-full bg-[var(--surface-card)] border border-[var(--border-hairline)] flex items-center justify-center mb-2.5">
+                  <FileText className="w-4 h-4 text-[var(--chrome-muted)]" />
                 </div>
-                <span className="text-xs font-medium text-[#94A3B8]">{t.app.noRecentFiles}</span>
-                <span className="text-[11px] text-[#64748B] mt-1">
+                <span className="text-xs font-medium text-[var(--chrome-secondary)]">
+                  {t.app.noRecentFiles}
+                </span>
+                <span className="text-[11px] text-[var(--chrome-muted)] mt-1">
                   {lang === 'vi'
                     ? 'Tệp bạn mở gần đây sẽ xuất hiện tại đây.'
                     : 'Documents you open will appear here.'}
@@ -353,20 +351,22 @@ export const WelcomeGlassHub: React.FC<WelcomeGlassHubProps> = ({ onPasswordProm
                   <button
                     key={rf.id}
                     onClick={() => handleOpenRecent(rf.filePath)}
-                    className="group flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl bg-transparent hover:bg-white/[0.05] border border-transparent hover:border-white/[0.08] transition text-left"
+                    className="group flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl bg-transparent hover:bg-[var(--surface-hover)] border border-transparent hover:border-[var(--border-hairline)] text-left"
                   >
                     <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-8 h-8 rounded-lg bg-white/[0.04] border border-white/[0.07] group-hover:border-[#22D3EE]/35 flex items-center justify-center shrink-0 transition">
-                        <FileText className="w-3.5 h-3.5 text-[#94A3B8] group-hover:text-[#22D3EE] transition" />
+                      <div className="w-8 h-8 rounded-lg bg-[var(--surface-subtle)] border border-[var(--border-hairline)] group-hover:border-[var(--border-accent)] flex items-center justify-center shrink-0">
+                        <FileText className="w-3.5 h-3.5 text-[var(--chrome-secondary)] group-hover:text-[var(--accent-primary-soft)]" />
                       </div>
                       <div className="min-w-0">
-                        <div className="text-xs font-medium text-[#F1F5F9] truncate">{rf.name}</div>
-                        <div className="text-[11px] text-[#64748B] font-mono tabular-nums mt-0.5">
+                        <div className="text-xs font-medium text-[var(--chrome-platinum)] truncate">
+                          {rf.name}
+                        </div>
+                        <div className="text-[11px] text-[var(--chrome-muted)] font-mono tabular-nums mt-0.5">
                           {rf.pageCount} {t.app.pages} • {formatBytes(rf.sizeBytes)}
                         </div>
                       </div>
                     </div>
-                    <ArrowUpRight className="w-3.5 h-3.5 text-[#64748B] opacity-0 group-hover:opacity-100 group-hover:text-[#22D3EE] transition shrink-0" />
+                    <ArrowUpRight className="w-3.5 h-3.5 text-[var(--chrome-muted)] opacity-0 group-hover:opacity-100 group-hover:text-[var(--accent-primary-soft)] shrink-0" />
                   </button>
                 ))}
               </div>

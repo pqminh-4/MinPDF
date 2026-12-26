@@ -1,4 +1,4 @@
-@import "tailwindcss";
+@import "tailwindcss" source("../");
 @import "./liquid-glass.css";
 
 /* 100% Offline Local Unicode Fonts — Zero External Network Requests */
@@ -60,13 +60,18 @@
     width: 100%;
     margin: 0;
     padding: 0;
-    background-color: #05070D;
-    color: #F1F5F9;
-    font-family: "Be Vietnam Pro", "Segoe UI", system-ui, -apple-system, sans-serif;
+    background-color: var(--bg-obsidian-void);
+    color: var(--chrome-platinum);
+    font-family: "Be Vietnam Pro", "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     overflow: hidden;
     user-select: none;
+  }
+
+  ::selection {
+    background: var(--accent-primary-bg);
+    color: var(--chrome-platinum);
   }
 
   button,

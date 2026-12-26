@@ -310,7 +310,7 @@ fn filter_text_bytes_to_tj_array(
     let mut skip_displacement_thousandths = 0.0f64;
     let mut x_cursor = 0.0f64;
 
-    let step = if metrics.is_two_byte && bytes.len() >= 2 && bytes.len() % 2 == 0 {
+    let step = if metrics.is_two_byte && bytes.len() >= 2 && bytes.len().is_multiple_of(2) {
         2usize
     } else {
         1usize
@@ -451,6 +451,7 @@ fn resolve_page_resources(doc: &Document, page_id: ObjectId) -> Option<Dictionar
     None
 }
 
+#[allow(clippy::type_complexity)]
 fn redact_content_stream_recursive(
     doc: &mut Document,
     content_bytes: &[u8],

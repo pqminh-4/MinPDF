@@ -372,20 +372,20 @@ pub fn compress_pdf_buffer_with_password(
             let is_xobj = dict_name_str(&doc, &stream.dict, b"Subtype") == Some("Image");
             if is_xobj && stream.content.len() > 256 {
                 let mut hasher = Sha256::new();
-                hasher.update(&(stream.content.len() as u64).to_le_bytes());
+                hasher.update((stream.content.len() as u64).to_le_bytes());
                 hasher.update(&stream.content);
                 for key in dedup_keys {
-                    hasher.update(&(key.len() as u32).to_le_bytes());
+                    hasher.update((key.len() as u32).to_le_bytes());
                     hasher.update(key);
                     match stream.dict.get(key) {
                         Ok(v) => {
                             let repr = format!("{v:?}");
-                            hasher.update(&[1u8]);
-                            hasher.update(&(repr.len() as u32).to_le_bytes());
+                            hasher.update([1u8]);
+                            hasher.update((repr.len() as u32).to_le_bytes());
                             hasher.update(repr.as_bytes());
                         }
                         Err(_) => {
-                            hasher.update(&[0u8]);
+                            hasher.update([0u8]);
                         }
                     }
                 }

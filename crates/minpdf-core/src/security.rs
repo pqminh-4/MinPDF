@@ -50,13 +50,13 @@ fn decode_pdf_doc_encoding(bytes: &[u8]) -> String {
 pub fn decode_pdf_string_bytes(bytes: &[u8]) -> String {
     if bytes.starts_with(&[0xFE, 0xFF]) && bytes.len() >= 2 {
         let u16s: Vec<u16> = bytes[2..]
-            .chunks_exact(2)
+            .as_chunks::<2>().0.iter()
             .map(|c| u16::from_be_bytes([c[0], c[1]]))
             .collect();
         String::from_utf16_lossy(&u16s)
     } else if bytes.starts_with(&[0xFF, 0xFE]) && bytes.len() >= 2 {
         let u16s: Vec<u16> = bytes[2..]
-            .chunks_exact(2)
+            .as_chunks::<2>().0.iter()
             .map(|c| u16::from_le_bytes([c[0], c[1]]))
             .collect();
         String::from_utf16_lossy(&u16s)

@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 /**
  * MinPDF — 1-Click Signed GitHub Release Publisher
  * Usage:

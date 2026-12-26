@@ -1,7 +1,7 @@
-use crate::pdf::security_commands::scrub_metadata_internal;
-use crate::pdf::structure_commands::remove_text_operators_in_rect_internal;
 use crate::pdf::{extract_header_params, extract_raw_body};
-use lopdf::{Document, Object};
+use minpdf_core::redaction::{
+    redact_pdf_internal, RedactionRegionDto as CoreRedactionRegionDto, RedactionRequestDto,
+};
 use serde::{Deserialize, Serialize};
 use tauri::ipc::{Request, Response};
 
@@ -14,126 +14,33 @@ pub struct RedactionRegionDto {
     pub y1: f64,
 }
 
-fn obj_to_f64(o: &Object) -> Option<f64> {
-    match o {
-        Object::Real(v) => Some(*v as f64),
-        Object::Integer(v) => Some(*v as f64),
-        _ => None,
-    }
-}
-
-fn annot_intersects_region(doc: &Document, annot_obj: &Object, region: &RedactionRegionDto) -> bool {
-    let dict = match annot_obj {
-        Object::Reference(id) => match doc.get_object(*id) {
-            Ok(Object::Dictionary(d)) => d,
-            _ => return false,
-        },
-        Object::Dictionary(d) => d,
-        _ => return false,
-    };
-    let Ok(Object::Array(rect_arr)) = dict.get(b"Rect") else {
-        return false;
-    };
-    if rect_arr.len() < 4 {
-        return false;
-    }
-    let (Some(ax0), Some(ay0), Some(ax1), Some(ay1)) = (
-        obj_to_f64(&rect_arr[0]),
-        obj_to_f64(&rect_arr[1]),
-        obj_to_f64(&rect_arr[2]),
-        obj_to_f64(&rect_arr[3]),
-    ) else {
-        return false;
-    };
-    let a = [ax0.min(ax1), ay0.min(ay1), ax0.max(ax1), ay0.max(ay1)];
-    let b = [
-        region.x0.min(region.x1),
-        region.y0.min(region.y1),
-        region.x0.max(region.x1),
-        region.y0.max(region.y1),
-    ];
-    a[0] <= b[2] && a[2] >= b[0] && a[1] <= b[3] && a[3] >= b[1]
-}
-
 pub fn sanitize_redacted_pdf_internal(
     bytes: &[u8],
     regions: &[RedactionRegionDto],
 ) -> Result<Vec<u8>, String> {
-    let mut current = bytes.to_vec();
+    let core_regions: Vec<CoreRedactionRegionDto> = regions
+        .iter()
+        .map(|r| CoreRedactionRegionDto {
+            page_number: r.page_number,
+            x: r.x0.min(r.x1),
+            y: r.y0.min(r.y1),
+            width: (r.x1 - r.x0).abs(),
+            height: (r.y1 - r.y0).abs(),
+            is_normalized: false,
+            fill_color_hex: None,
+            overlay_text: None,
+        })
+        .collect();
 
-    // 1. Surgically strip underlying text operators inside every redacted rectangle (CTM + Form XObjects aware)
-    for region in regions {
-        current = remove_text_operators_in_rect_internal(
-            &current,
-            region.page_number,
-            [region.x0, region.y0, region.x1, region.y1],
-        )?;
-    }
-
-    // 2. Strip ONLY annotations whose /Rect intersects a redaction region (preserving non-redacted links/comments)
-    let mut doc = Document::load_mem(&current).map_err(|e| format!("Failed to parse PDF: {e}"))?;
-    let pages = doc.get_pages();
-
-    let mut page_nums: Vec<u32> = regions.iter().map(|r| r.page_number).collect();
-    page_nums.sort_unstable();
-    page_nums.dedup();
-
-    for page_num in page_nums {
-        let Some(&page_id) = pages.get(&page_num) else {
-            continue;
-        };
-        let page_regions: Vec<&RedactionRegionDto> = regions
-            .iter()
-            .filter(|r| r.page_number == page_num)
-            .collect();
-
-        // Read existing /Annots array (direct or indirect)
-        let annots_entry = doc
-            .get_object(page_id)
-            .ok()
-            .and_then(|o| o.as_dict().ok())
-            .and_then(|d| d.get(b"Annots").ok().cloned());
-
-        let Some(annots_obj) = annots_entry else {
-            continue;
-        };
-
-        let (annots_ref_id, items) = match annots_obj {
-            Object::Array(arr) => (None, arr),
-            Object::Reference(arr_id) => match doc.get_object(arr_id) {
-                Ok(Object::Array(arr)) => (Some(arr_id), arr.clone()),
-                _ => continue,
-            },
-            _ => continue,
-        };
-
-        let kept: Vec<Object> = items
-            .into_iter()
-            .filter(|item| {
-                !page_regions
-                    .iter()
-                    .any(|reg| annot_intersects_region(&doc, item, reg))
-            })
-            .collect();
-
-        if let Some(arr_id) = annots_ref_id {
-            doc.objects.insert(arr_id, Object::Array(kept));
-        } else if let Ok(Object::Dictionary(ref mut page_dict)) = doc.get_object_mut(page_id) {
-            if kept.is_empty() {
-                page_dict.remove(b"Annots");
-            } else {
-                page_dict.set("Annots", Object::Array(kept));
-            }
-        }
-    }
-
-    doc.prune_objects();
-    let mut sanitized = Vec::new();
-    doc.save_to(&mut sanitized)
-        .map_err(|e| format!("Failed to serialize sanitized PDF: {e}"))?;
-
-    // 3. Scrub residual XMP/Info metadata fragments
-    scrub_metadata_internal(&sanitized)
+    redact_pdf_internal(
+        bytes,
+        &RedactionRequestDto {
+            regions: core_regions,
+            scrub_metadata: true,
+            draw_redaction_boxes: false,
+            password: None,
+        },
+    )
 }
 
 #[derive(Deserialize)]
@@ -153,12 +60,11 @@ pub fn sanitize_redacted_pdf_native(request: Request<'_>) -> Result<Response, St
 mod tests {
     use super::*;
     use crate::pdf::structure_commands::build_test_pdf;
-    use lopdf::Dictionary;
+    use lopdf::{Dictionary, Document, Object};
 
     #[test]
     fn test_true_redaction_purges_sensitive_text_and_keeps_unrelated_annots() {
         let pdf = build_test_pdf(&["CCCD: 079200123456"]);
-        // Add two annotations: one overlapping the redacted area, one far away (bottom of page)
         let mut doc = Document::load_mem(&pdf).unwrap();
         let page_id = *doc.get_pages().get(&1).unwrap();
         let hit_annot = doc.add_object(Dictionary::from_iter(vec![

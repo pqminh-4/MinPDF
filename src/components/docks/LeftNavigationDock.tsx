@@ -438,7 +438,7 @@ export const LeftNavigationDock: React.FC<LeftNavigationDockProps> = ({ onJumpTo
                     onClick={() => onJumpToPage(logicalNum)}
                     className={`group relative rounded-2xl p-2 cursor-pointer transition border ${
                       isCurrent
-                        ? 'bg-[#22D3EE]/[0.10] border-[#22D3EE]/45 shadow-[0_6px_18px_-8px_rgba(34,211,238,0.42)]'
+                        ? 'bg-[var(--accent-primary-bg)] border-[var(--border-accent)]'
                         : 'bg-white/[0.02] border-white/[0.05] hover:bg-white/[0.045] hover:border-white/[0.12]'
                     }`}
                   >

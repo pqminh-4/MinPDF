@@ -545,7 +545,7 @@ pub fn prepare_incremental_signature(
     for (oid, obj) in &extra_objects {
         let pos = out.len();
         offsets.insert(oid.0, (pos, oid.1));
-        let _ = write!(out, "{} {} obj\n", oid.0, oid.1);
+        let _ = writeln!(out, "{} {} obj", oid.0, oid.1);
         write_pdf_object(&mut out, obj);
         out.extend_from_slice(b"\nendobj\n");
     }
@@ -597,7 +597,7 @@ pub fn prepare_incremental_signature(
         xref_d.set("Index", Object::Array(index_arr));
         let xref_obj = Object::Stream(Stream::new(xref_d, stm_data));
 
-        let _ = write!(out, "{} {} obj\n", xref_stm_id.0, xref_stm_id.1);
+        let _ = writeln!(out, "{} {} obj", xref_stm_id.0, xref_stm_id.1);
         write_pdf_object(&mut out, &xref_obj);
         out.extend_from_slice(b"\nendobj\n");
         let _ = write!(out, "startxref\n{new_xref_offset}\n%%EOF\n");
@@ -615,7 +615,7 @@ pub fn prepare_incremental_signature(
             let _ = writeln!(out, "{start} {count}");
             for k in start..start + count {
                 let (off, gen) = offsets[&k];
-                let _ = write!(out, "{off:010} {gen:05} n \n");
+                let _ = writeln!(out, "{off:010} {gen:05} n ");
             }
             i += count as usize;
         }

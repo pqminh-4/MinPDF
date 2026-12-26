@@ -1024,7 +1024,7 @@ pub fn read_interactive_annotations_internal(
             let kind = match subtype {
                 "Highlight" | "Underline" | "StrikeOut" | "Squiggly" => {
                     if let Ok(Object::Array(qarr)) = dict.get(b"QuadPoints") {
-                        for chunk in qarr.chunks_exact(8) {
+                        for chunk in qarr.as_chunks::<8>().0 {
                             let xs: Vec<f64> = [0, 2, 4, 6]
                                 .iter()
                                 .filter_map(|&i| obj_f64(&chunk[i]))
@@ -1049,7 +1049,7 @@ pub fn read_interactive_annotations_internal(
                 "Ink" => {
                     if let Ok(Object::Array(ink_list)) = dict.get(b"InkList") {
                         if let Some(Object::Array(first_stroke)) = ink_list.first() {
-                            for pair in first_stroke.chunks_exact(2) {
+                            for pair in first_stroke.as_chunks::<2>().0 {
                                 if let (Some(px), Some(py)) = (obj_f64(&pair[0]), obj_f64(&pair[1])) {
                                     let (vx, vy) = pdf_to_visual_point(px, py, page_box, page_rot);
                                     points.push([vx, vy]);
@@ -1097,7 +1097,7 @@ pub fn read_interactive_annotations_internal(
                 }
                 "PolyLine" | "Polygon" => {
                     if let Ok(Object::Array(varr)) = dict.get(b"Vertices") {
-                        for pair in varr.chunks_exact(2) {
+                        for pair in varr.as_chunks::<2>().0 {
                             if let (Some(px), Some(py)) = (obj_f64(&pair[0]), obj_f64(&pair[1])) {
                                 let (vx, vy) = pdf_to_visual_point(px, py, page_box, page_rot);
                                 points.push([vx, vy]);

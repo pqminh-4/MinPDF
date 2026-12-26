@@ -2,12 +2,10 @@ use crate::pdf::{extract_header_params, extract_raw_body};
 use serde::Deserialize;
 use std::collections::HashSet;
 use std::fs;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use tauri::ipc::{Request, Response};
-use tempfile::NamedTempFile;
 
 pub const OPEN_FILES_EVENT: &str = "minpdf://open-files";
 
@@ -120,34 +118,7 @@ where
 }
 
 pub fn save_pdf_atomic_internal(path: &Path, bytes: &[u8]) -> Result<u64, String> {
-    let parent = path
-        .parent()
-        .filter(|p| !p.as_os_str().is_empty())
-        .unwrap_or_else(|| Path::new("."));
-
-    if !parent.exists() {
-        fs::create_dir_all(parent)
-            .map_err(|e| format!("Failed to create parent directory: {e}"))?;
-    }
-
-    let mut temp = NamedTempFile::new_in(parent)
-        .map_err(|e| format!("Failed to create atomic temp file: {e}"))?;
-    temp.write_all(bytes)
-        .map_err(|e| format!("Failed to write bytes to temp file: {e}"))?;
-    temp.as_file()
-        .sync_all()
-        .map_err(|e| format!("Failed to fsync temp file: {e}"))?;
-
-    match temp.persist(path) {
-        Ok(_) => Ok(bytes.len() as u64),
-        Err(persist_err) => {
-            // Fallback for Windows locked handles or cross-volume renames
-            fs::write(path, bytes).map_err(|write_err| {
-                format!("Atomic replace failed ({persist_err}); direct write failed ({write_err})")
-            })?;
-            Ok(bytes.len() as u64)
-        }
-    }
+    minpdf_core::io::save_pdf_atomic_internal(path, bytes)
 }
 
 fn validate_readable_pdf_path(path: &str) -> Result<PathBuf, String> {

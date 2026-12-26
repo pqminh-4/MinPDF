@@ -47,6 +47,13 @@ pub fn run() {
             security_commands::read_pdf_metadata_native,
             security_commands::update_pdf_metadata_native,
             security_commands::scrub_pdf_metadata_native,
+            security_commands::encrypt_pdf_native,
+            security_commands::decrypt_pdf_native,
+            security_commands::inspect_encryption_native,
+            security_commands::read_annotations_native,
+            security_commands::prepare_signature_native,
+            security_commands::finalize_signature_native,
+            security_commands::inspect_signatures_native,
             redaction_commands::sanitize_redacted_pdf_native,
         ])
         .run(tauri::generate_context!())

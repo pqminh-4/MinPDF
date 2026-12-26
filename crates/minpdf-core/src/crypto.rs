@@ -194,7 +194,7 @@ fn compute_hash_2b(password: &[u8], salt: &[u8], udata: &[u8]) -> [u8; 32] {
 }
 
 fn aes256_cbc_encrypt_nopad(key: &[u8; 32], iv: &[u8; 16], data: &[u8]) -> Result<Vec<u8>, String> {
-    if data.len() % 16 != 0 {
+    if !data.len().is_multiple_of(16) {
         return Err("AES-256-CBC no-pad input must be multiple of 16 bytes".into());
     }
     let mut buf = data.to_vec();
@@ -208,7 +208,7 @@ fn aes256_cbc_encrypt_nopad(key: &[u8; 32], iv: &[u8; 16], data: &[u8]) -> Resul
 }
 
 fn aes256_cbc_decrypt_nopad(key: &[u8; 32], iv: &[u8; 16], data: &[u8]) -> Result<Vec<u8>, String> {
-    if data.len() % 16 != 0 {
+    if !data.len().is_multiple_of(16) {
         return Err("AES-256-CBC no-pad ciphertext must be multiple of 16 bytes".into());
     }
     let mut buf = data.to_vec();
@@ -244,7 +244,7 @@ fn aes256_cbc_decrypt_pkcs7(key: &[u8; 32], iv_and_ct: &[u8]) -> Result<Vec<u8>,
     }
     let iv: [u8; 16] = iv_and_ct[0..16].try_into().unwrap();
     let ct = &iv_and_ct[16..];
-    if ct.len() % 16 != 0 {
+    if !ct.len().is_multiple_of(16) {
         return Err("Invalid AES-256 ciphertext block length".into());
     }
     let mut buf = ct.to_vec();
@@ -261,7 +261,7 @@ fn aes128_cbc_decrypt_pkcs7(key: &[u8; 16], iv_and_ct: &[u8]) -> Result<Vec<u8>,
     }
     let iv: [u8; 16] = iv_and_ct[0..16].try_into().unwrap();
     let ct = &iv_and_ct[16..];
-    if ct.len() % 16 != 0 {
+    if !ct.len().is_multiple_of(16) {
         return Err("Invalid AES-128 ciphertext block length".into());
     }
     let mut buf = ct.to_vec();
@@ -316,12 +316,12 @@ fn compute_legacy_file_key(
 ) -> Vec<u8> {
     let padded = pad_legacy_password(password);
     let mut hasher = Md5::new();
-    hasher.update(&padded);
+    hasher.update(padded);
     hasher.update(o_val);
-    hasher.update(&p_val.to_le_bytes());
+    hasher.update(p_val.to_le_bytes());
     hasher.update(id0);
     if rev >= 4 && !encrypt_metadata {
-        hasher.update(&[0xFF, 0xFF, 0xFF, 0xFF]);
+        hasher.update([0xFF, 0xFF, 0xFF, 0xFF]);
     }
     let mut digest = hasher.finalize().to_vec();
     if rev >= 3 {
@@ -343,7 +343,7 @@ fn verify_legacy_user_password(
         u_val.len() >= 32 && u_val[..32] == computed[..]
     } else {
         let mut hasher = Md5::new();
-        hasher.update(&PADDING_STRING);
+        hasher.update(PADDING_STRING);
         hasher.update(id0);
         let mut h = hasher.finalize().to_vec();
         h = rc4_crypt(file_key, &h);
@@ -362,7 +362,7 @@ fn try_legacy_owner_password(
     key_len_bytes: usize,
 ) -> Vec<u8> {
     let padded = pad_legacy_password(owner_pwd);
-    let mut digest = Md5::digest(&padded).to_vec();
+    let mut digest = Md5::digest(padded).to_vec();
     if rev >= 3 {
         for _ in 0..50 {
             digest = Md5::digest(&digest).to_vec();
@@ -404,7 +404,7 @@ enum CipherKind {
     Aes256,
 }
 
-fn resolve_encrypt_dict<'a>(doc: &'a Document) -> Option<(Option<ObjectId>, &'a Dictionary)> {
+fn resolve_encrypt_dict(doc: &Document) -> Option<(Option<ObjectId>, &Dictionary)> {
     let enc_obj = doc.trailer.get(b"Encrypt").ok()?;
     match enc_obj {
         Object::Reference(id) => doc

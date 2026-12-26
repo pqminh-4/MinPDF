@@ -1,7 +1,7 @@
 [package]
 name = "minpdf"
 version = "1.2.0"
-description = "MinPDF — Liquid Glass Obsidian PDF Reader & Pro Editor"
+description = "MinPDF — Editorial Craft PDF Reader & Pro Studio"
 authors = ["MinPDF Studio"]
 edition = "2021"
 
@@ -16,13 +16,10 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 tauri-plugin-fs = "2"
+minpdf-core = { path = "../crates/minpdf-core" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 lopdf = "0.34"
-flate2 = "1.0"
-image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
-sha2 = "0.10"
-rayon = "1.10"
 thiserror = "2.0"
 tempfile = "3.13"
 
