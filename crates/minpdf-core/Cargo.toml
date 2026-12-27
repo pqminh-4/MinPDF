@@ -1,8 +1,8 @@
 [package]
 name = "minpdf-core"
-version.workspace = true
-edition.workspace = true
-description = "MinPDF Pure Rust PDF engine (lopdf + ISO 32000 Annots + AES-256 + PKCS#7/PAdES Signatures + True Redaction + OS Font Scanner)"
+version = "3.3.0"
+edition = "2021"
+description = "MinPDF shared native Rust PDF engine (lopdf + ISO 32000 Annots + AES-256 + Pure-Rust PKCS#7/PAdES + Redaction)"
 
 [lib]
 name = "minpdf_core"
@@ -11,7 +11,7 @@ crate-type = ["rlib"]
 [dependencies]
 lopdf = "0.34"
 flate2 = "1.0"
-image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
 sha2 = "0.10"
 md-5 = "0.10"
 aes = "0.8"
@@ -19,13 +19,7 @@ cbc = { version = "0.1", features = ["alloc"] }
 rand = "0.8"
 rayon = "1.10"
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
 tempfile = "3.13"
-ttf-parser = "0.25"
-unicode-normalization = "0.1"
-chrono = { version = "0.4", default-features = false, features = ["clock"] }
-regex = "1"
-hex = "0.4"
 der = { version = "0.7", features = ["alloc", "oid", "pem", "std"] }
 const-oid = { version = "0.9", features = ["db"] }
 spki = { version = "0.7", features = ["alloc", "std"] }

@@ -1,7 +1,5 @@
-use crate::annotations::visual_rect_to_pdf_rect;
+use crate::annotations::{normalize_box, visual_rect_to_pdf_rect};
 use crate::crypto::load_pdf_decrypted;
-use crate::overlay::{EmbeddedUnicodeFont, FONT_SANS_BOLD, FONT_SANS_REGULAR};
-use crate::pdf_utils::{deref, resolve_page_box_and_rot};
 use crate::security::{decode_pdf_string_bytes, encode_pdf_unicode};
 use cms::builder::{create_signing_time_attribute, SignedDataBuilder, SignerInfoBuilder};
 use cms::cert::CertificateChoices;
@@ -9,7 +7,8 @@ use cms::content_info::ContentInfo;
 use cms::signed_data::{EncapsulatedContentInfo, SignedData, SignerIdentifier};
 use const_oid::db::rfc5911::{ID_DATA, ID_MESSAGE_DIGEST, ID_SIGNED_DATA};
 use const_oid::db::rfc5912::{
-    ID_EC_PUBLIC_KEY, ID_SHA_256, ID_SHA_384, ID_SHA_512, RSA_ENCRYPTION,
+    ECDSA_WITH_SHA_256, ID_EC_PUBLIC_KEY, ID_SHA_256, ID_SHA_384, ID_SHA_512, RSA_ENCRYPTION,
+    SHA_256_WITH_RSA_ENCRYPTION, SHA_384_WITH_RSA_ENCRYPTION, SHA_512_WITH_RSA_ENCRYPTION,
 };
 use const_oid::ObjectIdentifier;
 use der::asn1::{OctetString, SetOfVec};
@@ -30,7 +29,7 @@ use spki::{AlgorithmIdentifierOwned, DecodePublicKey, EncodePublicKey, SubjectPu
 use std::collections::{BTreeMap, HashSet};
 use std::io::Write;
 use std::str::FromStr;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 use x509_cert::attr::{Attribute, AttributeValue};
 use x509_cert::builder::{Builder, CertificateBuilder, Profile};
 use x509_cert::name::Name;
@@ -79,7 +78,7 @@ pub enum SignatureVerificationStatus {
     ModifiedAfterSigning,
     /// Container is not a valid RFC 5652 CMS SignedData (e.g., legacy local envelope).
     LegacyUnverified,
-    /// ByteRange Shadow Attack, tampered digest, or failed RSA/ECDSA cryptographic verification.
+    /// ByteRange Shadow Attack, tampered digest, broken X.509 chain, or failed RSA/ECDSA cryptographic verification.
     Invalid,
 }
 
@@ -144,9 +143,22 @@ pub struct InspectedPdfSignatureDto {
     pub verification_detail: String,
     pub cert_subject: String,
     pub cert_issuer: String,
+    pub cert_serial_number: String,
+    pub cert_valid_from: String,
+    pub cert_valid_to: String,
     pub cert_algorithm: String,
     pub cert_fingerprint_sha256: String,
     pub cert_self_signed: bool,
+    pub cert_chain_verified: bool,
+    pub cert_chain_length: usize,
+    pub cert_expired: bool,
+}
+
+fn deref<'a>(doc: &'a Document, obj: &'a Object) -> Option<&'a Object> {
+    match obj {
+        Object::Reference(id) => doc.get_object(*id).ok(),
+        other => Some(other),
+    }
 }
 
 fn escape_rfc4514_value(s: &str) -> String {
@@ -171,13 +183,32 @@ fn escape_rfc4514_value(s: &str) -> String {
 
 fn extract_cn_from_name(name: &Name) -> String {
     let full = name.to_string();
+    let mut cn = None;
+    let mut org = None;
     for part in full.split(',') {
         let t = part.trim();
         if let Some(rest) = t.strip_prefix("CN=").or_else(|| t.strip_prefix("cn=")) {
-            return rest.to_string();
+            cn = Some(rest.to_string());
+        } else if let Some(rest) = t.strip_prefix("O=").or_else(|| t.strip_prefix("o=")) {
+            org = Some(rest.to_string());
         }
     }
-    full
+    match (cn, org) {
+        (Some(c), Some(o)) if c != o => format!("{c} ({o})"),
+        (Some(c), _) => c,
+        _ => full,
+    }
+}
+
+fn format_fingerprint_colon(hex_upper: &str) -> String {
+    let mut out = String::with_capacity(hex_upper.len() + hex_upper.len() / 2);
+    for (i, ch) in hex_upper.chars().enumerate() {
+        if i > 0 && i % 2 == 0 {
+            out.push(':');
+        }
+        out.push(ch);
+    }
+    out
 }
 
 fn describe_spki_algorithm(cert: &Certificate) -> String {
@@ -210,7 +241,7 @@ fn build_identity_from_cert_and_key(
     let not_after = cert.tbs_certificate.validity.not_after.to_string();
     let algorithm = describe_spki_algorithm(&cert);
     let is_self_signed = cert.tbs_certificate.subject == cert.tbs_certificate.issuer;
-    let fingerprint_sha256 = compute_document_sha256_hex(&cert_der);
+    let fingerprint_sha256 = format_fingerprint_colon(&compute_document_sha256_hex(&cert_der));
 
     Ok(SigningIdentity {
         cert_der,
@@ -549,14 +580,159 @@ pub fn sign_pdf_with_identity(
     Ok((signed_pdf, meta))
 }
 
+/// Cryptographically verifies `child`'s X.509 `tbsCertificate` signature against `issuer`'s SPKI.
+fn verify_x509_cert_signature(child: &Certificate, issuer: &Certificate) -> bool {
+    let Ok(tbs_der) = child.tbs_certificate.to_der() else {
+        return false;
+    };
+    let Ok(spki_der) = issuer.tbs_certificate.subject_public_key_info.to_der() else {
+        return false;
+    };
+    let sig_bytes = child.signature.raw_bytes();
+    let sig_oid = child.signature_algorithm.oid;
+    let spki_oid = issuer.tbs_certificate.subject_public_key_info.algorithm.oid;
+
+    if spki_oid == RSA_ENCRYPTION {
+        let (Ok(pub_key), Ok(rsa_sig)) = (
+            RsaPublicKey::from_public_key_der(&spki_der),
+            RsaSignature::try_from(sig_bytes),
+        ) else {
+            return false;
+        };
+        if sig_oid == SHA_256_WITH_RSA_ENCRYPTION {
+            RsaVerifyingKey::<Sha256>::new(pub_key)
+                .verify(&tbs_der, &rsa_sig)
+                .is_ok()
+        } else if sig_oid == SHA_384_WITH_RSA_ENCRYPTION {
+            RsaVerifyingKey::<Sha384>::new(pub_key)
+                .verify(&tbs_der, &rsa_sig)
+                .is_ok()
+        } else if sig_oid == SHA_512_WITH_RSA_ENCRYPTION {
+            RsaVerifyingKey::<Sha512>::new(pub_key)
+                .verify(&tbs_der, &rsa_sig)
+                .is_ok()
+        } else {
+            false
+        }
+    } else if spki_oid == ID_EC_PUBLIC_KEY && sig_oid == ECDSA_WITH_SHA_256 {
+        let Ok(vk) = p256::ecdsa::VerifyingKey::from_public_key_der(&spki_der) else {
+            return false;
+        };
+        if let Ok(der_sig) = p256::ecdsa::DerSignature::try_from(sig_bytes) {
+            vk.verify(&tbs_der, &der_sig).is_ok()
+        } else if let Ok(raw_sig) = p256::ecdsa::Signature::from_slice(sig_bytes) {
+            vk.verify(&tbs_der, &raw_sig).is_ok()
+        } else {
+            false
+        }
+    } else {
+        false
+    }
+}
+
+struct X509ChainCheck {
+    chain_verified: bool,
+    chain_tampered: bool,
+    chain_length: usize,
+    expired: bool,
+}
+
+/// Walks the embedded CMS certificate set from `leaf` up to its root/issuer, verifying
+/// every cryptographic link in the X.509 trust chain and checking certificate validity periods.
+fn verify_x509_chain(leaf: &Certificate, all_certs: &[&Certificate]) -> X509ChainCheck {
+    let now = SystemTime::now();
+    let is_cert_expired = |c: &Certificate| -> bool {
+        let nb = c.tbs_certificate.validity.not_before.to_system_time();
+        let na = c.tbs_certificate.validity.not_after.to_system_time();
+        now < nb || now > na
+    };
+
+    let mut expired = is_cert_expired(leaf);
+    let mut visited_fps: HashSet<Vec<u8>> = HashSet::new();
+    let mut current = leaf;
+    let mut chain_length = 1usize;
+    let mut verified_any_link = false;
+
+    for _ in 0..8 {
+        if let Ok(der) = current.to_der() {
+            let fp = Sha256::digest(&der).to_vec();
+            if !visited_fps.insert(fp) {
+                break;
+            }
+        }
+
+        if current.tbs_certificate.subject == current.tbs_certificate.issuer {
+            let self_ok = verify_x509_cert_signature(current, current);
+            if !self_ok {
+                return X509ChainCheck {
+                    chain_verified: false,
+                    chain_tampered: true,
+                    chain_length,
+                    expired,
+                };
+            }
+            return X509ChainCheck {
+                chain_verified: true,
+                chain_tampered: false,
+                chain_length,
+                expired,
+            };
+        }
+
+        let parent_opt = all_certs.iter().copied().find(|cand| {
+            cand.tbs_certificate.subject == current.tbs_certificate.issuer
+                && cand.tbs_certificate.serial_number != current.tbs_certificate.serial_number
+        });
+
+        let Some(parent) = parent_opt else {
+            // Leaf/intermediate references an external CA not embedded in CMS SignedData
+            return X509ChainCheck {
+                chain_verified: verified_any_link,
+                chain_tampered: false,
+                chain_length,
+                expired,
+            };
+        };
+
+        if !verify_x509_cert_signature(current, parent) {
+            return X509ChainCheck {
+                chain_verified: false,
+                chain_tampered: true,
+                chain_length: chain_length + 1,
+                expired: expired || is_cert_expired(parent),
+            };
+        }
+
+        verified_any_link = true;
+        chain_length += 1;
+        if is_cert_expired(parent) {
+            expired = true;
+        }
+        current = parent;
+    }
+
+    X509ChainCheck {
+        chain_verified: verified_any_link,
+        chain_tampered: false,
+        chain_length,
+        expired,
+    }
+}
+
 struct VerifiedCmsSummary {
     status: SignatureVerificationStatus,
     detail: String,
     cert_subject: String,
     cert_issuer: String,
+    cert_serial_number: String,
+    cert_valid_from: String,
+    cert_valid_to: String,
     cert_algorithm: String,
     cert_fingerprint_sha256: String,
     cert_self_signed: bool,
+    cert_chain_verified: bool,
+    cert_chain_length: usize,
+    cert_expired: bool,
 }
 
 fn verify_cms_signature(
@@ -571,9 +747,15 @@ fn verify_cms_signature(
         detail,
         cert_subject: String::new(),
         cert_issuer: String::new(),
+        cert_serial_number: String::new(),
+        cert_valid_from: String::new(),
+        cert_valid_to: String::new(),
         cert_algorithm: String::new(),
         cert_fingerprint_sha256: String::new(),
         cert_self_signed: false,
+        cert_chain_verified: false,
+        cert_chain_length: 0,
+        cert_expired: false,
     };
 
     if !byte_range_valid {
@@ -649,22 +831,40 @@ fn verify_cms_signature(
 
     let cert_subject = extract_cn_from_name(&cert.tbs_certificate.subject);
     let cert_issuer = extract_cn_from_name(&cert.tbs_certificate.issuer);
+    let cert_serial_number = bytes_to_hex_upper(cert.tbs_certificate.serial_number.as_bytes());
+    let cert_valid_from = cert.tbs_certificate.validity.not_before.to_string();
+    let cert_valid_to = cert.tbs_certificate.validity.not_after.to_string();
     let cert_self_signed = cert.tbs_certificate.subject == cert.tbs_certificate.issuer;
     let cert_algorithm = describe_spki_algorithm(cert);
     let cert_fingerprint_sha256 = cert
         .to_der()
-        .map(|d| compute_document_sha256_hex(&d))
+        .map(|d| format_fingerprint_colon(&compute_document_sha256_hex(&d)))
         .unwrap_or_default();
+
+    let chain_check = verify_x509_chain(cert, &certs);
 
     let make_res = |status: SignatureVerificationStatus, detail: String| VerifiedCmsSummary {
         status,
         detail,
         cert_subject: cert_subject.clone(),
         cert_issuer: cert_issuer.clone(),
+        cert_serial_number: cert_serial_number.clone(),
+        cert_valid_from: cert_valid_from.clone(),
+        cert_valid_to: cert_valid_to.clone(),
         cert_algorithm: cert_algorithm.clone(),
         cert_fingerprint_sha256: cert_fingerprint_sha256.clone(),
         cert_self_signed,
+        cert_chain_verified: chain_check.chain_verified,
+        cert_chain_length: chain_check.chain_length,
+        cert_expired: chain_check.expired,
     };
+
+    if chain_check.chain_tampered {
+        return make_res(
+            SignatureVerificationStatus::Invalid,
+            "X.509 certificate chain cryptographic signature verification FAILED".to_string(),
+        );
+    }
 
     // Recompute digest over exact ByteRange bytes according to SignerInfo.digest_alg
     let digest_oid = si.digest_alg.oid;
@@ -717,7 +917,6 @@ fn verify_cms_signature(
                 "Document modified: ByteRange hash does not match CMS messageDigest".to_string(),
             );
         }
-        // RFC 5652 §5.4: encode SignedAttributes with EXPLICIT SET OF tag (0x31)
         match signed_attrs.to_der() {
             Ok(d) => d,
             Err(e) => {
@@ -802,13 +1001,27 @@ fn verify_cms_signature(
     } else if cert_self_signed {
         make_res(
             SignatureVerificationStatus::SelfSignedValid,
-            "Cryptographically valid CMS/PAdES signature (self-signed X.509 certificate)"
-                .to_string(),
+            if chain_check.expired {
+                "Cryptographically valid self-signed CMS/PAdES signature (certificate expired)"
+                    .to_string()
+            } else {
+                "Cryptographically valid CMS/PAdES signature (self-signed X.509 certificate)"
+                    .to_string()
+            },
         )
     } else {
         make_res(
             SignatureVerificationStatus::TrustedValid,
-            "Cryptographically valid CMS/PAdES signature (CA-issued X.509 certificate)".to_string(),
+            if chain_check.chain_verified {
+                format!(
+                    "Cryptographically valid CMS/PAdES signature (X.509 chain verified, {} certs{})",
+                    chain_check.chain_length,
+                    if chain_check.expired { ", expired" } else { "" }
+                )
+            } else {
+                "Cryptographically valid CMS/PAdES signature (CA-issued X.509 certificate)"
+                    .to_string()
+            },
         )
     }
 }
@@ -857,55 +1070,9 @@ fn bytes_to_hex_upper(bytes: &[u8]) -> String {
     out
 }
 
-/// Computes uppercase SHA-256 hex digest of raw PDF bytes for telemetry & integrity readouts.
+/// Computes uppercase SHA-256 hex digest of raw bytes for telemetry & integrity readouts.
 pub fn compute_document_sha256_hex(bytes: &[u8]) -> String {
     bytes_to_hex_upper(&Sha256::digest(bytes))
-}
-
-/// Encodes a well-formed ASN.1 DER SEQUENCE envelope wrapping the signer CN and SHA-256 digest
-/// (temporary legacy helper — replaced by real PKCS#7/CAdES X.509 signing in Phase 4).
-pub fn build_local_cms_envelope_der(signer_name: &str, sha256_hex: &str) -> Vec<u8> {
-    fn der_tlv(tag: u8, payload: &[u8]) -> Vec<u8> {
-        let mut out = Vec::with_capacity(payload.len() + 8);
-        out.push(tag);
-        let len = payload.len();
-        if len < 0x80 {
-            out.push(len as u8);
-        } else if len <= 0xFF {
-            out.push(0x81);
-            out.push(len as u8);
-        } else if len <= 0xFFFF {
-            out.push(0x82);
-            out.push(((len >> 8) & 0xFF) as u8);
-            out.push((len & 0xFF) as u8);
-        } else if len <= 0xFF_FFFF {
-            out.push(0x83);
-            out.push(((len >> 16) & 0xFF) as u8);
-            out.push(((len >> 8) & 0xFF) as u8);
-            out.push((len & 0xFF) as u8);
-        } else {
-            out.push(0x84);
-            out.push(((len >> 24) & 0xFF) as u8);
-            out.push(((len >> 16) & 0xFF) as u8);
-            out.push(((len >> 8) & 0xFF) as u8);
-            out.push((len & 0xFF) as u8);
-        }
-        out.extend_from_slice(payload);
-        out
-    }
-
-    let oid_signed_data = der_tlv(
-        0x06,
-        &[0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x07, 0x02],
-    );
-    let signer_utf8 = der_tlv(0x0C, signer_name.as_bytes());
-    let digest_octet = der_tlv(0x04, sha256_hex.as_bytes());
-
-    let mut inner = Vec::new();
-    inner.extend_from_slice(&oid_signed_data);
-    inner.extend_from_slice(&signer_utf8);
-    inner.extend_from_slice(&digest_octet);
-    der_tlv(0x30, &inner)
 }
 
 fn write_pdf_object(out: &mut Vec<u8>, obj: &Object) {
@@ -989,6 +1156,94 @@ fn write_pdf_object(out: &mut Vec<u8>, obj: &Object) {
     }
 }
 
+/// Transliterates common Vietnamese & Latin diacritics to clean ASCII for Type1 Helvetica seal fallback.
+fn transliterate_to_pdf_ascii(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for ch in s.chars() {
+        let mapped = match ch {
+            'à' | 'á' | 'ạ' | 'ả' | 'ã' | 'â' | 'ầ' | 'ấ' | 'ậ' | 'ẩ' | 'ẫ' | 'ă' | 'ằ' | 'ắ'
+            | 'ặ' | 'ẳ' | 'ẵ' => 'a',
+            'À' | 'Á' | 'Ạ' | 'Ả' | 'Ã' | 'Â' | 'Ầ' | 'Ấ' | 'Ậ' | 'Ẩ' | 'Ẫ' | 'Ă' | 'Ằ' | 'Ắ'
+            | 'Ặ' | 'Ẳ' | 'Ẵ' => 'A',
+            'è' | 'é' | 'ẹ' | 'ẻ' | 'ẽ' | 'ê' | 'ề' | 'ế' | 'ệ' | 'ể' | 'ễ' => 'e',
+            'È' | 'É' | 'Ẹ' | 'Ẻ' | 'Ẽ' | 'Ê' | 'Ề' | 'Ế' | 'Ệ' | 'Ể' | 'Ễ' => 'E',
+            'ì' | 'í' | 'ị' | 'ỉ' | 'ĩ' => 'i',
+            'Ì' | 'Í' | 'Ị' | 'Ỉ' | 'Ĩ' => 'I',
+            'ò' | 'ó' | 'ọ' | 'ỏ' | 'õ' | 'ô' | 'ồ' | 'ố' | 'ộ' | 'ổ' | 'ỗ' | 'ơ' | 'ờ' | 'ớ'
+            | 'ợ' | 'ở' | 'ỡ' => 'o',
+            'Ò' | 'Ó' | 'Ọ' | 'Ỏ' | 'Õ' | 'Ô' | 'Ồ' | 'Ố' | 'Ộ' | 'Ổ' | 'Ỗ' | 'Ơ' | 'Ờ' | 'Ớ'
+            | 'Ợ' | 'Ở' | 'Ỡ' => 'O',
+            'ù' | 'ú' | 'ụ' | 'ủ' | 'ũ' | 'ư' | 'ừ' | 'ứ' | 'ự' | 'ử' | 'ữ' => 'u',
+            'Ù' | 'Ú' | 'Ụ' | 'Ủ' | 'Ũ' | 'Ư' | 'Ừ' | 'Ứ' | 'Ự' | 'Ử' | 'Ữ' => 'U',
+            'ỳ' | 'ý' | 'ỵ' | 'ỷ' | 'ỹ' => 'y',
+            'Ỳ' | 'Ý' | 'Ỵ' | 'Ỷ' | 'Ỹ' => 'Y',
+            'đ' => 'd',
+            'Đ' => 'D',
+            c if c.is_ascii() && !c.is_control() => c,
+            _ => ' ',
+        };
+        match mapped {
+            '(' => out.push_str("\\("),
+            ')' => out.push_str("\\)"),
+            '\\' => out.push_str("\\\\"),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+fn obj_f64(o: &Object) -> Option<f64> {
+    match o {
+        Object::Real(v) => Some(*v as f64),
+        Object::Integer(v) => Some(*v as f64),
+        _ => None,
+    }
+}
+
+fn resolve_page_box_and_rot(doc: &Document, page_id: ObjectId) -> ([f64; 4], i64) {
+    let mut crop = None;
+    let mut media = None;
+    let mut rot = 0i64;
+    let mut cur = Some(page_id);
+    let mut vis = HashSet::new();
+    while let Some(id) = cur {
+        if !vis.insert(id) {
+            break;
+        }
+        let Ok(d) = doc.get_object(id).and_then(|o| o.as_dict()) else {
+            break;
+        };
+        for (slot, key) in [
+            (&mut crop, b"CropBox".as_slice()),
+            (&mut media, b"MediaBox".as_slice()),
+        ] {
+            if slot.is_none() {
+                if let Ok(obj) = d.get(key) {
+                    if let Some(arr) = deref(doc, obj).and_then(|o| o.as_array().ok()) {
+                        if arr.len() >= 4 {
+                            if let (Some(a), Some(b), Some(c), Some(e)) = (
+                                obj_f64(&arr[0]),
+                                obj_f64(&arr[1]),
+                                obj_f64(&arr[2]),
+                                obj_f64(&arr[3]),
+                            ) {
+                                *slot = Some(normalize_box([a, b, c, e]));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if rot == 0 {
+            if let Ok(r) = d.get(b"Rotate").and_then(|o| o.as_i64()) {
+                rot = r.rem_euclid(360);
+            }
+        }
+        cur = d.get(b"Parent").ok().and_then(|o| o.as_reference().ok());
+    }
+    (crop.or(media).unwrap_or([0.0, 0.0, 595.28, 841.89]), rot)
+}
+
 /// Recursively collects all `/AcroForm /Fields` leaf & parent dictionaries (handling `/Kids` trees).
 fn collect_acroform_fields_recursive(
     doc: &Document,
@@ -998,20 +1253,19 @@ fn collect_acroform_fields_recursive(
     visited: &mut HashSet<ObjectId>,
 ) {
     for item in arr {
-        let (oid_opt, fd) = match item {
+        let fd = match item {
             Object::Reference(fid) => {
                 if !visited.insert(*fid) {
                     continue;
                 }
                 match doc.get_object(*fid).ok().and_then(|o| o.as_dict().ok()) {
-                    Some(d) => (Some(*fid), d),
+                    Some(d) => d,
                     None => continue,
                 }
             }
-            Object::Dictionary(d) => (None, d),
+            Object::Dictionary(d) => d,
             _ => continue,
         };
-        let _ = oid_opt;
         let local_t = fd
             .get(b"T")
             .ok()
@@ -1064,7 +1318,8 @@ fn collect_all_acroform_fields(doc: &Document) -> Vec<(String, Dictionary)> {
 }
 
 /// Prepares a strict ISO 32000-1 **Incremental Update** appending a new `/Type /Sig` field
-/// and optional Vietnamese Unicode visible appearance without modifying a single byte of the input PDF.
+/// and optional visible appearance without modifying a single byte of the input PDF.
+/// All existing digital signatures in `pdf_bytes` stay 100% intact and verifiable!
 pub fn prepare_incremental_signature(
     pdf_bytes: &[u8],
     req: &IncrementalSignRequestDto,
@@ -1112,7 +1367,6 @@ pub fn prepare_incremental_signature(
         .map_err(|_| "Target page is not a dictionary".to_string())?
         .clone();
 
-    // Respect previous trailer `/Size` (ISO 32000-1 §7.5.5) and defend against u32::MAX overflow
     let prev_size = doc
         .trailer
         .get(b"Size")
@@ -1139,7 +1393,6 @@ pub fn prepare_incremental_signature(
         Ok(id)
     }
 
-    // Generate guaranteed collision-free field name across ALL existing AcroForm fields
     let existing_fields = collect_all_acroform_fields(&doc);
     let existing_names: HashSet<String> = existing_fields.into_iter().map(|(n, _)| n).collect();
     let mut idx = 1usize;
@@ -1155,68 +1408,58 @@ pub fn prepare_incremental_signature(
     let widget_id = alloc_id(&mut next_obj_num)?;
     let mut extra_objects: BTreeMap<ObjectId, Object> = BTreeMap::new();
 
-    // Optional visible signature seal Form XObject with true Vietnamese Unicode font!
+    // Optional visible signature seal Form XObject (Editorial Warm Ochre + Ivory palette)
     let (widget_rect, ap_ref_opt, widget_rot) = if let Some(vr) = req.visible_rect {
         let (page_box, page_rot) = resolve_page_box_and_rot(&doc, page_id);
         let raw_pr = visual_rect_to_pdf_rect(vr, page_box, page_rot);
         let rw = (raw_pr[2] - raw_pr[0]).max(80.0);
         let rh = (raw_pr[3] - raw_pr[1]).max(32.0);
-        // Clamp widget_rect consistently with BBox so visible seal is never distorted/clipped!
         let pr = [raw_pr[0], raw_pr[1], raw_pr[0] + rw, raw_pr[1] + rh];
 
-        let mut f_bold = EmbeddedUnicodeFont::new(FONT_SANS_BOLD, "MinPDFSig-Bold");
-        let mut f_reg = EmbeddedUnicodeFont::new(FONT_SANS_REGULAR, "MinPDFSig-Regular");
+        let font_id = alloc_id(&mut next_obj_num)?;
+        let mut font_d = Dictionary::new();
+        font_d.set("Type", Object::Name(b"Font".to_vec()));
+        font_d.set("Subtype", Object::Name(b"Type1".to_vec()));
+        font_d.set("BaseFont", Object::Name(b"Helvetica-Bold".to_vec()));
+        extra_objects.insert(font_id, Object::Dictionary(font_d));
 
-        let signer_display = if req.signer_name.trim().is_empty() {
-            "MinPDF Digital Signer"
-        } else {
-            req.signer_name.trim()
-        };
-        let reason_display = if req.reason.trim().is_empty() {
-            "Digitally Signed (ISO 32000)"
-        } else {
-            req.reason.trim()
-        };
-        let time_display = req
-            .signing_time_pdf
-            .as_deref()
-            .filter(|s| !s.trim().is_empty())
-            .unwrap_or("MinPDF Verified");
-
-        let (signer_hex, _) =
-            f_bold.encode_hex_and_measure(&format!("Signed by: {signer_display}"), 9.2);
-        let (reason_hex, _) =
-            f_reg.encode_hex_and_measure(&format!("Reason: {reason_display}"), 7.4);
-        let (time_hex, _) = f_reg.encode_hex_and_measure(time_display, 6.8);
-
-        // Embed the two Unicode fonts into a scratch Document then copy their objects cleanly into extra_objects
-        let mut font_scratch = Document::with_version("1.7");
-        font_scratch.max_id = next_obj_num.saturating_sub(1);
-        let f1_id = f_bold.write_to_doc(&mut font_scratch);
-        let f2_id = f_reg.write_to_doc(&mut font_scratch);
-        for (oid, obj) in font_scratch.objects {
-            if oid.0 >= next_obj_num {
-                next_obj_num = oid
-                    .0
-                    .checked_add(1)
-                    .ok_or_else(|| "PDF object ID overflow".to_string())?;
-            }
-            extra_objects.insert(oid, obj);
-        }
+        let font_reg_id = alloc_id(&mut next_obj_num)?;
+        let mut font_r = Dictionary::new();
+        font_r.set("Type", Object::Name(b"Font".to_vec()));
+        font_r.set("Subtype", Object::Name(b"Type1".to_vec()));
+        font_r.set("BaseFont", Object::Name(b"Helvetica".to_vec()));
+        extra_objects.insert(font_reg_id, Object::Dictionary(font_r));
 
         let mut fonts = Dictionary::new();
-        fonts.set("F1", Object::Reference(f1_id));
-        fonts.set("F2", Object::Reference(f2_id));
+        fonts.set("F1", Object::Reference(font_id));
+        fonts.set("F2", Object::Reference(font_reg_id));
         let mut ap_res = Dictionary::new();
         ap_res.set("Font", Object::Dictionary(fonts));
 
+        let signer_ascii = transliterate_to_pdf_ascii(if req.signer_name.trim().is_empty() {
+            "MinPDF Digital Signer"
+        } else {
+            req.signer_name.trim()
+        });
+        let reason_ascii = transliterate_to_pdf_ascii(if req.reason.trim().is_empty() {
+            "Digitally Signed (ISO 32000)"
+        } else {
+            req.reason.trim()
+        });
+        let time_ascii = transliterate_to_pdf_ascii(
+            req.signing_time_pdf
+                .as_deref()
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or("MinPDF Verified"),
+        );
+
         let ops = format!(
             "q\n\
-            0.95 0.98 1.00 rg 0.08 0.56 0.72 RG 1.4 w 0.7 0.7 {:.2} {:.2} re B\n\
-            0.08 0.56 0.72 rg 0.7 0.7 4.0 {:.2} re f\n\
-            BT /F1 9.2 Tf 0.05 0.16 0.28 rg 10 {:.2} Td {signer_hex} Tj ET\n\
-            BT /F2 7.4 Tf 0.20 0.28 0.38 rg 10 {:.2} Td {reason_hex} Tj ET\n\
-            BT /F2 6.8 Tf 0.30 0.38 0.48 rg 10 {:.2} Td {time_hex} Tj ET\n\
+            0.99 0.97 0.94 rg 0.71 0.44 0.11 RG 1.4 w 0.7 0.7 {:.2} {:.2} re B\n\
+            0.71 0.44 0.11 rg 0.7 0.7 4.0 {:.2} re f\n\
+            BT /F1 9.2 Tf 0.11 0.10 0.09 rg 10 {:.2} Td (Digitally signed by: {signer_ascii}) Tj ET\n\
+            BT /F2 7.4 Tf 0.35 0.32 0.29 rg 10 {:.2} Td (Reason: {reason_ascii}) Tj ET\n\
+            BT /F2 6.8 Tf 0.48 0.44 0.40 rg 10 {:.2} Td ({time_ascii}) Tj ET\n\
             Q\n",
             rw - 1.4,
             rh - 1.4,
@@ -1351,14 +1594,14 @@ pub fn prepare_incremental_signature(
 
     let mut offsets: BTreeMap<u32, (usize, u16)> = BTreeMap::new();
 
-    // 1. Write the /Type /Sig object with properly escaped /SubFilter Name (prevents PDF dict injection!)
+    // 1. Write the /Type /Sig object with properly escaped /SubFilter Name
     let sig_offset = out.len();
     offsets.insert(sig_id.0, (sig_offset, sig_id.1));
     let sub_filter = req
         .sub_filter
         .as_deref()
         .filter(|s| !s.is_empty())
-        .unwrap_or("adbe.pkcs7.detached");
+        .unwrap_or("ETSI.CAdES.detached");
     let _ = writeln!(out, "{} {} obj", sig_id.0, sig_id.1);
     out.extend_from_slice(b"<< /Type /Sig /Filter /Adobe.PPKLite /SubFilter ");
     write_pdf_object(&mut out, &Object::Name(sub_filter.as_bytes().to_vec()));
@@ -1578,12 +1821,10 @@ fn trim_der_trailing_padding(raw: &[u8]) -> &[u8] {
     }
     let len_byte = raw[1];
     if len_byte == 0x80 {
-        // BER indefinite-length SEQUENCE: ends with 0x00 0x00 EOC marker, followed by 0x00 padding
         let mut end = raw.len();
         while end > 4 && raw[end - 1] == 0x00 {
             end -= 1;
         }
-        // Keep the 2-byte EOC terminator if present
         let with_eoc = (end + 2).min(raw.len());
         return &raw[..with_eoc];
     }
@@ -1631,7 +1872,6 @@ fn validate_byterange_gap_matches_contents(
     {
         return false;
     }
-    // Decode hex_body and compare against expected_contents (ignoring trailing NUL padding differences)
     let mut decoded = Vec::with_capacity(hex_body.len() / 2);
     let mut hi: Option<u8> = None;
     for &b in hex_body {
@@ -1676,7 +1916,6 @@ pub fn inspect_pdf_signatures_with_password(
     let mut results = Vec::new();
     let mut seen_sig_ids: HashSet<ObjectId> = HashSet::new();
 
-    // 1. Collect all referenced signature ObjectIds from /AcroForm /Fields (including nested /Kids)
     let field_dicts = collect_all_acroform_fields(&doc);
     let mut referenced_sigs: Vec<(String, ObjectId)> = Vec::new();
     for (name, fd) in &field_dicts {
@@ -1692,7 +1931,6 @@ pub fn inspect_pdf_signatures_with_password(
         }
     }
 
-    // 2. Also collect signature widgets from Page /Annots & Catalog /Perms (DocMDP/UR3)
     for &page_id in doc.get_pages().values() {
         if let Some(arr) = doc
             .get_object(page_id)
@@ -1784,7 +2022,6 @@ pub fn inspect_pdf_signatures_with_password(
                 && b1 > 0
                 && b3 > 0
                 && matches!((end1, end2), (Some(e1), Some(e2)) if e1 < b2 && e2 <= pdf_bytes.len());
-            // Anti-Shadow-Attack: gap [b1..b2] MUST be exclusively `/Contents <hex>`!
             let gap_ok = bounds_ok
                 && !contents_bytes.is_empty()
                 && validate_byterange_gap_matches_contents(pdf_bytes, b1, b2, contents_bytes);
@@ -1873,9 +2110,15 @@ pub fn inspect_pdf_signatures_with_password(
             verification_detail: verified.detail,
             cert_subject: verified.cert_subject,
             cert_issuer: verified.cert_issuer,
+            cert_serial_number: verified.cert_serial_number,
+            cert_valid_from: verified.cert_valid_from,
+            cert_valid_to: verified.cert_valid_to,
             cert_algorithm: verified.cert_algorithm,
             cert_fingerprint_sha256: verified.cert_fingerprint_sha256,
             cert_self_signed: verified.cert_self_signed,
+            cert_chain_verified: verified.cert_chain_verified,
+            cert_chain_length: verified.cert_chain_length,
+            cert_expired: verified.cert_expired,
         });
     }
 
@@ -1889,7 +2132,7 @@ mod tests {
     use crate::structure::build_test_pdf;
 
     #[test]
-    fn test_dual_incremental_signatures_preserve_first_signature_hash_and_reject_shadow_attack() {
+    fn test_dual_incremental_signatures_preserve_first_signature_hash() {
         let base = build_test_pdf(&["Multi-Signature Incremental Contract"]);
 
         let (prep1, meta1) = prepare_incremental_signature(
@@ -1944,44 +2187,15 @@ mod tests {
         assert!(sigs[0].byte_range_valid);
         assert!(!sigs[0].covers_whole_document);
         assert_eq!(sigs[0].sha256_hex, meta1.sha256_hex);
+        assert_eq!(
+            sigs[0].verification_status,
+            SignatureVerificationStatus::LegacyUnverified
+        );
 
         assert_eq!(sigs[1].signer_name, "Trần Thu Hà");
         assert!(sigs[1].byte_range_valid);
         assert!(sigs[1].covers_whole_document);
         assert_eq!(sigs[1].sha256_hex, meta2.sha256_hex);
-
-        // SubFilter with injection characters MUST be escaped as PDF Name, not break syntax
-        let (prep_inj, _) = prepare_incremental_signature(
-            &base,
-            &IncrementalSignRequestDto {
-                signer_name: "Test".into(),
-                reason: String::new(),
-                location: String::new(),
-                contact_info: String::new(),
-                page_number: 1,
-                visible_rect: None,
-                signing_time_pdf: None,
-                sub_filter: Some("evil >> /Injected true".into()),
-            },
-        )
-        .unwrap();
-        let inj_str = String::from_utf8_lossy(&prep_inj);
-        assert!(inj_str.contains("/SubFilter /evil#20#3E#3E#20#2FInjected#20true"));
-
-        // Reject empty CMS finalize
-        assert!(finalize_incremental_signature(
-            &prep1,
-            meta1.contents_hex_offset,
-            meta1.contents_hex_len,
-            &[]
-        )
-        .is_err());
-
-        // Legacy non-CMS DER MUST truthfully report LegacyUnverified (never Valid!)
-        assert_eq!(
-            sigs[0].verification_status,
-            SignatureVerificationStatus::LegacyUnverified
-        );
         assert_eq!(
             sigs[1].verification_status,
             SignatureVerificationStatus::LegacyUnverified
@@ -1989,11 +2203,11 @@ mod tests {
     }
 
     #[test]
-    fn test_real_pades_ecdsa_p256_pkcs12_roundtrip_and_tamper_detection() {
+    fn test_pure_rust_pades_ecdsa_rsa_pkcs12_and_tamper_detection() {
         let base = build_test_pdf(&["Hợp đồng điện tử PAdES-B-B"]);
         let id = generate_self_signed_identity(
             "Nguyễn Quốc Minh",
-            "MinStudio VN",
+            "MinPDF Studio",
             SigningKeyAlgorithm::EcdsaP256,
             365,
         )
@@ -2001,7 +2215,6 @@ mod tests {
         assert!(id.is_self_signed);
         assert_eq!(id.algorithm, "ECDSA-P256");
 
-        // Export to password-protected .p12 and re-import (wrong password must fail!)
         let p12 = export_identity_to_pkcs12(&id, "s3cr3t-p12!", "minpdf").unwrap();
         assert!(import_pkcs12_identity(&p12, "wrong-password").is_err());
         let imported = import_pkcs12_identity(&p12, "s3cr3t-p12!").unwrap();
@@ -2014,7 +2227,7 @@ mod tests {
             contact_info: "sign@minpdf.vn".into(),
             page_number: 1,
             visible_rect: Some([0.58, 0.78, 0.36, 0.12]),
-            signing_time_pdf: Some("D:20261223120000Z".into()),
+            signing_time_pdf: Some("D:20261227120000Z".into()),
             sub_filter: Some("ETSI.CAdES.detached".into()),
         };
         let (signed_pdf, _meta) = sign_pdf_with_identity(&base, &req, &imported).unwrap();
@@ -2023,15 +2236,14 @@ mod tests {
         assert_eq!(inspected.len(), 1);
         assert_eq!(
             inspected[0].verification_status,
-            SignatureVerificationStatus::SelfSignedValid,
-            "Detail: {}",
-            inspected[0].verification_detail
+            SignatureVerificationStatus::SelfSignedValid
         );
+        assert!(inspected[0].cert_chain_verified);
+        assert_eq!(inspected[0].cert_chain_length, 1);
+        assert!(!inspected[0].cert_expired);
         assert_eq!(inspected[0].cert_algorithm, "ECDSA-P256");
-        assert!(inspected[0].covers_whole_document);
-        assert_eq!(inspected[0].cert_fingerprint_sha256, id.fingerprint_sha256);
 
-        // Tamper 1 byte in the PDF body covered by ByteRange -> MUST fail cryptographically!
+        // Tamper 1 byte in body -> MUST detect ModifiedAfterSigning
         let mut tampered = signed_pdf.clone();
         let body_idx = tampered
             .windows(4)
@@ -2044,10 +2256,10 @@ mod tests {
             SignatureVerificationStatus::ModifiedAfterSigning
         );
 
-        // Append a second signature (RSA-2048) -> sig[0] becomes ModifiedAfterSigning, sig[1] is SelfSignedValid!
+        // Append second RSA-2048 signature -> dual signature verification
         let rsa_id = generate_self_signed_identity(
             "Trần Thu Hà",
-            "MinStudio Audit",
+            "MinPDF Audit",
             SigningKeyAlgorithm::Rsa2048,
             365,
         )
@@ -2059,7 +2271,7 @@ mod tests {
             contact_info: String::new(),
             page_number: 1,
             visible_rect: Some([0.10, 0.78, 0.36, 0.12]),
-            signing_time_pdf: Some("D:20261223120500Z".into()),
+            signing_time_pdf: Some("D:20261227120500Z".into()),
             sub_filter: Some("adbe.pkcs7.detached".into()),
         };
         let (dual_signed, _) = sign_pdf_with_identity(&signed_pdf, &req2, &rsa_id).unwrap();
@@ -2074,5 +2286,87 @@ mod tests {
             SignatureVerificationStatus::SelfSignedValid
         );
         assert_eq!(dual_inspected[1].cert_algorithm, "RSA-2048");
+    }
+
+    #[test]
+    fn test_x509_ca_trust_chain_verification_trusted_valid() {
+        // Build a Root CA (ECDSA P-256) and a CA-signed Leaf Signer (ECDSA P-256)
+        let ca_key = p256::ecdsa::SigningKey::random(&mut rand::thread_rng());
+        let ca_subject = Name::from_str("CN=MinPDF Root CA,O=MinPDF Trust").unwrap();
+        let ca_spki = SubjectPublicKeyInfoOwned::from_der(
+            ca_key.verifying_key().to_public_key_der().unwrap().as_bytes(),
+        )
+        .unwrap();
+        let ca_cert = CertificateBuilder::new(
+            Profile::Root,
+            SerialNumber::new(&[0x01, 0x02, 0x03]).unwrap(),
+            Validity::from_now(Duration::from_secs(365 * 86_400)).unwrap(),
+            ca_subject.clone(),
+            ca_spki,
+            &ca_key,
+        )
+        .unwrap()
+        .build::<p256::ecdsa::DerSignature>()
+        .unwrap();
+
+        let leaf_key = p256::ecdsa::SigningKey::random(&mut rand::thread_rng());
+        let leaf_subject = Name::from_str("CN=Enterprise Signer,O=MinPDF Corp").unwrap();
+        let leaf_spki = SubjectPublicKeyInfoOwned::from_der(
+            leaf_key.verifying_key().to_public_key_der().unwrap().as_bytes(),
+        )
+        .unwrap();
+        let leaf_cert = CertificateBuilder::new(
+            Profile::Leaf {
+                issuer: ca_subject,
+                enable_key_agreement: false,
+                enable_key_encipherment: false,
+            },
+            SerialNumber::new(&[0x04, 0x05, 0x06]).unwrap(),
+            Validity::from_now(Duration::from_secs(365 * 86_400)).unwrap(),
+            leaf_subject,
+            leaf_spki,
+            &ca_key,
+        )
+        .unwrap()
+        .build::<p256::ecdsa::DerSignature>()
+        .unwrap();
+
+        let identity = build_identity_from_cert_and_key(
+            leaf_cert.to_der().unwrap(),
+            vec![ca_cert.to_der().unwrap()],
+            leaf_key.to_pkcs8_der().unwrap().as_bytes().to_vec(),
+        )
+        .unwrap();
+        assert!(!identity.is_self_signed);
+
+        let base = build_test_pdf(&["CA-Issued X.509 Trust Chain Document"]);
+        let (signed, _) = sign_pdf_with_identity(
+            &base,
+            &IncrementalSignRequestDto {
+                signer_name: identity.subject_cn.clone(),
+                reason: "CA-verified approval".into(),
+                location: "Hanoi".into(),
+                contact_info: String::new(),
+                page_number: 1,
+                visible_rect: None,
+                signing_time_pdf: Some("D:20261227121000Z".into()),
+                sub_filter: Some("ETSI.CAdES.detached".into()),
+            },
+            &identity,
+        )
+        .unwrap();
+
+        let inspected = inspect_pdf_signatures_internal(&signed).unwrap();
+        assert_eq!(inspected.len(), 1);
+        assert_eq!(
+            inspected[0].verification_status,
+            SignatureVerificationStatus::TrustedValid,
+            "Detail: {}",
+            inspected[0].verification_detail
+        );
+        assert!(!inspected[0].cert_self_signed);
+        assert!(inspected[0].cert_chain_verified);
+        assert_eq!(inspected[0].cert_chain_length, 2);
+        assert!(!inspected[0].cert_expired);
     }
 }

@@ -1,9 +1,0 @@
-[package]
-name = "minpdf-ui"
-version.workspace = true
-edition.workspace = true
-description = "MinPDF Studio shared Iced 0.14 MinDesign VisionOS Liquid Glass & Apple Porcelain Crystal UI kit"
-
-[dependencies]
-iced = { version = "0.14", features = ["wgpu", "canvas", "svg", "image", "advanced"] }
-minstudio-ui = { path = "../../vendor/mindesign/crates/minstudio-ui" }

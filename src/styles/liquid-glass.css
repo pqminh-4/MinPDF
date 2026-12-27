@@ -1,0 +1,640 @@
+/* ============================================================================
+ * MinPDF — macOS Sequoia / Arc Tactile Craft
+ * Editorial Reading Palette:
+ *   Dark  : Warm Ochre (#D4933E) + Espresso Slate (#151311 -> #12151B)
+ *   Light : Warm Paper Light (#FAF6EF -> #F4F5F8) + Deep Ochre (#B6711C)
+ * Zero neon navy, zero radial aurora blobs, zero glow halos.
+ * ============================================================================ */
+
+:root,
+html[data-theme="dark"] {
+  color-scheme: dark;
+
+  --bg-obsidian-void: #141210;
+  --bg-obsidian-elevated: #1c1916;
+  --bg-obsidian-well: rgba(15, 13, 11, 0.72);
+
+  /* Editorial Warm Ochre + Muted Slate Pair */
+  --accent-primary: #d4933e;
+  --accent-primary-soft: #e6b36a;
+  --accent-primary-rgb: 212, 147, 62;
+  --accent-primary-bg: rgba(212, 147, 62, 0.14);
+  --accent-on-primary: #1a1207;
+
+  --accent-secondary: #6f84a3;
+  --accent-secondary-soft: #9cb0cc;
+  --accent-secondary-bg: rgba(111, 132, 163, 0.14);
+
+  /* Legacy alias variables mapped to Warm Ochre + Slate */
+  --accent-cyan: #d4933e;
+  --accent-cyan-rgb: 212, 147, 62;
+  --accent-sapphire: #6f84a3;
+  --accent-sapphire-rgb: 111, 132, 163;
+
+  /* Ink Hierarchy */
+  --chrome-platinum: #f4f1ec;
+  --chrome-secondary: #aba49b;
+  --chrome-muted: #78726a;
+
+  /* Calm 2-Tone Diagonal Ambient Wash Stops */
+  --wash-1: rgba(212, 147, 62, 0.08);
+  --wash-2: rgba(111, 132, 163, 0.075);
+  --wash-bg-tl: #1b1611;
+  --wash-bg-mid: #141312;
+  --wash-bg-br: #12161d;
+
+  /* Translucent Frosted Surfaces (85–92% opacity) */
+  --surface-header: rgba(21, 19, 17, 0.90);
+  --surface-card: rgba(26, 23, 20, 0.86);
+  --surface-elevated: rgba(31, 28, 24, 0.95);
+  --surface-subtle: rgba(255, 248, 236, 0.035);
+  --surface-hover: rgba(255, 248, 236, 0.07);
+  --surface-input: rgba(16, 14, 12, 0.84);
+  --surface-segmented: rgba(14, 13, 11, 0.72);
+  --surface-drop: rgba(18, 16, 14, 0.62);
+  --surface-backdrop: rgba(16, 13, 10, 0.72);
+
+  /* Borders & 1px Top Specular Hairline */
+  --border-hairline: rgba(246, 238, 224, 0.09);
+  --border-strong: rgba(246, 238, 224, 0.16);
+  --border-accent: rgba(212, 147, 62, 0.36);
+  --specular-top: rgba(255, 250, 240, 0.11);
+
+  /* Natural Depth Shadows */
+  --shadow-header: 0 8px 24px -16px rgba(0, 0, 0, 0.75);
+  --shadow-island: 0 18px 44px -18px rgba(0, 0, 0, 0.62), inset 0 1px 0 var(--specular-top);
+  --shadow-modal: 0 26px 64px -18px rgba(0, 0, 0, 0.78), inset 0 1px 0 var(--specular-top);
+  --shadow-tile-hover: 0 10px 22px -12px rgba(0, 0, 0, 0.55);
+
+  --spring-ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Warm Paper Light Mode — Crisp Editorial Stationery Surface */
+html[data-theme="light"] {
+  color-scheme: light;
+
+  --bg-obsidian-void: #f7f4ee;
+  --bg-obsidian-elevated: #ffffff;
+  --bg-obsidian-well: rgba(28, 24, 19, 0.045);
+
+  --accent-primary: #b6711c;
+  --accent-primary-soft: #9e5f14;
+  --accent-primary-rgb: 182, 113, 28;
+  --accent-primary-bg: rgba(182, 113, 28, 0.11);
+  --accent-on-primary: #ffffff;
+
+  --accent-secondary: #4e6585;
+  --accent-secondary-soft: #3d5473;
+  --accent-secondary-bg: rgba(78, 101, 133, 0.11);
+
+  --accent-cyan: #b6711c;
+  --accent-cyan-rgb: 182, 113, 28;
+  --accent-sapphire: #4e6585;
+  --accent-sapphire-rgb: 78, 101, 133;
+
+  --chrome-platinum: #1d1a16;
+  --chrome-secondary: #5a534a;
+  --chrome-muted: #7c756b;
+
+  --wash-1: rgba(182, 113, 28, 0.06);
+  --wash-2: rgba(78, 101, 133, 0.055);
+  --wash-bg-tl: #faf6ef;
+  --wash-bg-mid: #f7f4ee;
+  --wash-bg-br: #f1f4f8;
+
+  --surface-header: rgba(252, 250, 246, 0.92);
+  --surface-card: rgba(255, 255, 255, 0.88);
+  --surface-elevated: rgba(255, 255, 255, 0.97);
+  --surface-subtle: rgba(28, 24, 19, 0.035);
+  --surface-hover: rgba(28, 24, 19, 0.065);
+  --surface-input: rgba(246, 243, 237, 0.95);
+  --surface-segmented: rgba(28, 24, 19, 0.055);
+  --surface-drop: rgba(250, 247, 241, 0.88);
+  --surface-backdrop: rgba(28, 24, 19, 0.38);
+
+  --border-hairline: rgba(34, 28, 20, 0.095);
+  --border-strong: rgba(34, 28, 20, 0.17);
+  --border-accent: rgba(182, 113, 28, 0.36);
+  --specular-top: rgba(255, 255, 255, 0.95);
+
+  --shadow-header: 0 4px 18px -12px rgba(34, 28, 20, 0.12);
+  --shadow-island: 0 12px 32px -16px rgba(34, 28, 20, 0.10), inset 0 1px 0 var(--specular-top);
+  --shadow-modal: 0 22px 54px -16px rgba(34, 28, 20, 0.18), inset 0 1px 0 var(--specular-top);
+  --shadow-tile-hover: 0 10px 20px -12px rgba(34, 28, 20, 0.14);
+}
+
+/* Calm 2-Tone Diagonal Ambient Canvas (Zero Aurora Orbs, Zero Noise Grain) */
+.obsidian-stage {
+  position: relative;
+  background-color: var(--bg-obsidian-void);
+  background-image:
+    linear-gradient(135deg, var(--wash-1) 0%, transparent 48%, var(--wash-2) 100%),
+    linear-gradient(145deg, var(--wash-bg-tl) 0%, var(--wash-bg-mid) 54%, var(--wash-bg-br) 100%);
+  color: var(--chrome-platinum);
+}
+
+@layer components {
+  /* Edge-to-Edge Translucent Editorial Header */
+  .glass-header-bar {
+    position: relative;
+    background: var(--surface-header);
+    border-bottom: 1px solid var(--border-hairline);
+    box-shadow: var(--shadow-header);
+  }
+
+  /* Translucent Frosted Sequoia Card with Crisp 1px Hairline & Top Specular Edge */
+  .glass-island {
+    position: relative;
+    background: var(--surface-card);
+    border: 1px solid var(--border-hairline);
+    box-shadow: var(--shadow-island);
+    transition: border-color 160ms var(--spring-ease), box-shadow 180ms var(--spring-ease);
+  }
+
+  /* Elevated Floating Modal, HUD Capsule & Popover Vessel */
+  .glass-modal {
+    position: relative;
+    background: var(--surface-elevated);
+    border: 1px solid var(--border-strong);
+    box-shadow: var(--shadow-modal);
+  }
+
+  /* Recessed Panel Well */
+  .glass-well {
+    position: relative;
+    background: var(--bg-obsidian-well);
+    border: 1px solid var(--border-hairline);
+  }
+
+  /* Recessed Segmented Track (Header Mode Switcher & Unified Dock Tabs) */
+  .glass-segmented {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 3px;
+    background: var(--surface-segmented);
+    border: 1px solid var(--border-hairline);
+  }
+
+  /* Quiet Ghost Button (No background-color transition lag on theme flip) */
+  .glass-ghost-btn {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.38rem;
+    color: var(--chrome-secondary);
+    background: transparent;
+    border: 1px solid transparent;
+    transition: color 140ms ease, border-color 140ms ease;
+  }
+
+  .glass-ghost-btn:hover:not(:disabled) {
+    color: var(--chrome-platinum);
+    background: var(--surface-hover);
+  }
+
+  .glass-ghost-btn:disabled {
+    opacity: 0.34;
+    cursor: not-allowed;
+  }
+
+  .glass-ghost-btn[data-active="true"] {
+    color: var(--chrome-platinum);
+    background: var(--accent-primary-bg);
+    border-color: var(--border-accent);
+    box-shadow: inset 0 1px 0 var(--specular-top);
+  }
+
+  /* Secondary Pill Button */
+  .glass-pill-btn {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.42rem;
+    color: var(--chrome-platinum);
+    background: var(--surface-subtle);
+    border: 1px solid var(--border-hairline);
+    transition: border-color 150ms ease, color 150ms ease;
+  }
+
+  .glass-pill-btn:hover:not(:disabled) {
+    color: var(--chrome-platinum);
+    background: var(--surface-hover);
+    border-color: var(--border-strong);
+  }
+
+  .glass-pill-btn:disabled {
+    opacity: 0.36;
+    cursor: not-allowed;
+  }
+
+  .glass-pill-btn[data-active="true"] {
+    color: var(--accent-primary-soft);
+    background: var(--accent-primary-bg);
+    border-color: var(--border-accent);
+  }
+
+  html[data-theme="light"] .glass-pill-btn[data-active="true"] {
+    color: #8c520d;
+    font-weight: 600;
+  }
+
+  /* Tactile macOS Sequoia Satin Warm Ochre Primary CTA (Zero Neon Glow) */
+  .glass-cta-btn {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.48rem;
+    font-weight: 600;
+    color: var(--accent-on-primary);
+    background: linear-gradient(180deg, #df9e49 0%, #c6832c 100%);
+    border: 1px solid rgba(255, 240, 210, 0.28);
+    box-shadow:
+      0 2px 8px rgba(0, 0, 0, 0.24),
+      inset 0 1px 0 rgba(255, 250, 240, 0.36);
+    transition: filter 150ms ease, transform 150ms var(--spring-ease);
+  }
+
+  html[data-theme="light"] .glass-cta-btn {
+    background: linear-gradient(180deg, #c77e22 0%, #a86414 100%);
+    border-color: rgba(130, 74, 10, 0.35);
+    color: #ffffff;
+    box-shadow:
+      0 2px 10px rgba(130, 74, 10, 0.22),
+      inset 0 1px 0 rgba(255, 255, 255, 0.28);
+  }
+
+  .glass-cta-btn:hover:not(:disabled) {
+    filter: brightness(1.06);
+    transform: translateY(-0.5px);
+  }
+
+  .glass-cta-btn:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+    transform: none;
+  }
+
+  /* Unified Studio Form Controls */
+  .obsidian-input,
+  .obsidian-select {
+    background: var(--surface-input);
+    border: 1px solid var(--border-hairline);
+    color: var(--chrome-platinum);
+    transition: border-color 150ms ease, box-shadow 150ms ease;
+  }
+
+  .obsidian-input:focus,
+  .obsidian-select:focus {
+    outline: none;
+    border-color: var(--accent-primary);
+    box-shadow: 0 0 0 2px var(--accent-primary-bg);
+  }
+
+  /* Custom Hairline Optical Range Slider */
+  .obsidian-slider {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 100%;
+    height: 4px;
+    border-radius: 9999px;
+    background: linear-gradient(
+      90deg,
+      var(--accent-primary) 0%,
+      var(--accent-primary) var(--slider-pct, 50%),
+      var(--border-strong) var(--slider-pct, 50%),
+      var(--border-strong) 100%
+    );
+    outline: none;
+    cursor: pointer;
+  }
+
+  .obsidian-slider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 13px;
+    height: 13px;
+    border-radius: 9999px;
+    background: #f8f5ef;
+    border: 1.5px solid var(--accent-primary);
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.38);
+    transition: transform 150ms var(--spring-ease);
+  }
+
+  .obsidian-slider:hover::-webkit-slider-thumb {
+    transform: scale(1.12);
+  }
+
+  .obsidian-slider::-moz-range-thumb {
+    width: 13px;
+    height: 13px;
+    border-radius: 9999px;
+    background: #f8f5ef;
+    border: 1.5px solid var(--accent-primary);
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.38);
+  }
+
+  /* Circular Color Swatch Input */
+  input[type="color"] {
+    -webkit-appearance: none;
+    appearance: none;
+    padding: 0;
+    overflow: hidden;
+  }
+
+  input[type="color"]::-webkit-color-swatch-wrapper {
+    padding: 0;
+  }
+
+  input[type="color"]::-webkit-color-swatch {
+    border: 1.5px solid var(--border-strong);
+    border-radius: 9999px;
+  }
+
+  /* Welcome Studio Editorial Drop Portal */
+  .obsidian-drop-portal {
+    position: relative;
+    background: var(--surface-drop);
+    border: 1.5px dashed var(--border-strong);
+    transition: border-color 180ms var(--spring-ease), box-shadow 180ms var(--spring-ease);
+  }
+
+  .obsidian-drop-portal:hover,
+  .obsidian-drop-portal[data-drag-over="true"] {
+    border-color: var(--accent-primary);
+    box-shadow: 0 0 0 3px var(--accent-primary-bg);
+  }
+
+  /* Studio Quick Action Tile */
+  .studio-action-tile {
+    position: relative;
+    background: var(--surface-subtle);
+    border: 1px solid var(--border-hairline);
+    transition: border-color 160ms var(--spring-ease), transform 160ms var(--spring-ease), box-shadow 180ms var(--spring-ease);
+  }
+
+  .studio-action-tile:hover {
+    background: var(--surface-hover);
+    border-color: var(--border-strong);
+    transform: translateY(-1px);
+    box-shadow: var(--shadow-tile-hover);
+  }
+}
+
+/* Warm Editorial Title Helper (Replaces Cyber Gradient) */
+.text-cyber-gradient {
+  color: var(--chrome-platinum);
+}
+
+/* Light Mode Readability Helpers for Deep Component Utility Classes */
+html[data-theme="light"] .text-\[\#F8FAFC\],
+html[data-theme="light"] .text-\[\#F1F5F9\],
+html[data-theme="light"] .text-\[\#E2E8F0\],
+html[data-theme="light"] .text-white {
+  color: var(--chrome-platinum);
+}
+
+html[data-theme="light"] .text-\[\#CBD5E1\],
+html[data-theme="light"] .text-\[\#94A3B8\] {
+  color: var(--chrome-secondary);
+}
+
+html[data-theme="light"] .text-\[\#64748B\] {
+  color: var(--chrome-muted);
+}
+
+html[data-theme="light"] .text-emerald-200,
+html[data-theme="light"] .text-emerald-300,
+html[data-theme="light"] .text-emerald-300\/90,
+html[data-theme="light"] .text-emerald-400 {
+  color: #047857;
+}
+
+html[data-theme="light"] .text-amber-300 {
+  color: #92400e;
+}
+
+html[data-theme="light"] .text-rose-200,
+html[data-theme="light"] .text-rose-300,
+html[data-theme="light"] .text-rose-300\/90,
+html[data-theme="light"] .text-rose-400 {
+  color: #be123c;
+}
+
+html[data-theme="light"] .border-white\/\[0\.04\],
+html[data-theme="light"] .border-white\/\[0\.06\],
+html[data-theme="light"] .border-white\/\[0\.07\],
+html[data-theme="light"] .border-white\/\[0\.08\],
+html[data-theme="light"] .border-white\/\[0\.09\],
+html[data-theme="light"] .border-white\/\[0\.10\],
+html[data-theme="light"] .border-white\/\[0\.11\],
+html[data-theme="light"] .border-white\/10 {
+  border-color: var(--border-hairline);
+}
+
+html[data-theme="light"] .bg-white\/\[0\.015\],
+html[data-theme="light"] .bg-white\/\[0\.02\],
+html[data-theme="light"] .bg-white\/\[0\.025\],
+html[data-theme="light"] .bg-white\/\[0\.03\],
+html[data-theme="light"] .bg-white\/\[0\.04\],
+html[data-theme="light"] .bg-white\/\[0\.045\],
+html[data-theme="light"] .bg-white\/\[0\.05\],
+html[data-theme="light"] .bg-white\/\[0\.06\],
+html[data-theme="light"] .bg-white\/\[0\.08\],
+html[data-theme="light"] .bg-white\/\[0\.085\],
+html[data-theme="light"] .bg-white\/5,
+html[data-theme="light"] .bg-white\/10 {
+  background-color: var(--surface-subtle);
+}
+
+html[data-theme="light"] .bg-white\/\[0\.09\] {
+  background-color: var(--border-hairline);
+}
+
+html[data-theme="light"] .glass-cta-btn,
+html[data-theme="light"] .glass-cta-btn * {
+  color: #ffffff;
+}
+
+/* Hide scrollbars cleanly on horizontal tab strips */
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Smart Dark Page Paper Themes */
+.pdf-paper-original canvas.pdf-render-canvas {
+  filter: none;
+}
+
+.pdf-paper-obsidian canvas.pdf-render-canvas,
+.pdf-paper-obsidian .minpdf-text-edit-box {
+  filter: invert(0.93) hue-rotate(180deg) contrast(1.06) brightness(0.94) saturate(1.12);
+}
+
+.pdf-paper-sepia canvas.pdf-render-canvas,
+.pdf-paper-sepia .minpdf-text-edit-box {
+  filter: invert(0.89) sepia(0.32) hue-rotate(180deg) brightness(0.92) contrast(0.98);
+}
+
+.pdf-paper-slate canvas.pdf-render-canvas,
+.pdf-paper-slate .minpdf-text-edit-box {
+  filter: invert(0.86) hue-rotate(185deg) contrast(0.94) brightness(0.97) saturate(0.85);
+}
+
+/* Refined Studio Elevation Shadow for PDF Pages */
+.pdf-page-frame {
+  box-shadow:
+    0 20px 52px -16px rgba(0, 0, 0, 0.52),
+    0 4px 14px -4px rgba(0, 0, 0, 0.28),
+    0 0 0 1px var(--border-hairline);
+  transition: box-shadow 220ms var(--spring-ease);
+}
+
+/* PDF.js v4 Official TextLayer Overlay */
+.minpdf-text-layer {
+  position: absolute;
+  text-align: initial;
+  inset: 0;
+  overflow: clip;
+  opacity: 1;
+  line-height: 1;
+  text-size-adjust: none;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.minpdf-text-layer[data-main-rotation="90"] {
+  transform: rotate(90deg) translateY(-100%);
+}
+
+.minpdf-text-layer[data-main-rotation="180"] {
+  transform: rotate(180deg) translate(-100%, -100%);
+}
+
+.minpdf-text-layer[data-main-rotation="270"] {
+  transform: rotate(270deg) translateX(-100%);
+}
+
+.minpdf-text-layer :is(span, br) {
+  position: absolute;
+  white-space: pre;
+  color: transparent;
+  cursor: text;
+  transform-origin: 0% 0%;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.minpdf-text-layer > :not(.markedContent),
+.minpdf-text-layer .markedContent span:not(.markedContent) {
+  z-index: 1;
+}
+
+.minpdf-text-layer span.markedContent {
+  top: 0;
+  height: 0;
+}
+
+.minpdf-text-layer span[role="img"] {
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: default;
+}
+
+.minpdf-text-layer .endOfContent {
+  display: block;
+  position: absolute;
+  inset: 100% 0 0;
+  z-index: 0;
+  cursor: default;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.minpdf-text-layer.selecting .endOfContent {
+  top: 0;
+}
+
+.minpdf-text-layer ::selection {
+  background: rgba(212, 147, 62, 0.34);
+  color: transparent;
+}
+
+.minpdf-text-layer br::selection {
+  background: transparent;
+}
+
+/* Quiet Editorial Scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(140, 132, 120, 0.24);
+  border-radius: 9999px;
+  border: 1.5px solid transparent;
+  background-clip: content-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(212, 147, 62, 0.52);
+  background-clip: content-box;
+}
+
+/* OCR Scanning Beam Animation */
+@keyframes cyber-scan-beam {
+  0% {
+    transform: translateY(-100%);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.85;
+  }
+  80% {
+    opacity: 0.85;
+  }
+  100% {
+    transform: translateY(1000%);
+    opacity: 0;
+  }
+}
+
+.animate-cyber-scan {
+  animation: cyber-scan-beam 2.2s linear infinite;
+}
+
+@keyframes glass-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(5px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-glass-in {
+  animation: glass-fade-in 180ms var(--spring-ease) forwards;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .obsidian-stage {
+    background-image: none;
+  }
+}
