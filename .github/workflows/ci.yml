@@ -23,7 +23,7 @@ jobs:
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
         with:
-          version: 9
+          version: 12
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -67,6 +67,7 @@ jobs:
       - name: Audit MinDesign decoupling
         shell: pwsh
         run: |
+          $PSNativeCommandUseErrorActionPreference = $false
           $pattern = 'vendor[/]mindesign|minstudio[-](ui|gpui|tokens|aether)'
           $matches = git grep -n -E $pattern
           if ($LASTEXITCODE -eq 0 -and $matches) {
@@ -74,3 +75,4 @@ jobs:
             exit 1
           }
           Write-Host "Decoupling audit passed (0 matches)."
+          exit 0
