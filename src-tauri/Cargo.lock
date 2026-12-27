@@ -2576,7 +2576,7 @@ dependencies = [
 
 [[package]]
 name = "minpdf"
-version = "2.1.1"
+version = "3.3.0"
 dependencies = [
  "lopdf",
  "minpdf-core",
@@ -2596,7 +2596,7 @@ dependencies = [
 
 [[package]]
 name = "minpdf-core"
-version = "2.1.1"
+version = "3.3.0"
 dependencies = [
  "aes",
  "cbc",

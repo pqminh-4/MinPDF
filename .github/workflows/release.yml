@@ -111,6 +111,12 @@ jobs:
         with:
           tagName: v__VERSION__
           releaseName: 'MinPDF v__VERSION__ — Editorial PDF Studio'
-          releaseBody: 'Bản phát hành chính thức MinPDF v__VERSION__ (Tauri v2 + minpdf-core) hỗ trợ tự động cập nhật ký số Ed25519 và bộ cài Windows NSIS/MSI.'
+          releaseBody: |
+            Bản phát hành chính thức **MinPDF v__VERSION__ — Editorial PDF Studio** (Tauri v2 + React 19 + Rust `minpdf-core`):
+            - Giao diện biên tập **Espresso Slate Dark** (Warm Ochre) & **Warm Paper Light** chuyển đổi tức thì + nhận diện **MinLogo v2.0**.
+            - Lõi Rust `minpdf-core` tích hợp trực tiếp: AES-256 R=6, ký số tăng dần ISO 32000-1 **PKCS#7/PAdES-B-B** & xác thực chuỗi tin cậy **X.509** thuần Rust (ECDSA-P256 / RSA-2048), đọc `/Annots`, True Redaction & nén tối ưu.
+            - OCR ngoại tuyến song song **Windows WinRT (`Windows.Media.Ocr`)** và **Tesseract.js WASM** (Việt–Anh).
+            - Đầy đủ bộ cài Windows NSIS (`.exe`), WiX (`.msi`) và chữ ký cập nhật OTA **Ed25519** (`latest.json`).
           releaseDraft: false
           prerelease: false
+          includeUpdaterJson: true
