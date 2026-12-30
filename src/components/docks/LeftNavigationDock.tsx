@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Bookmark,
   CornerDownRight,
@@ -27,66 +27,13 @@ import {
   extractAttachments,
   type PdfAttachmentItem,
 } from '@/services/pdf/pdfRenderService';
+import { LazyPdfThumbnail } from '@/components/common/LazyPdfThumbnail';
 import { getPlatformBridge } from '@/services/platform/platformBridge';
-import type { CustomBookmark, LeftDockTab, PageDescriptor } from '@/types/pdf';
+import type { CustomBookmark, LeftDockTab } from '@/types/pdf';
 
 interface LeftNavigationDockProps {
   onJumpToPage: (page: number) => void;
 }
-
-const ThumbnailCanvas: React.FC<{
-  pdfDoc: PDFDocumentProxy | null;
-  pageDesc: PageDescriptor;
-}> = ({ pdfDoc, pageDesc }) => {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    const render = async () => {
-      const canvas = canvasRef.current;
-      if (!canvas) return;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return;
-
-      if (!pdfDoc || pageDesc.sourcePageIndex === null) {
-        canvas.width = 110;
-        canvas.height = 152;
-        ctx.fillStyle = '#FFFFFF';
-        ctx.fillRect(0, 0, 110, 152);
-        return;
-      }
-
-      try {
-        const page = await pdfDoc.getPage(pageDesc.sourcePageIndex);
-        if (cancelled) return;
-        const baseVp = page.getViewport({
-          scale: 1,
-          rotation: (((page.rotate + pageDesc.rotationDelta) % 360) + 360) % 360,
-        });
-        const scale = 128 / Math.max(baseVp.width, 1);
-        const vp = page.getViewport({
-          scale,
-          rotation: (((page.rotate + pageDesc.rotationDelta) % 360) + 360) % 360,
-        });
-        canvas.width = Math.round(vp.width);
-        canvas.height = Math.round(vp.height);
-        ctx.fillStyle = '#FFFFFF';
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-        await page.render({ canvasContext: ctx, viewport: vp }).promise;
-      } catch {
-        // Ignore cancelled thumbnail render
-      }
-    };
-    render();
-    return () => {
-      cancelled = true;
-    };
-  }, [pdfDoc, pageDesc.sourcePageIndex, pageDesc.rotationDelta]);
-
-  return (
-    <canvas ref={canvasRef} className="w-full h-auto rounded-lg bg-white shadow-sm block" />
-  );
-};
 
 export const LeftNavigationDock: React.FC<LeftNavigationDockProps> = ({ onJumpToPage }) => {
   const { t, lang } = useTranslation();
@@ -276,15 +223,21 @@ export const LeftNavigationDock: React.FC<LeftNavigationDockProps> = ({ onJumpTo
     ));
 
   const handleExportNotes = async (format: 'md' | 'json') => {
-    const content =
-      format === 'md' ? exportAnnotationsToMarkdown(activeTab) : exportAnnotationsToJson(activeTab);
-    const bytes = new TextEncoder().encode(content);
-    await getPlatformBridge().saveBinaryFile(
-      `${activeTab.name.replace(/\.pdf$/i, '')}_notes.${format}`,
-      bytes,
-      format === 'md' ? 'text/markdown' : 'application/json'
-    );
-    pushToast(t.notifications.savedSuccess, 'emerald');
+    try {
+      const content =
+        format === 'md'
+          ? exportAnnotationsToMarkdown(activeTab)
+          : exportAnnotationsToJson(activeTab);
+      const bytes = new TextEncoder().encode(content);
+      const saved = await getPlatformBridge().saveBinaryFile(
+        `${activeTab.name.replace(/\.pdf$/i, '')}_notes.${format}`,
+        bytes,
+        format === 'md' ? 'text/markdown' : 'application/json'
+      );
+      if (saved) pushToast(t.notifications.savedSuccess, 'emerald');
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : String(err), 'rose');
+    }
   };
 
   const handleAddAttachmentFile = () => {
@@ -293,23 +246,38 @@ export const LeftNavigationDock: React.FC<LeftNavigationDockProps> = ({ onJumpTo
     input.onchange = async () => {
       const file = input.files?.[0];
       if (!file) return;
-      const buf = new Uint8Array(await file.arrayBuffer());
-      let binary = '';
-      const step = 0x8000;
-      for (let i = 0; i < buf.length; i += step) {
-        binary += String.fromCharCode(...buf.subarray(i, i + step));
+      // P1-15: Guard against unbounded multi-hundred MB attachments freezing memory
+      const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
+      if (file.size > MAX_ATTACHMENT_BYTES) {
+        pushToast(
+          lang === 'vi'
+            ? `Tệp "${file.name}" vượt giới hạn 25 MB mỗi tệp đính kèm.`
+            : `"${file.name}" exceeds the 25 MB per-attachment limit.`,
+          'rose'
+        );
+        return;
       }
-      addAttachmentItem({
-        id: crypto.randomUUID(),
-        name: file.name,
-        mimeType: file.type || 'application/octet-stream',
-        bytesBase64: btoa(binary),
-        sizeBytes: buf.byteLength,
-      });
-      pushToast(
-        lang === 'vi' ? `Đã đính kèm ${file.name}` : `Attached ${file.name}`,
-        'emerald'
-      );
+      try {
+        const buf = new Uint8Array(await file.arrayBuffer());
+        let binary = '';
+        const step = 0x8000;
+        for (let i = 0; i < buf.length; i += step) {
+          binary += String.fromCharCode(...buf.subarray(i, i + step));
+        }
+        addAttachmentItem({
+          id: crypto.randomUUID(),
+          name: file.name,
+          mimeType: file.type || 'application/octet-stream',
+          bytesBase64: btoa(binary),
+          sizeBytes: buf.byteLength,
+        });
+        pushToast(
+          lang === 'vi' ? `Đã đính kèm ${file.name}` : `Attached ${file.name}`,
+          'emerald'
+        );
+      } catch (err) {
+        pushToast(err instanceof Error ? err.message : String(err), 'rose');
+      }
     };
     input.click();
   };
@@ -442,7 +410,13 @@ export const LeftNavigationDock: React.FC<LeftNavigationDockProps> = ({ onJumpTo
                         : 'bg-white/[0.02] border-white/[0.05] hover:bg-white/[0.045] hover:border-white/[0.12]'
                     }`}
                   >
-                    <ThumbnailCanvas pdfDoc={pdfDoc} pageDesc={desc} />
+                    <LazyPdfThumbnail
+                      tabId={activeTab.id}
+                      pdfDoc={pdfDoc}
+                      pageDesc={desc}
+                      targetWidth={136}
+                      blankLabel={lang === 'vi' ? 'Trang trắng' : 'Blank'}
+                    />
                     <div className="mt-1.5 flex items-center justify-between px-1">
                       <span
                         className={`text-[11px] font-mono tabular-nums ${
@@ -634,13 +608,18 @@ export const LeftNavigationDock: React.FC<LeftNavigationDockProps> = ({ onJumpTo
                       </div>
                       <div className="flex items-center gap-0.5 shrink-0">
                         <button
-                          onClick={() =>
-                            getPlatformBridge().saveBinaryFile(
-                              att.name,
-                              att.content,
-                              'application/octet-stream'
-                            )
-                          }
+                          onClick={async () => {
+                            try {
+                              const saved = await getPlatformBridge().saveBinaryFile(
+                                att.name,
+                                att.content,
+                                'application/octet-stream'
+                              );
+                              if (saved) pushToast(t.notifications.savedSuccess, 'emerald');
+                            } catch (err) {
+                              pushToast(String(err), 'rose');
+                            }
+                          }}
                           className="glass-ghost-btn w-7 h-7 rounded-lg"
                         >
                           <Download className="w-3.5 h-3.5 text-[var(--accent-primary)]" />

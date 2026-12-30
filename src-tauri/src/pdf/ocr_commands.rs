@@ -9,6 +9,7 @@ pub struct WinRtOcrEnvDto {
     pub languages: Vec<String>,
     pub has_vietnamese: bool,
     pub has_english: bool,
+    pub max_image_dimension: u32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -70,6 +71,17 @@ pub fn list_winrt_ocr_languages() -> Vec<String> {
     Vec::new()
 }
 
+#[cfg(target_os = "windows")]
+pub fn winrt_ocr_max_dimension() -> u32 {
+    use windows::Media::Ocr::OcrEngine;
+    OcrEngine::MaxImageDimension().unwrap_or(2600).clamp(512, 4096)
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn winrt_ocr_max_dimension() -> u32 {
+    2500
+}
+
 pub fn inspect_winrt_ocr_env_internal() -> WinRtOcrEnvDto {
     let languages = list_winrt_ocr_languages();
     let has_vietnamese = languages
@@ -83,6 +95,7 @@ pub fn inspect_winrt_ocr_env_internal() -> WinRtOcrEnvDto {
         languages,
         has_vietnamese,
         has_english,
+        max_image_dimension: winrt_ocr_max_dimension(),
     }
 }
 
@@ -102,6 +115,12 @@ pub fn recognize_rgba_page_winrt_internal(
 
     if width == 0 || height == 0 {
         return Err("Invalid OCR bitmap dimensions".to_string());
+    }
+    let max_dim = winrt_ocr_max_dimension();
+    if width > max_dim || height > max_dim {
+        return Err(format!(
+            "OCR bitmap ({width}x{height}) exceeds Windows WinRT OcrEngine::MaxImageDimension ({max_dim}px)"
+        ));
     }
     let expected_len = (width as usize)
         .checked_mul(height as usize)
@@ -251,21 +270,27 @@ pub fn recognize_rgba_page_winrt_internal(
 }
 
 #[tauri::command]
-pub fn inspect_winrt_ocr_env() -> WinRtOcrEnvDto {
-    inspect_winrt_ocr_env_internal()
+pub async fn inspect_winrt_ocr_env() -> Result<WinRtOcrEnvDto, String> {
+    tauri::async_runtime::spawn_blocking(inspect_winrt_ocr_env_internal)
+        .await
+        .map_err(|e| format!("inspect_winrt_ocr_env task failed: {e}"))
 }
 
 #[tauri::command]
-pub fn recognize_page_winrt_ocr(request: Request<'_>) -> Result<WinRtOcrPageResultDto, String> {
+pub async fn recognize_page_winrt_ocr(request: Request<'_>) -> Result<WinRtOcrPageResultDto, String> {
     let params: WinRtRecognizeParams = extract_header_params(&request)?;
-    let rgba = extract_raw_body(&request)?;
-    recognize_rgba_page_winrt_internal(
-        params.page_number,
-        rgba,
-        params.width,
-        params.height,
-        &params.language,
-    )
+    let rgba = extract_raw_body(&request)?.to_vec();
+    tauri::async_runtime::spawn_blocking(move || {
+        recognize_rgba_page_winrt_internal(
+            params.page_number,
+            &rgba,
+            params.width,
+            params.height,
+            &params.language,
+        )
+    })
+    .await
+    .map_err(|e| format!("recognize_page_winrt_ocr task failed: {e}"))?
 }
 
 #[cfg(test)]

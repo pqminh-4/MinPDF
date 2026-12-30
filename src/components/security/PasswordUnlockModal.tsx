@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { KeyRound, Lock, X } from 'lucide-react';
 import { useTranslation } from '@/i18n/useTranslation';
 import { openPdfSourceAsTab } from '@/services/pdf/documentActions';
+import { GlassModalShell } from '@/components/common/GlassModalShell';
 
 export interface PendingEncryptedPdf {
   name: string;
@@ -20,6 +21,13 @@ export const PasswordUnlockModal: React.FC<PasswordUnlockModalProps> = ({ pendin
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+
+  // P2-10: Reset password/error state whenever pending encrypted PDF changes or closes
+  useEffect(() => {
+    setPassword('');
+    setError('');
+    setBusy(false);
+  }, [pending]);
 
   if (!pending) return null;
 
@@ -41,11 +49,14 @@ export const PasswordUnlockModal: React.FC<PasswordUnlockModalProps> = ({ pendin
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-[var(--surface-backdrop)] backdrop-blur-md flex items-center justify-center p-4">
-      <form
-        onSubmit={handleSubmit}
-        className="glass-modal w-full max-w-md rounded-[26px] p-6 space-y-4 animate-glass-in"
-      >
+    <GlassModalShell
+      open={Boolean(pending)}
+      onClose={onClose}
+      ariaLabel={t.app.passwordRequired}
+      maxWidthClass="max-w-md"
+      containerClassName="rounded-[26px]"
+    >
+      <form onSubmit={handleSubmit} className="p-6 space-y-4">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-xl bg-white/[0.045] border border-white/[0.09] flex items-center justify-center">
@@ -53,7 +64,12 @@ export const PasswordUnlockModal: React.FC<PasswordUnlockModalProps> = ({ pendin
             </div>
             <h2 className="text-sm font-semibold text-[#F8FAFC]">{t.app.passwordRequired}</h2>
           </div>
-          <button type="button" onClick={onClose} className="glass-ghost-btn w-7 h-7 rounded-lg">
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label={t.app.close}
+            className="glass-ghost-btn w-7 h-7 rounded-lg"
+          >
             <X className="w-3.5 h-3.5" />
           </button>
         </div>
@@ -91,6 +107,6 @@ export const PasswordUnlockModal: React.FC<PasswordUnlockModalProps> = ({ pendin
           </button>
         </div>
       </form>
-    </div>
+    </GlassModalShell>
   );
 };

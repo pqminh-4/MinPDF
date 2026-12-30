@@ -22,10 +22,14 @@ struct CompressParams {
 }
 
 #[tauri::command]
-pub fn compress_pdf_native(request: Request<'_>) -> Result<Response, String> {
+pub async fn compress_pdf_native(request: Request<'_>) -> Result<Response, String> {
     let params: CompressParams = extract_header_params(&request)?;
-    let bytes = extract_raw_body(&request)?;
-    let out = compress_pdf_buffer_with_password(bytes, &params.preset, params.password.as_deref())?;
+    let bytes = extract_raw_body(&request)?.to_vec();
+    let out = tauri::async_runtime::spawn_blocking(move || {
+        compress_pdf_buffer_with_password(&bytes, &params.preset, params.password.as_deref())
+    })
+    .await
+    .map_err(|e| format!("compress_pdf_native task failed: {e}"))??;
     Ok(Response::new(out))
 }
 

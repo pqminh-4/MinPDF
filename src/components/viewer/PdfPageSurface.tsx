@@ -5,11 +5,12 @@ import {
   extractPageFormFields,
   extractPageLinks,
   extractPageTextBlocks,
-  loadPdfDocument,
   type DetectedTextBlock,
   type NativeFormFieldOverlay,
   type PdfLinkOverlay,
 } from '@/services/pdf/pdfRenderService';
+import { getOrLoadExternalPdfProxy } from '@/services/pdf/externalProxyPool';
+import { getPlatformBridge } from '@/services/platform/platformBridge';
 import { parsePageRange } from '@/services/pdf/pdfSerializer';
 import { useWorkspaceStore } from '@/stores/useWorkspaceStore';
 import type {
@@ -29,21 +30,6 @@ interface PdfPageSurfaceProps {
   pageMatches: SearchMatch[];
   activeMatchId?: string;
   onJumpToPage?: (page: number) => void;
-}
-
-const externalProxyCache = new Map<string, Promise<PDFDocumentProxy>>();
-
-function getExternalPdfProxy(base64: string): Promise<PDFDocumentProxy> {
-  const key = base64.slice(0, 64) + ':' + base64.length;
-  let cached = externalProxyCache.get(key);
-  if (!cached) {
-    const binary = atob(base64);
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-    cached = loadPdfDocument(bytes);
-    externalProxyCache.set(key, cached);
-  }
-  return cached;
 }
 
 export const PdfPageSurface: React.FC<PdfPageSurfaceProps> = ({
@@ -115,7 +101,7 @@ export const PdfPageSurface: React.FC<PdfPageSurfaceProps> = ({
 
       if (pageDesc.externalPdfBase64 && pageDesc.externalSourcePageIndex) {
         try {
-          targetDoc = await getExternalPdfProxy(pageDesc.externalPdfBase64);
+          targetDoc = await getOrLoadExternalPdfProxy(tab.id, pageDesc.externalPdfBase64);
           targetPageIndex = pageDesc.externalSourcePageIndex;
         } catch {
           targetDoc = null;
@@ -268,6 +254,7 @@ export const PdfPageSurface: React.FC<PdfPageSurfaceProps> = ({
     pageDesc.widthPt,
     pdfDoc,
     tab.byteVersion,
+    tab.id,
     tab.zoom,
   ]);
 
@@ -310,17 +297,22 @@ export const PdfPageSurface: React.FC<PdfPageSurfaceProps> = ({
 
   const allowLinkClicks = !isReadOnlyPane && activeTool === 'select';
   const hfMarginPx = Math.max(8, Math.round((headerFooter.marginPt || 28) * tab.zoom * 0.65));
+  const isRotatedQuarterTurn = combinedRotationDelta === 90 || combinedRotationDelta === 270;
+  const visWidthPt = isRotatedQuarterTurn ? pageDesc.heightPt : pageDesc.widthPt;
+  const visHeightPt = isRotatedQuarterTurn ? pageDesc.widthPt : pageDesc.heightPt;
 
   return (
     <div
       ref={surfaceRef}
       data-page-number={logicalPageNumber}
-      className={`pdf-page-frame pdf-paper-${paperTheme} relative mx-auto bg-white rounded-[4px] overflow-hidden shrink-0`}
+      className={`pdf-page-frame pdf-paper-${paperTheme} relative mx-auto bg-white rounded-[4px] overflow-visible shrink-0`}
       style={{
         width: `${renderedSize.w}px`,
         height: `${renderedSize.h}px`,
       }}
     >
+      {/* Inner clipped layer keeps canvas, watermark & crop flush to page corners while interactive popovers can extend beyond edges */}
+      <div className="absolute inset-0 rounded-[4px] overflow-hidden">
       {/* Layer 1: High-DPI PDF Render Canvas */}
       <canvas
         ref={canvasRef}
@@ -376,6 +368,13 @@ export const PdfPageSurface: React.FC<PdfPageSurfaceProps> = ({
                 target="_blank"
                 rel="noopener noreferrer"
                 title={lnk.url}
+                onClick={(e) => {
+                  const bridge = getPlatformBridge();
+                  if (bridge.isDesktop && lnk.url) {
+                    e.preventDefault();
+                    void bridge.openExternalUrl(lnk.url);
+                  }
+                }}
                 style={{
                   left: `${lnk.rect.x * 100}%`,
                   top: `${lnk.rect.y * 100}%`,
@@ -614,15 +613,16 @@ export const PdfPageSurface: React.FC<PdfPageSurfaceProps> = ({
           }}
         />
       )}
+      </div>
 
-      {/* Layer 6: Interactive Overlays (rendered in readOnly mode for Split View secondary pane too!) */}
+      {/* Layer 6: Interactive Overlays (outside overflow-hidden so floating toolbars & popovers are never clipped) */}
       <PageInteractiveLayer
         tab={tab}
         logicalPageNumber={logicalPageNumber}
         pageWidthPx={renderedSize.w}
         pageHeightPx={renderedSize.h}
-        pageWidthPt={pageDesc.widthPt}
-        pageHeightPt={pageDesc.heightPt}
+        pageWidthPt={visWidthPt}
+        pageHeightPt={visHeightPt}
         detectedBlocks={detectedBlocks}
         canvasRef={canvasRef}
         surfaceRef={surfaceRef}

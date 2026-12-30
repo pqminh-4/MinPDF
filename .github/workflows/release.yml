@@ -41,9 +41,10 @@ jobs:
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Verify Frontend (Vitest + TypeScript + Vite Build)
+      - name: Verify Frontend (ESLint + Vitest + TypeScript + Vite Build)
         shell: pwsh
         run: |
+          pnpm run lint
           pnpm run test:run
           pnpm run build
 
@@ -104,7 +105,7 @@ jobs:
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Build, sign (Ed25519), and publish Windows NSIS/MSI + latest.json
+      - name: Build, sign (Ed25519), and publish Windows NSIS + latest.json
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -115,10 +116,31 @@ jobs:
           releaseName: 'MinPDF v__VERSION__ — Editorial PDF Studio'
           releaseBody: |
             Bản phát hành chính thức **MinPDF v__VERSION__ — Editorial PDF Studio** (Tauri v2 + React 19 + Rust `minpdf-core`):
-            - Giao diện biên tập **Espresso Slate Dark** (Warm Ochre) & **Warm Paper Light** chuyển đổi tức thì + nhận diện **MinLogo v2.0**.
-            - Lõi Rust `minpdf-core` tích hợp trực tiếp: AES-256 R=6, ký số tăng dần ISO 32000-1 **PKCS#7/PAdES-B-B** & xác thực chuỗi tin cậy **X.509** thuần Rust (ECDSA-P256 / RSA-2048), đọc `/Annots`, True Redaction & nén tối ưu.
+            - Giao diện biên tập **Espresso Slate Dark** (Warm Ochre) & **Warm Paper Light** chuẩn tương phản WCAG AA + nhận diện **MinLogo v2.0**.
+            - Lõi Rust `minpdf-core`: hỗ trợ đầy đủ PDF 1.5+ `/ObjStm` mã hóa AES-256 R=6, ký số tăng dần **PKCS#7/PAdES-B-B** & xác thực chuỗi **X.509 / Windows Root Store**, `/Annots` tương tác, True Redaction & nén tối ưu.
             - OCR ngoại tuyến song song **Windows WinRT (`Windows.Media.Ocr`)** và **Tesseract.js WASM** (Việt–Anh).
-            - Đầy đủ bộ cài Windows NSIS (`.exe`), WiX (`.msi`) và chữ ký cập nhật OTA **Ed25519** (`latest.json`).
+            - Đầy đủ bộ cài Windows NSIS (`.exe`, Tiếng Việt & English), gói **Portable `.zip`** và chữ ký cập nhật OTA **Ed25519** (`latest.json`).
           releaseDraft: false
           prerelease: false
           includeUpdaterJson: true
+          updaterJsonPreferNsis: true
+
+      - name: Package and upload Windows Portable ZIP
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $tag = "v$version"
+          $exe = "src-tauri/target/release/minpdf.exe"
+          if (-not (Test-Path $exe)) {
+            Write-Error "Expected binary not found at $exe"
+            exit 1
+          }
+          $stage = "release-portable/MinPDF_v${version}_windows_x64_portable"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item $exe "$stage/MinPDF.exe"
+          Copy-Item "README.md" "$stage/README.md" -ErrorAction SilentlyContinue
+          $zipPath = "release-portable/MinPDF_v${version}_windows_x64_portable.zip"
+          Compress-Archive -Path "$stage/*" -DestinationPath $zipPath -Force
+          gh release upload $tag $zipPath --clobber

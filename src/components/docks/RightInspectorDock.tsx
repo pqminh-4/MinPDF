@@ -18,6 +18,7 @@ import {
   Search,
   ShieldAlert,
   ShieldCheck,
+  ShieldX,
   Sliders,
   Trash2,
   Upload,
@@ -32,7 +33,6 @@ import {
 } from '@/services/pdf/documentActions';
 import { searchInDocument } from '@/services/pdf/pdfRenderService';
 import { serializeEditedPdf } from '@/services/pdf/pdfSerializer';
-import { verifyPdfDigitalSignaturesAsync } from '@/services/pdf/digitalSignatureService';
 import { getPlatformBridge } from '@/services/platform/platformBridge';
 import { FontPicker } from '@/components/common/FontPicker';
 import {
@@ -144,6 +144,13 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = ({ onJumpTo
   const [redacting, setRedacting] = useState(false);
   const [rasterBurnRedaction, setRasterBurnRedaction] = useState(true);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const searchAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      searchAbortRef.current?.abort();
+    };
+  }, []);
 
   useEffect(() => {
     const onFocusSearch = () => {
@@ -164,9 +171,16 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = ({ onJumpTo
       return;
     }
     let cancelled = false;
-    void verifyPdfDigitalSignaturesAsync(activeTab.bytes, activeTab.password).then((sigs) => {
-      if (!cancelled) setDigitalSigs(sigs);
-    });
+    void import('@/services/pdf/digitalSignatureService')
+      .then(({ verifyPdfDigitalSignaturesAsync }) =>
+        verifyPdfDigitalSignaturesAsync(activeTab.bytes, activeTab.password)
+      )
+      .then((sigs) => {
+        if (!cancelled) setDigitalSigs(sigs);
+      })
+      .catch(() => {
+        if (!cancelled) setDigitalSigs([]);
+      });
     return () => {
       cancelled = true;
     };
@@ -266,11 +280,14 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = ({ onJumpTo
   };
 
   const handleRunSearch = async () => {
+    searchAbortRef.current?.abort();
     if (!searchQuery.trim()) {
       setSearchMatches([]);
       setSearchRegexError(null);
       return;
     }
+    const controller = new AbortController();
+    searchAbortRef.current = controller;
     setSearching(true);
     try {
       const doc = await getOrLoadPdfProxy(activeTab);
@@ -280,14 +297,18 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = ({ onJumpTo
         regex: searchRegex,
         ocrLayers: activeTab.edits.ocrLayers,
         textEdits: activeTab.edits.textEdits,
+        signal: controller.signal,
       });
+      if (controller.signal.aborted) return;
       setSearchRegexError(res.regexError);
       setSearchMatches(res.matches);
       if (res.matches.length > 0) {
         onJumpToPage(res.matches[0].pageNumber);
       }
     } finally {
-      setSearching(false);
+      if (searchAbortRef.current === controller) {
+        setSearching(false);
+      }
     }
   };
 
@@ -305,7 +326,12 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = ({ onJumpTo
     );
     addRedactionMarksBatch(marks);
     setRightDock(true, 'security');
-    pushToast(`+${marks.length} redaction marks`, 'amber');
+    pushToast(
+      lang === 'vi'
+        ? `+${marks.length} vùng đánh dấu che mật`
+        : `+${marks.length} redaction marks`,
+      'amber'
+    );
   };
 
   const handleRegexAutoScan = async (pattern: string) => {
@@ -349,13 +375,16 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = ({ onJumpTo
       const result = await getPlatformBridge().savePdfAs(outName, redactedBytes);
       if (result.success) {
         clearAppliedRedactions();
-        await openPdfSourceAsTab({
-          name: result.fileName || outName,
-          filePath: result.filePath,
-          fileHandle: result.fileHandle,
-          bytes: redactedBytes,
-          lastModified: Date.now(),
-        });
+        await openPdfSourceAsTab(
+          {
+            name: result.fileName || outName,
+            filePath: result.filePath,
+            fileHandle: result.fileHandle,
+            bytes: redactedBytes,
+            lastModified: Date.now(),
+          },
+          activeTab.password
+        );
         pushToast(t.notifications.redactionApplied, 'emerald');
       }
     } catch (err) {
@@ -366,13 +395,17 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = ({ onJumpTo
   };
 
   const handleExportFormJson = async () => {
-    const json = exportFormDataToJson(activeTab);
-    await getPlatformBridge().saveBinaryFile(
-      `${activeTab.name.replace(/\.pdf$/i, '')}_form_data.json`,
-      new TextEncoder().encode(json),
-      'application/json'
-    );
-    pushToast(t.notifications.savedSuccess, 'emerald');
+    try {
+      const json = exportFormDataToJson(activeTab);
+      const saved = await getPlatformBridge().saveBinaryFile(
+        `${activeTab.name.replace(/\.pdf$/i, '')}_form_data.json`,
+        new TextEncoder().encode(json),
+        'application/json'
+      );
+      if (saved) pushToast(t.notifications.savedSuccess, 'emerald');
+    } catch (err) {
+      pushToast(String(err), 'rose');
+    }
   };
 
   const handleImportFormJson = () => {
@@ -825,10 +858,14 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = ({ onJumpTo
                   <div className="grid grid-cols-2 gap-2.5 pt-1">
                     {(['top', 'bottom', 'left', 'right'] as const).map((edge) => {
                       const val = selectedImgObj.crop?.[edge] ?? 0;
+                      const edgeLabel =
+                        lang === 'vi'
+                          ? { top: 'Cắt trên', bottom: 'Cắt dưới', left: 'Cắt trái', right: 'Cắt phải' }[edge]
+                          : `Crop ${edge[0].toUpperCase()}`;
                       return (
                         <ObsidianSlider
                           key={edge}
-                          label={`Crop ${edge[0].toUpperCase()}`}
+                          label={edgeLabel}
                           valueLabel={`${Math.round(val * 100)}%`}
                           min={0}
                           max={0.4}
@@ -1201,7 +1238,9 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = ({ onJumpTo
                         }}
                         className="obsidian-select flex-1 h-7 rounded-lg px-1.5 text-[11px] font-mono text-[#94A3B8]"
                       >
-                        <option value="" className="bg-[var(--bg-obsidian-elevated)] text-[var(--chrome-platinum)]">Size...</option>
+                        <option value="" className="bg-[var(--bg-obsidian-elevated)] text-[var(--chrome-platinum)]">
+                          {lang === 'vi' ? 'Cỡ...' : 'Size...'}
+                        </option>
                         {[8, 10, 11, 12, 14, 16, 18, 22, 28, 36, 48, 72].map((sz) => (
                           <option
                             key={sz}
@@ -1562,9 +1601,16 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = ({ onJumpTo
                   />
                 </div>
                 <ObsidianSwitch
-                  label={t.docks.flattenAnnotations}
-                  checked={toolStyle.flattenOnSave}
-                  onChange={(checked) => updateToolStyle({ flattenOnSave: checked })}
+                  label={lang === 'vi' ? 'Làm phẳng chú thích khi lưu' : 'Flatten annotations on save'}
+                  checked={toolStyle.flattenAnnotations}
+                  onChange={(checked) => updateToolStyle({ flattenAnnotations: checked })}
+                />
+                <ObsidianSwitch
+                  label={lang === 'vi' ? 'Làm phẳng biểu mẫu khi lưu' : 'Flatten form fields on save'}
+                  checked={toolStyle.flattenForms}
+                  onChange={(checked) =>
+                    updateToolStyle({ flattenForms: checked, flattenOnSave: checked })
+                  }
                 />
               </InspectorSection>
             </>
@@ -1591,39 +1637,54 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = ({ onJumpTo
                         sig.verificationStatus ??
                         (sig.signatureIntact
                           ? sig.coversWholeDocument
-                            ? sig.certificateSelfSigned
+                            ? sig.certificateExpired
+                              ? 'expired'
+                              : sig.certificateSelfSigned
                               ? 'selfSignedValid'
-                              : 'trustedValid'
+                              : 'unverifiedIssuer'
                             : 'modifiedAfterSigning'
                           : 'invalid');
-                      const isValid = status === 'trustedValid' || status === 'selfSignedValid';
+                      const isTrusted = status === 'trustedValid';
                       const isWarn =
-                        status === 'modifiedAfterSigning' || status === 'legacyUnverified';
+                        status === 'selfSignedValid' ||
+                        status === 'unverifiedIssuer' ||
+                        status === 'expired' ||
+                        status === 'modifiedAfterSigning' ||
+                        status === 'legacyUnverified';
                       const statusText =
                         status === 'trustedValid'
                           ? lang === 'vi'
-                            ? 'Hợp lệ & Tin cậy'
-                            : 'Trusted & Valid'
+                            ? 'Hợp lệ & Tin cậy (Windows Root)'
+                            : 'Trusted & Valid (OS Root)'
                           : status === 'selfSignedValid'
                           ? lang === 'vi'
-                            ? 'Hợp lệ (Tự ký)'
-                            : 'Valid (Self-Signed)'
+                            ? 'Nguyên vẹn (Tự ký)'
+                            : 'Intact (Self-Signed)'
+                          : status === 'unverifiedIssuer'
+                          ? lang === 'vi'
+                            ? 'Nguyên vẹn (CA chưa tin cậy)'
+                            : 'Intact (Unverified CA)'
+                          : status === 'expired'
+                          ? lang === 'vi'
+                            ? 'Chứng thư đã hết hạn'
+                            : 'Certificate expired'
                           : status === 'modifiedAfterSigning'
                           ? lang === 'vi'
-                            ? 'Đã sửa sau khi ký'
-                            : 'Modified after signing'
+                            ? 'Có cập nhật sau khi ký'
+                            : 'Updated after signing'
                           : status === 'legacyUnverified'
                           ? lang === 'vi'
                             ? 'Chưa xác thực'
                             : 'Legacy unverified'
                           : lang === 'vi'
-                          ? 'Chữ ký không hợp lệ'
-                          : 'Invalid signature';
+                          ? 'Chữ ký không hợp lệ / Bị giả mạo'
+                          : 'Invalid / Tampered signature';
                       return (
                         <div
                           key={sig.id}
+                          title={sig.verificationDetail || sig.error}
                           className={`rounded-xl p-2.5 border text-[11px] ${
-                            isValid
+                            isTrusted
                               ? 'bg-emerald-500/10 border-emerald-400/35 text-emerald-200'
                               : isWarn
                               ? 'bg-amber-500/10 border-amber-400/35 text-amber-300'
@@ -1631,16 +1692,24 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = ({ onJumpTo
                           }`}
                         >
                           <div className="font-semibold truncate flex items-center gap-1.5">
-                            <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                            {isTrusted ? (
+                              <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                            ) : isWarn ? (
+                              <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+                            ) : (
+                              <ShieldX className="w-3.5 h-3.5 shrink-0" />
+                            )}
                             <span className="truncate">{sig.signerName}</span>
                           </div>
                           <div className="text-[10px] opacity-85 mt-0.5">
                             {sig.isPades ? 'PAdES-B-B' : 'PKCS#7'}
                             {sig.algorithm ? ` (${sig.algorithm})` : ''} • {statusText}
-                            {sig.chainVerified !== undefined
+                            {status !== 'invalid' && sig.chainVerified !== undefined
                               ? sig.chainVerified
                                 ? ' • X.509 OK'
-                                : ' • Chain Err'
+                                : lang === 'vi'
+                                ? ' • Chuỗi CA thiếu'
+                                : ' • Missing CA chain'
                               : ''}
                           </div>
                         </div>
@@ -1670,7 +1739,7 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = ({ onJumpTo
                 </div>
                 <div>
                   <label className="text-[10px] uppercase tracking-wider text-[#94A3B8] block mb-1">
-                    Overlay Label
+                    {lang === 'vi' ? 'Nhãn che phủ' : 'Overlay Label'}
                   </label>
                   <input
                     value={toolStyle.redactionOverlayText}

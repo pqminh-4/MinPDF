@@ -338,7 +338,7 @@ export const PageInteractiveLayer: React.FC<PageInteractiveLayerProps> = ({
           y: Math.max(0, Math.min(1 - drag.origRect.height, drag.origRect.y + dy)),
         };
       } else {
-        let newW = Math.max(0.04, Math.min(1 - drag.origRect.x, drag.origRect.width + dx));
+        const newW = Math.max(0.04, Math.min(1 - drag.origRect.x, drag.origRect.width + dx));
         let newH = Math.max(0.025, Math.min(1 - drag.origRect.y, drag.origRect.height + dy));
         if (e.shiftKey || drag.preserveAspect) {
           const aspect = drag.origRect.width / Math.max(0.001, drag.origRect.height);
@@ -718,7 +718,12 @@ export const PageInteractiveLayer: React.FC<PageInteractiveLayerProps> = ({
               width: fieldType === 'checkbox' ? Math.max(0.032, w) : Math.max(0.14, w),
               height: fieldType === 'checkbox' ? Math.max(0.025, h) : Math.max(0.036, h),
             },
-            value: fieldType === 'checkbox' ? false : '',
+            value:
+              fieldType === 'checkbox'
+                ? false
+                : fieldType === 'dropdown'
+                ? 'Lựa chọn 1'
+                : '',
             options: fieldType === 'dropdown' ? ['Lựa chọn 1', 'Lựa chọn 2', 'Lựa chọn 3'] : undefined,
           });
           setRightDock(true, 'properties');
@@ -1360,7 +1365,11 @@ export const PageInteractiveLayer: React.FC<PageInteractiveLayerProps> = ({
             {isSelected && (
               <div
                 onMouseDown={(e) => e.stopPropagation()}
-                className="glass-modal absolute -top-10 left-0 flex items-center gap-1 px-1.5 py-1 rounded-xl text-[11px] text-[var(--chrome-platinum)] whitespace-nowrap z-35 animate-glass-in"
+                className={`glass-modal absolute ${
+                  te.rect.y < 0.1 ? 'top-full mt-1.5' : '-top-10'
+                } ${
+                  te.rect.x > 0.55 ? 'right-0' : 'left-0'
+                } flex items-center gap-1 px-1.5 py-1 rounded-xl text-[11px] text-[var(--chrome-platinum)] whitespace-nowrap z-35 animate-glass-in`}
               >
                 <div
                   onPointerDown={(e) => beginObjectDrag(e, 'text', te.id, te.rect, 'move')}
@@ -1591,7 +1600,7 @@ export const PageInteractiveLayer: React.FC<PageInteractiveLayerProps> = ({
         );
       })}
 
-      {/* Quick Selection Floating Bar */}
+      {/* Quick Selection Floating Bar (flips downward near top edge) */}
       {!readOnly && quickSelection && (
         <div
           style={{
@@ -1599,7 +1608,9 @@ export const PageInteractiveLayer: React.FC<PageInteractiveLayerProps> = ({
             top: `${quickSelection.anchorY * 100}%`,
           }}
           onMouseDown={(e) => e.preventDefault()}
-          className="glass-modal absolute -translate-x-1/2 -translate-y-full -mt-2 rounded-2xl px-1.5 py-1 flex items-center gap-1 pointer-events-auto z-35 animate-glass-in"
+          className={`glass-modal absolute -translate-x-1/2 ${
+            quickSelection.anchorY < 0.1 ? 'mt-5' : '-translate-y-full -mt-2'
+          } rounded-2xl px-1.5 py-1 flex items-center gap-1 pointer-events-auto z-35 animate-glass-in`}
         >
           <button
             onClick={() => {
@@ -1671,8 +1682,15 @@ export const PageInteractiveLayer: React.FC<PageInteractiveLayerProps> = ({
           </button>
           <button
             onClick={async () => {
-              await navigator.clipboard.writeText(quickSelection.text);
-              pushToast(lang === 'vi' ? 'Đã sao chép văn bản' : 'Copied text', 'cyan');
+              try {
+                await navigator.clipboard.writeText(quickSelection.text);
+                pushToast(lang === 'vi' ? 'Đã sao chép văn bản' : 'Copied text', 'cyan');
+              } catch {
+                pushToast(
+                  lang === 'vi' ? 'Không thể truy cập bảng nhớ tạm' : 'Clipboard access denied',
+                  'rose'
+                );
+              }
               setQuickSelection(null);
             }}
             className="glass-pill-btn px-2 py-1 rounded-xl text-[11px]"
@@ -1871,7 +1889,9 @@ export const PageInteractiveLayer: React.FC<PageInteractiveLayerProps> = ({
               {isExpanded && !readOnly && (
                 <div
                   onPointerDown={(e) => e.stopPropagation()}
-                  className="glass-modal mt-1.5 w-64 rounded-2xl p-3 text-xs space-y-2 animate-glass-in"
+                  className={`glass-modal absolute w-64 rounded-2xl p-3 text-xs space-y-2 animate-glass-in z-35 ${
+                    ann.rect.x > 0.65 ? 'right-0' : 'left-0'
+                  } ${ann.rect.y > 0.72 ? 'bottom-full mb-1.5' : 'top-full mt-1.5'}`}
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div
@@ -1920,7 +1940,25 @@ export const PageInteractiveLayer: React.FC<PageInteractiveLayerProps> = ({
                       onChange={(e) =>
                         setReplyDrafts((prev) => ({ ...prev, [ann.id]: e.target.value }))
                       }
-                      placeholder={lang === 'vi' ? 'Trả lời...' : 'Reply...'}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && !e.shiftKey) {
+                          e.preventDefault();
+                          if (!draftText.trim()) return;
+                          updateAnnotation(ann.id, {
+                            replies: [
+                              ...(ann.replies || []),
+                              {
+                                id: crypto.randomUUID(),
+                                author: authorName,
+                                content: draftText.trim(),
+                                createdAt: new Date().toISOString(),
+                              },
+                            ],
+                          });
+                          setReplyDrafts((prev) => ({ ...prev, [ann.id]: '' }));
+                        }
+                      }}
+                      placeholder={lang === 'vi' ? 'Trả lời... (Enter)' : 'Reply... (Enter)'}
                       className="glass-well flex-1 rounded-lg px-2 py-1 text-[11px] text-[#E2E8F0] focus:outline-none"
                     />
                     <button
@@ -2217,6 +2255,46 @@ export const PageInteractiveLayer: React.FC<PageInteractiveLayerProps> = ({
               </button>
               <button
                 onClick={() => {
+                  applyCropToPages(
+                    {
+                      top: draftCrop.top,
+                      right: draftCrop.right,
+                      bottom: draftCrop.bottom,
+                      left: draftCrop.left,
+                    },
+                    'odd'
+                  );
+                  pushToast(
+                    lang === 'vi' ? 'Đã cắt lề cho các trang lẻ' : 'Applied crop to odd pages',
+                    'emerald'
+                  );
+                }}
+                className="glass-pill-btn px-2 py-1 rounded-xl text-[11px]"
+              >
+                {lang === 'vi' ? 'Trang lẻ' : 'Odd'}
+              </button>
+              <button
+                onClick={() => {
+                  applyCropToPages(
+                    {
+                      top: draftCrop.top,
+                      right: draftCrop.right,
+                      bottom: draftCrop.bottom,
+                      left: draftCrop.left,
+                    },
+                    'even'
+                  );
+                  pushToast(
+                    lang === 'vi' ? 'Đã cắt lề cho các trang chẵn' : 'Applied crop to even pages',
+                    'emerald'
+                  );
+                }}
+                className="glass-pill-btn px-2 py-1 rounded-xl text-[11px]"
+              >
+                {lang === 'vi' ? 'Trang chẵn' : 'Even'}
+              </button>
+              <button
+                onClick={() => {
                   setPageCrop(logicalPageNumber, null);
                   setDraftCrop({
                     pageNumber: logicalPageNumber,
@@ -2228,7 +2306,7 @@ export const PageInteractiveLayer: React.FC<PageInteractiveLayerProps> = ({
                 }}
                 className="glass-pill-btn px-2 py-1 rounded-xl text-[11px]"
               >
-                Reset
+                {lang === 'vi' ? 'Đặt lại' : 'Reset'}
               </button>
             </div>
           </div>

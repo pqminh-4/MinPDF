@@ -120,6 +120,8 @@ export interface PdfAnnotation {
   replies?: AnnotationReply[];
   /** True when imported from existing PDF native annotations */
   isNativeImported?: boolean;
+  /** Original PDF indirect object number for updating/deleting native `/Annots` */
+  nativeObjNum?: number;
 }
 
 export type BuiltinFontFamily = 'sans' | 'serif' | 'mono';
@@ -354,6 +356,8 @@ export interface PdfSecurityConfig {
 export type SignatureVerificationStatus =
   | 'trustedValid'
   | 'selfSignedValid'
+  | 'unverifiedIssuer'
+  | 'expired'
   | 'modifiedAfterSigning'
   | 'legacyUnverified'
   | 'invalid';
@@ -412,6 +416,7 @@ export interface DocumentEditsSnapshot {
   ocrLayers: Record<number, OcrPageResult>;
   addedAttachments: AddedAttachmentItem[];
   removedAttachmentNames: string[];
+  deletedNativeAnnotIds?: number[];
   metadata: PdfMetadataInfo;
 }
 
@@ -432,6 +437,8 @@ export interface OpenDocumentTab {
   savedRevision?: number;
   currentRevision?: number;
   lastSavedAt?: number;
+  /** Last known file modification timestamp (ms) on disk to detect external edits before overwriting */
+  diskLastModified?: number;
   password?: string;
   edits: DocumentEditsSnapshot;
   undoStack: Array<{ snapshot: DocumentEditsSnapshot; revision: number }>;

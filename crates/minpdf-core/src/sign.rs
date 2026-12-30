@@ -43,6 +43,12 @@ const BYTERANGE_PLACEHOLDER: &str = "[0000000000 0000000000 0000000000 000000000
 /// RFC 5035 / ETSI EN 319 142-1 (PAdES-B-B) `id-aa-signingCertificateV2`.
 const OID_SIGNING_CERT_V2: ObjectIdentifier =
     ObjectIdentifier::new_unwrap("1.2.840.113549.1.9.16.2.47");
+const OID_ECDSA_WITH_SHA_384: ObjectIdentifier =
+    ObjectIdentifier::new_unwrap("1.2.840.10045.4.3.3");
+const OID_SECP384R1: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.3.132.0.34");
+const OID_SUBJECT_KEY_IDENTIFIER: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.5.29.14");
+const OID_KEY_USAGE: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.5.29.15");
+const OID_BASIC_CONSTRAINTS: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.5.29.19");
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -70,10 +76,14 @@ pub struct SigningIdentity {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum SignatureVerificationStatus {
-    /// Cryptographically valid CMS/PAdES signature with CA-issued (non-self-signed) certificate covering the whole PDF.
+    /// Cryptographically valid CMS/PAdES signature anchored in the OS Trusted Root Store, unexpired, covering the whole PDF.
     TrustedValid,
     /// Cryptographically valid CMS/PAdES signature covering the whole PDF, signed by a self-signed certificate.
     SelfSignedValid,
+    /// Cryptographically valid CMS/PAdES signature with CA-issued cert whose root is NOT trusted by the OS root store or missing chain.
+    UnverifiedIssuer,
+    /// Cryptographically valid CMS/PAdES signature, but the signer or issuer certificate is expired / not yet valid.
+    Expired,
     /// Cryptographically valid for its signed revision, but incremental bytes were appended afterward.
     ModifiedAfterSigning,
     /// Container is not a valid RFC 5652 CMS SignedData (e.g., legacy local envelope).
@@ -152,6 +162,8 @@ pub struct InspectedPdfSignatureDto {
     pub cert_chain_verified: bool,
     pub cert_chain_length: usize,
     pub cert_expired: bool,
+    #[serde(default)]
+    pub cert_trusted_by_os: bool,
 }
 
 fn deref<'a>(doc: &'a Document, obj: &'a Object) -> Option<&'a Object> {
@@ -221,7 +233,19 @@ fn describe_spki_algorithm(cert: &Certificate) -> String {
         }
         "RSA".to_string()
     } else if oid == ID_EC_PUBLIC_KEY {
-        "ECDSA-P256".to_string()
+        let is_p384 = cert
+            .tbs_certificate
+            .subject_public_key_info
+            .algorithm
+            .parameters
+            .as_ref()
+            .and_then(|p| p.decode_as::<ObjectIdentifier>().ok())
+            == Some(OID_SECP384R1);
+        if is_p384 {
+            "ECDSA-P384".to_string()
+        } else {
+            "ECDSA-P256".to_string()
+        }
     } else {
         oid.to_string()
     }
@@ -625,9 +649,151 @@ fn verify_x509_cert_signature(child: &Certificate, issuer: &Certificate) -> bool
         } else {
             false
         }
+    } else if spki_oid == ID_EC_PUBLIC_KEY && sig_oid == OID_ECDSA_WITH_SHA_384 {
+        let Ok(vk) = p384::ecdsa::VerifyingKey::from_public_key_der(&spki_der) else {
+            return false;
+        };
+        if let Ok(der_sig) = p384::ecdsa::DerSignature::try_from(sig_bytes) {
+            vk.verify(&tbs_der, &der_sig).is_ok()
+        } else if let Ok(raw_sig) = p384::ecdsa::Signature::from_slice(sig_bytes) {
+            vk.verify(&tbs_der, &raw_sig).is_ok()
+        } else {
+            false
+        }
     } else {
         false
     }
+}
+
+/// Checks RFC 5280 §6.1.4(k)-(n) constraints for an issuer CA certificate:
+/// BasicConstraints MUST have `cA = TRUE`, and if KeyUsage is present it MUST assert `keyCertSign`.
+fn cert_is_authorized_ca(cert: &Certificate) -> bool {
+    let Some(exts) = cert.tbs_certificate.extensions.as_ref() else {
+        return false;
+    };
+    let mut has_ca_true = false;
+    let mut key_usage_ok = true;
+
+    for ext in exts {
+        if ext.extn_id == OID_BASIC_CONSTRAINTS {
+            if let Ok(bc) =
+                x509_cert::ext::pkix::BasicConstraints::from_der(ext.extn_value.as_bytes())
+            {
+                has_ca_true = bc.ca;
+            }
+        } else if ext.extn_id == OID_KEY_USAGE {
+            if let Ok(ku) = x509_cert::ext::pkix::KeyUsage::from_der(ext.extn_value.as_bytes()) {
+                key_usage_ok = ku.0.contains(x509_cert::ext::pkix::KeyUsages::KeyCertSign);
+            } else {
+                key_usage_ok = false;
+            }
+        }
+    }
+    has_ca_true && key_usage_ok
+}
+
+fn extract_cert_ski(cert: &Certificate) -> Option<Vec<u8>> {
+    let exts = cert.tbs_certificate.extensions.as_ref()?;
+    for ext in exts {
+        if ext.extn_id == OID_SUBJECT_KEY_IDENTIFIER {
+            if let Ok(ski) = OctetString::from_der(ext.extn_value.as_bytes()) {
+                return Some(ski.as_bytes().to_vec());
+            }
+        }
+    }
+    None
+}
+
+#[cfg(target_os = "windows")]
+fn verify_windows_trust_store(leaf_der: &[u8], extra_certs_der: &[Vec<u8>]) -> bool {
+    use windows::Win32::Security::Cryptography::{
+        CertAddEncodedCertificateToStore, CertCloseStore, CertCreateCertificateContext,
+        CertFreeCertificateChain, CertFreeCertificateContext, CertGetCertificateChain,
+        CertOpenStore, CertVerifyCertificateChainPolicy, CERT_CHAIN_CACHE_ONLY_URL_RETRIEVAL,
+        CERT_CHAIN_CONTEXT, CERT_CHAIN_PARA, CERT_CHAIN_POLICY_BASE, CERT_CHAIN_POLICY_PARA,
+        CERT_CHAIN_POLICY_STATUS, CERT_OPEN_STORE_FLAGS, CERT_STORE_ADD_ALWAYS,
+        CERT_STORE_PROV_MEMORY, PKCS_7_ASN_ENCODING, X509_ASN_ENCODING,
+    };
+
+    let encoding = X509_ASN_ENCODING | PKCS_7_ASN_ENCODING;
+    unsafe {
+        let leaf_ctx = CertCreateCertificateContext(encoding, leaf_der);
+        if leaf_ctx.is_null() {
+            return false;
+        }
+
+        let mem_store = CertOpenStore(
+            CERT_STORE_PROV_MEMORY,
+            encoding,
+            None,
+            CERT_OPEN_STORE_FLAGS(0),
+            None,
+        )
+        .ok();
+
+        if let Some(store) = mem_store {
+            for der in extra_certs_der {
+                let _ = CertAddEncodedCertificateToStore(
+                    Some(store),
+                    encoding,
+                    der,
+                    CERT_STORE_ADD_ALWAYS,
+                    None,
+                );
+            }
+        }
+
+        let chain_para = CERT_CHAIN_PARA {
+            cbSize: std::mem::size_of::<CERT_CHAIN_PARA>() as u32,
+            ..Default::default()
+        };
+        let mut chain_ctx: *mut CERT_CHAIN_CONTEXT = std::ptr::null_mut();
+        let chain_ok = CertGetCertificateChain(
+            None,
+            leaf_ctx,
+            None,
+            mem_store,
+            &chain_para,
+            CERT_CHAIN_CACHE_ONLY_URL_RETRIEVAL,
+            None,
+            &mut chain_ctx,
+        )
+        .is_ok();
+
+        let mut trusted = false;
+        if chain_ok && !chain_ctx.is_null() {
+            let policy_para = CERT_CHAIN_POLICY_PARA {
+                cbSize: std::mem::size_of::<CERT_CHAIN_POLICY_PARA>() as u32,
+                ..Default::default()
+            };
+            let mut policy_status = CERT_CHAIN_POLICY_STATUS {
+                cbSize: std::mem::size_of::<CERT_CHAIN_POLICY_STATUS>() as u32,
+                ..Default::default()
+            };
+            if CertVerifyCertificateChainPolicy(
+                CERT_CHAIN_POLICY_BASE,
+                chain_ctx,
+                &policy_para,
+                &mut policy_status,
+            )
+            .as_bool()
+            {
+                trusted = policy_status.dwError == 0;
+            }
+            CertFreeCertificateChain(chain_ctx);
+        }
+
+        let _ = CertFreeCertificateContext(Some(leaf_ctx));
+        if let Some(store) = mem_store {
+            let _ = CertCloseStore(Some(store), 0);
+        }
+        trusted
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn verify_windows_trust_store(_leaf_der: &[u8], _extra_certs_der: &[Vec<u8>]) -> bool {
+    false
 }
 
 struct X509ChainCheck {
@@ -635,10 +801,12 @@ struct X509ChainCheck {
     chain_tampered: bool,
     chain_length: usize,
     expired: bool,
+    trusted_by_os: bool,
 }
 
 /// Walks the embedded CMS certificate set from `leaf` up to its root/issuer, verifying
-/// every cryptographic link in the X.509 trust chain and checking certificate validity periods.
+/// RFC 5280 BasicConstraints/KeyUsage, cryptographic link signatures, validity periods,
+/// and OS Root Certificate Store trust (offline cache-only).
 fn verify_x509_chain(leaf: &Certificate, all_certs: &[&Certificate]) -> X509ChainCheck {
     let now = SystemTime::now();
     let is_cert_expired = |c: &Certificate| -> bool {
@@ -646,6 +814,16 @@ fn verify_x509_chain(leaf: &Certificate, all_certs: &[&Certificate]) -> X509Chai
         let na = c.tbs_certificate.validity.not_after.to_system_time();
         now < nb || now > na
     };
+
+    let leaf_der = leaf.to_der().ok();
+    let extra_ders: Vec<Vec<u8>> = all_certs
+        .iter()
+        .filter_map(|c| c.to_der().ok())
+        .collect();
+    let trusted_by_os = leaf_der
+        .as_deref()
+        .map(|d| verify_windows_trust_store(d, &extra_ders))
+        .unwrap_or(false);
 
     let mut expired = is_cert_expired(leaf);
     let mut visited_fps: HashSet<Vec<u8>> = HashSet::new();
@@ -669,6 +847,17 @@ fn verify_x509_chain(leaf: &Certificate, all_certs: &[&Certificate]) -> X509Chai
                     chain_tampered: true,
                     chain_length,
                     expired,
+                    trusted_by_os: false,
+                };
+            }
+            // If this self-signed cert is acting as an issuer for a leaf (chain_length > 1), it MUST be a valid CA
+            if chain_length > 1 && !cert_is_authorized_ca(current) {
+                return X509ChainCheck {
+                    chain_verified: false,
+                    chain_tampered: true,
+                    chain_length,
+                    expired,
+                    trusted_by_os: false,
                 };
             }
             return X509ChainCheck {
@@ -676,6 +865,7 @@ fn verify_x509_chain(leaf: &Certificate, all_certs: &[&Certificate]) -> X509Chai
                 chain_tampered: false,
                 chain_length,
                 expired,
+                trusted_by_os,
             };
         }
 
@@ -687,19 +877,21 @@ fn verify_x509_chain(leaf: &Certificate, all_certs: &[&Certificate]) -> X509Chai
         let Some(parent) = parent_opt else {
             // Leaf/intermediate references an external CA not embedded in CMS SignedData
             return X509ChainCheck {
-                chain_verified: verified_any_link,
+                chain_verified: verified_any_link || trusted_by_os,
                 chain_tampered: false,
                 chain_length,
                 expired,
+                trusted_by_os,
             };
         };
 
-        if !verify_x509_cert_signature(current, parent) {
+        if !cert_is_authorized_ca(parent) || !verify_x509_cert_signature(current, parent) {
             return X509ChainCheck {
                 chain_verified: false,
                 chain_tampered: true,
                 chain_length: chain_length + 1,
                 expired: expired || is_cert_expired(parent),
+                trusted_by_os: false,
             };
         }
 
@@ -712,10 +904,11 @@ fn verify_x509_chain(leaf: &Certificate, all_certs: &[&Certificate]) -> X509Chai
     }
 
     X509ChainCheck {
-        chain_verified: verified_any_link,
+        chain_verified: verified_any_link || trusted_by_os,
         chain_tampered: false,
         chain_length,
         expired,
+        trusted_by_os,
     }
 }
 
@@ -733,6 +926,7 @@ struct VerifiedCmsSummary {
     cert_chain_verified: bool,
     cert_chain_length: usize,
     cert_expired: bool,
+    cert_trusted_by_os: bool,
 }
 
 fn verify_cms_signature(
@@ -756,6 +950,7 @@ fn verify_cms_signature(
         cert_chain_verified: false,
         cert_chain_length: 0,
         cert_expired: false,
+        cert_trusted_by_os: false,
     };
 
     if !byte_range_valid {
@@ -812,7 +1007,13 @@ fn verify_cms_signature(
             c.tbs_certificate.issuer == ias.issuer
                 && c.tbs_certificate.serial_number == ias.serial_number
         }),
-        SignerIdentifier::SubjectKeyIdentifier(_) => certs.first().copied(),
+        SignerIdentifier::SubjectKeyIdentifier(ski) => {
+            let target_ski = ski.0.as_bytes();
+            certs
+                .iter()
+                .copied()
+                .find(|c| extract_cert_ski(c).as_deref() == Some(target_ski))
+        }
     }
     .or_else(|| {
         if certs.len() == 1 {
@@ -857,6 +1058,7 @@ fn verify_cms_signature(
         cert_chain_verified: chain_check.chain_verified,
         cert_chain_length: chain_check.chain_length,
         cert_expired: chain_check.expired,
+        cert_trusted_by_os: chain_check.trusted_by_os,
     };
 
     if chain_check.chain_tampered {
@@ -913,8 +1115,8 @@ fn verify_cms_signature(
         };
         if embedded_md.as_bytes() != computed_digest.as_slice() {
             return make_res(
-                SignatureVerificationStatus::ModifiedAfterSigning,
-                "Document modified: ByteRange hash does not match CMS messageDigest".to_string(),
+                SignatureVerificationStatus::Invalid,
+                "Document tampered: ByteRange hash does not match CMS messageDigest".to_string(),
             );
         }
         match signed_attrs.to_der() {
@@ -966,17 +1168,40 @@ fn verify_cms_signature(
             _ => false,
         }
     } else if spki_oid == ID_EC_PUBLIC_KEY {
-        match p256::ecdsa::VerifyingKey::from_public_key_der(&spki_der) {
-            Ok(vk) => {
-                if let Ok(der_sig) = p256::ecdsa::DerSignature::try_from(sig_bytes) {
-                    vk.verify(&signed_payload, &der_sig).is_ok()
-                } else if let Ok(raw_sig) = p256::ecdsa::Signature::from_slice(sig_bytes) {
-                    vk.verify(&signed_payload, &raw_sig).is_ok()
-                } else {
-                    false
+        let is_p384 = cert
+            .tbs_certificate
+            .subject_public_key_info
+            .algorithm
+            .parameters
+            .as_ref()
+            .and_then(|p| p.decode_as::<ObjectIdentifier>().ok())
+            == Some(OID_SECP384R1);
+        if is_p384 {
+            match p384::ecdsa::VerifyingKey::from_public_key_der(&spki_der) {
+                Ok(vk) => {
+                    if let Ok(der_sig) = p384::ecdsa::DerSignature::try_from(sig_bytes) {
+                        vk.verify(&signed_payload, &der_sig).is_ok()
+                    } else if let Ok(raw_sig) = p384::ecdsa::Signature::from_slice(sig_bytes) {
+                        vk.verify(&signed_payload, &raw_sig).is_ok()
+                    } else {
+                        false
+                    }
                 }
+                Err(_) => false,
             }
-            Err(_) => false,
+        } else {
+            match p256::ecdsa::VerifyingKey::from_public_key_der(&spki_der) {
+                Ok(vk) => {
+                    if let Ok(der_sig) = p256::ecdsa::DerSignature::try_from(sig_bytes) {
+                        vk.verify(&signed_payload, &der_sig).is_ok()
+                    } else if let Ok(raw_sig) = p256::ecdsa::Signature::from_slice(sig_bytes) {
+                        vk.verify(&signed_payload, &raw_sig).is_ok()
+                    } else {
+                        false
+                    }
+                }
+                Err(_) => false,
+            }
         }
     } else {
         return make_res(
@@ -998,28 +1223,36 @@ fn verify_cms_signature(
             "Cryptographic signature valid for signed revision, but bytes were appended later"
                 .to_string(),
         )
+    } else if chain_check.expired {
+        make_res(
+            SignatureVerificationStatus::Expired,
+            "Cryptographic signature intact, but signer or issuer X.509 certificate is expired"
+                .to_string(),
+        )
     } else if cert_self_signed {
         make_res(
             SignatureVerificationStatus::SelfSignedValid,
-            if chain_check.expired {
-                "Cryptographically valid self-signed CMS/PAdES signature (certificate expired)"
-                    .to_string()
-            } else {
-                "Cryptographically valid CMS/PAdES signature (self-signed X.509 certificate)"
-                    .to_string()
-            },
+            "Cryptographically valid CMS/PAdES signature (self-signed X.509 certificate)"
+                .to_string(),
+        )
+    } else if chain_check.trusted_by_os && chain_check.chain_verified {
+        make_res(
+            SignatureVerificationStatus::TrustedValid,
+            format!(
+                "Cryptographically valid CMS/PAdES signature trusted by OS Root Store ({} certs)",
+                chain_check.chain_length
+            ),
         )
     } else {
         make_res(
-            SignatureVerificationStatus::TrustedValid,
+            SignatureVerificationStatus::UnverifiedIssuer,
             if chain_check.chain_verified {
                 format!(
-                    "Cryptographically valid CMS/PAdES signature (X.509 chain verified, {} certs{})",
-                    chain_check.chain_length,
-                    if chain_check.expired { ", expired" } else { "" }
+                    "Cryptographically valid CMS/PAdES signature, but root CA is not in OS Trusted Root Store ({} certs)",
+                    chain_check.chain_length
                 )
             } else {
-                "Cryptographically valid CMS/PAdES signature (CA-issued X.509 certificate)"
+                "Cryptographically valid CMS/PAdES signature, but issuer CA chain could not be verified"
                     .to_string()
             },
         )
@@ -2119,6 +2352,7 @@ pub fn inspect_pdf_signatures_with_password(
             cert_chain_verified: verified.cert_chain_verified,
             cert_chain_length: verified.cert_chain_length,
             cert_expired: verified.cert_expired,
+            cert_trusted_by_os: verified.cert_trusted_by_os,
         });
     }
 
@@ -2243,7 +2477,7 @@ mod tests {
         assert!(!inspected[0].cert_expired);
         assert_eq!(inspected[0].cert_algorithm, "ECDSA-P256");
 
-        // Tamper 1 byte in body -> MUST detect ModifiedAfterSigning
+        // Tamper 1 byte in body -> MUST detect Invalid (never ModifiedAfterSigning!)
         let mut tampered = signed_pdf.clone();
         let body_idx = tampered
             .windows(4)
@@ -2253,7 +2487,7 @@ mod tests {
         let tampered_inspected = inspect_pdf_signatures_internal(&tampered).unwrap();
         assert_eq!(
             tampered_inspected[0].verification_status,
-            SignatureVerificationStatus::ModifiedAfterSigning
+            SignatureVerificationStatus::Invalid
         );
 
         // Append second RSA-2048 signature -> dual signature verification
@@ -2358,15 +2592,105 @@ mod tests {
 
         let inspected = inspect_pdf_signatures_internal(&signed).unwrap();
         assert_eq!(inspected.len(), 1);
+        // Ephemeral test Root CA is NOT installed in Windows Root Store -> MUST be UnverifiedIssuer (never TrustedValid!)
         assert_eq!(
             inspected[0].verification_status,
-            SignatureVerificationStatus::TrustedValid,
+            SignatureVerificationStatus::UnverifiedIssuer,
             "Detail: {}",
             inspected[0].verification_detail
         );
         assert!(!inspected[0].cert_self_signed);
         assert!(inspected[0].cert_chain_verified);
+        assert!(!inspected[0].cert_trusted_by_os);
         assert_eq!(inspected[0].cert_chain_length, 2);
         assert!(!inspected[0].cert_expired);
+    }
+
+    #[test]
+    fn test_non_ca_leaf_cannot_forge_issuer_chain() {
+        // A regular leaf cert (BasicConstraints cA=FALSE) attempts to sign another leaf cert
+        let fake_ca_key = p256::ecdsa::SigningKey::random(&mut rand::thread_rng());
+        let fake_ca_subject = Name::from_str("CN=Not A Real CA,O=Attacker").unwrap();
+        let fake_ca_spki = SubjectPublicKeyInfoOwned::from_der(
+            fake_ca_key
+                .verifying_key()
+                .to_public_key_der()
+                .unwrap()
+                .as_bytes(),
+        )
+        .unwrap();
+        let fake_ca_cert = CertificateBuilder::new(
+            Profile::Leaf {
+                issuer: fake_ca_subject.clone(),
+                enable_key_agreement: false,
+                enable_key_encipherment: false,
+            },
+            SerialNumber::new(&[0x11, 0x22]).unwrap(),
+            Validity::from_now(Duration::from_secs(365 * 86_400)).unwrap(),
+            fake_ca_subject.clone(),
+            fake_ca_spki,
+            &fake_ca_key,
+        )
+        .unwrap()
+        .build::<p256::ecdsa::DerSignature>()
+        .unwrap();
+
+        let leaf_key = p256::ecdsa::SigningKey::random(&mut rand::thread_rng());
+        let leaf_subject = Name::from_str("CN=Forged Victim,O=Victim").unwrap();
+        let leaf_spki = SubjectPublicKeyInfoOwned::from_der(
+            leaf_key
+                .verifying_key()
+                .to_public_key_der()
+                .unwrap()
+                .as_bytes(),
+        )
+        .unwrap();
+        let leaf_cert = CertificateBuilder::new(
+            Profile::Leaf {
+                issuer: fake_ca_subject,
+                enable_key_agreement: false,
+                enable_key_encipherment: false,
+            },
+            SerialNumber::new(&[0x33, 0x44]).unwrap(),
+            Validity::from_now(Duration::from_secs(365 * 86_400)).unwrap(),
+            leaf_subject,
+            leaf_spki,
+            &fake_ca_key,
+        )
+        .unwrap()
+        .build::<p256::ecdsa::DerSignature>()
+        .unwrap();
+
+        let identity = build_identity_from_cert_and_key(
+            leaf_cert.to_der().unwrap(),
+            vec![fake_ca_cert.to_der().unwrap()],
+            leaf_key.to_pkcs8_der().unwrap().as_bytes().to_vec(),
+        )
+        .unwrap();
+
+        let base = build_test_pdf(&["Forged CA Rejection Test"]);
+        let (signed, _) = sign_pdf_with_identity(
+            &base,
+            &IncrementalSignRequestDto {
+                signer_name: identity.subject_cn.clone(),
+                reason: "Spoof".into(),
+                location: String::new(),
+                contact_info: String::new(),
+                page_number: 1,
+                visible_rect: None,
+                signing_time_pdf: None,
+                sub_filter: Some("ETSI.CAdES.detached".into()),
+            },
+            &identity,
+        )
+        .unwrap();
+
+        let inspected = inspect_pdf_signatures_internal(&signed).unwrap();
+        assert_eq!(inspected.len(), 1);
+        assert_eq!(
+            inspected[0].verification_status,
+            SignatureVerificationStatus::Invalid,
+            "Leaf certificate without BasicConstraints cA=TRUE must be rejected as CA"
+        );
     }
 }

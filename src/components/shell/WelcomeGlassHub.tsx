@@ -11,7 +11,9 @@ import {
   ScanText,
   ShieldCheck,
   Sparkles,
+  Trash2,
   UploadCloud,
+  X,
 } from 'lucide-react';
 import { useWorkspaceStore } from '@/stores/useWorkspaceStore';
 import { useUpdateStore } from '@/stores/useUpdateStore';
@@ -19,7 +21,7 @@ import { useTranslation } from '@/i18n/useTranslation';
 import { getPlatformBridge } from '@/services/platform/platformBridge';
 import {
   createPdfFromImageFiles,
-  openPdfSourceAsTab,
+  openPdfWithFeedback,
   openSampleDocument,
 } from '@/services/pdf/documentActions';
 import { MinPdfLogo } from '@/components/brand/MinPdfLogo';
@@ -43,6 +45,8 @@ export const WelcomeGlassHub: React.FC<WelcomeGlassHubProps> = ({ onPasswordProm
   const { t, lang } = useTranslation();
   const bridge = getPlatformBridge();
   const recentFiles = useWorkspaceStore((s) => s.recentFiles);
+  const removeRecentFile = useWorkspaceStore((s) => s.removeRecentFile);
+  const clearRecentFiles = useWorkspaceStore((s) => s.clearRecentFiles);
   const setActiveModal = useWorkspaceStore((s) => s.setActiveModal);
   const pushToast = useWorkspaceStore((s) => s.pushToast);
   const currentVersion = useUpdateStore((s) => s.currentVersion);
@@ -53,10 +57,7 @@ export const WelcomeGlassHub: React.FC<WelcomeGlassHubProps> = ({ onPasswordProm
   const handleOpenDialog = async () => {
     const sources = await bridge.openPdfDialog(true);
     for (const src of sources) {
-      const res = await openPdfSourceAsTab(src);
-      if (!res.ok && res.needsPassword) {
-        onPasswordPrompt(src);
-      }
+      await openPdfWithFeedback(src, onPasswordPrompt);
     }
   };
 
@@ -64,6 +65,8 @@ export const WelcomeGlassHub: React.FC<WelcomeGlassHubProps> = ({ onPasswordProm
     setBusySample(true);
     try {
       await openSampleDocument();
+    } catch (err) {
+      pushToast(String(err), 'rose');
     } finally {
       setBusySample(false);
     }
@@ -77,12 +80,22 @@ export const WelcomeGlassHub: React.FC<WelcomeGlassHubProps> = ({ onPasswordProm
     input.onchange = async () => {
       const files = Array.from(input.files || []);
       if (files.length === 0) return;
-      const bytes = await createPdfFromImageFiles(files);
-      await openPdfSourceAsTab({
-        name: `Images_Combined_${files.length}p.pdf`,
-        bytes,
-        lastModified: Date.now(),
-      });
+      try {
+        const bytes = await createPdfFromImageFiles(files);
+        await openPdfWithFeedback(
+          {
+            name: `Images_Combined_${files.length}p.pdf`,
+            bytes,
+            lastModified: Date.now(),
+          },
+          onPasswordPrompt
+        );
+      } catch (err) {
+        pushToast(
+          `${lang === 'vi' ? 'Không thể tạo PDF từ ảnh' : 'Failed to build PDF from images'}: ${err instanceof Error ? err.message : String(err)}`,
+          'rose'
+        );
+      }
     };
     input.click();
   };
@@ -94,14 +107,14 @@ export const WelcomeGlassHub: React.FC<WelcomeGlassHubProps> = ({ onPasswordProm
     const pdfs = files.filter((f) => f.name.toLowerCase().endsWith('.pdf'));
     for (const file of pdfs) {
       const bytes = new Uint8Array(await file.arrayBuffer());
-      const res = await openPdfSourceAsTab({
-        name: file.name,
-        bytes,
-        lastModified: file.lastModified,
-      });
-      if (!res.ok && res.needsPassword) {
-        onPasswordPrompt({ name: file.name, bytes });
-      }
+      await openPdfWithFeedback(
+        {
+          name: file.name,
+          bytes,
+          lastModified: file.lastModified,
+        },
+        onPasswordPrompt
+      );
     }
   };
 
@@ -113,8 +126,7 @@ export const WelcomeGlassHub: React.FC<WelcomeGlassHubProps> = ({ onPasswordProm
     }
     try {
       const src = await bridge.readPdfFromPath(filePath);
-      const res = await openPdfSourceAsTab(src);
-      if (!res.ok && res.needsPassword) onPasswordPrompt(src);
+      await openPdfWithFeedback(src, onPasswordPrompt);
     } catch {
       pushToast(
         lang === 'vi' ? 'Không thể mở tệp từ đường dẫn cũ' : 'Unable to open file from saved path',
@@ -126,12 +138,8 @@ export const WelcomeGlassHub: React.FC<WelcomeGlassHubProps> = ({ onPasswordProm
   const openAndLaunchModal = async (modal: 'ocr' | 'convert') => {
     const files = await bridge.openPdfDialog(false);
     if (files.length === 0) return;
-    const res = await openPdfSourceAsTab(files[0]);
-    if (!res.ok && res.needsPassword) {
-      onPasswordPrompt(files[0]);
-      return;
-    }
-    if (res.ok) setActiveModal(modal);
+    const ok = await openPdfWithFeedback(files[0], onPasswordPrompt);
+    if (ok) setActiveModal(modal);
   };
 
   return (
@@ -328,7 +336,20 @@ export const WelcomeGlassHub: React.FC<WelcomeGlassHubProps> = ({ onPasswordProm
                   </span>
                 )}
               </div>
-              <Clock className="w-3.5 h-3.5 text-[var(--chrome-muted)]" />
+              <div className="flex items-center gap-1.5">
+                {recentFiles.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => clearRecentFiles()}
+                    title={lang === 'vi' ? 'Xóa toàn bộ tệp gần đây' : 'Clear all recent files'}
+                    className="glass-ghost-btn h-6 px-2 rounded-lg text-[10.5px] text-[var(--chrome-muted)] hover:text-rose-400"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                    <span>{lang === 'vi' ? 'Xóa tất cả' : 'Clear'}</span>
+                  </button>
+                )}
+                <Clock className="w-3.5 h-3.5 text-[var(--chrome-muted)]" />
+              </div>
             </div>
 
             {recentFiles.length === 0 ? (
@@ -348,12 +369,15 @@ export const WelcomeGlassHub: React.FC<WelcomeGlassHubProps> = ({ onPasswordProm
             ) : (
               <div className="flex flex-col gap-1 overflow-y-auto max-h-52 -mx-1 px-1">
                 {recentFiles.slice(0, 6).map((rf) => (
-                  <button
+                  <div
                     key={rf.id}
-                    onClick={() => handleOpenRecent(rf.filePath)}
-                    className="group flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl bg-transparent hover:bg-[var(--surface-hover)] border border-transparent hover:border-[var(--border-hairline)] text-left"
+                    className="group flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-transparent hover:bg-[var(--surface-hover)] border border-transparent hover:border-[var(--border-hairline)]"
                   >
-                    <div className="flex items-center gap-3 min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => handleOpenRecent(rf.filePath)}
+                      className="flex items-center gap-3 min-w-0 flex-1 text-left"
+                    >
                       <div className="w-8 h-8 rounded-lg bg-[var(--surface-subtle)] border border-[var(--border-hairline)] group-hover:border-[var(--border-accent)] flex items-center justify-center shrink-0">
                         <FileText className="w-3.5 h-3.5 text-[var(--chrome-secondary)] group-hover:text-[var(--accent-primary-soft)]" />
                       </div>
@@ -365,9 +389,20 @@ export const WelcomeGlassHub: React.FC<WelcomeGlassHubProps> = ({ onPasswordProm
                           {rf.pageCount} {t.app.pages} • {formatBytes(rf.sizeBytes)}
                         </div>
                       </div>
+                    </button>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => removeRecentFile(rf.id)}
+                        aria-label={lang === 'vi' ? 'Xóa khỏi danh sách gần đây' : 'Remove from recent'}
+                        title={lang === 'vi' ? 'Xóa khỏi danh sách' : 'Remove'}
+                        className="opacity-0 group-hover:opacity-80 hover:!opacity-100 p-1 rounded-md text-[var(--chrome-muted)] hover:text-rose-400 hover:bg-[var(--surface-subtle)] transition"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                      <ArrowUpRight className="w-3.5 h-3.5 text-[var(--chrome-muted)] opacity-0 group-hover:opacity-100 group-hover:text-[var(--accent-primary-soft)] pointer-events-none" />
                     </div>
-                    <ArrowUpRight className="w-3.5 h-3.5 text-[var(--chrome-muted)] opacity-0 group-hover:opacity-100 group-hover:text-[var(--accent-primary-soft)] shrink-0" />
-                  </button>
+                  </div>
                 ))}
               </div>
             )}

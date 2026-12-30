@@ -1,5 +1,4 @@
-import React, { useState } from 'react';
-import JSZip from 'jszip';
+import React, { useEffect, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -15,11 +14,13 @@ import { useTranslation } from '@/i18n/useTranslation';
 import { getPlatformBridge } from '@/services/platform/platformBridge';
 import { openPdfSourceAsTab } from '@/services/pdf/documentActions';
 import { serializeEditedPdf } from '@/services/pdf/pdfSerializer';
+import { GlassModalShell } from '@/components/common/GlassModalShell';
 
 interface MergeQueueItem {
   id: string;
   name: string;
   bytes: Uint8Array;
+  password?: string;
 }
 
 export const MergeSplitStudioModal: React.FC = () => {
@@ -35,6 +36,13 @@ export const MergeSplitStudioModal: React.FC = () => {
   const [rangeText, setRangeText] = useState('1-2, 3');
   const [splitEveryN, setSplitEveryN] = useState<number>(0);
   const [busy, setBusy] = useState(false);
+
+  // P2-11: Release large PDF buffers in merge queue when modal closes
+  useEffect(() => {
+    if (activeModal !== 'mergeSplit') {
+      setMergeList([]);
+    }
+  }, [activeModal]);
 
   if (activeModal !== 'mergeSplit') return null;
 
@@ -58,7 +66,12 @@ export const MergeSplitStudioModal: React.FC = () => {
         : found.bytes;
       setMergeList((prev) => [
         ...prev,
-        { id: crypto.randomUUID(), name: found.name, bytes: effectiveBytes },
+        {
+          id: crypto.randomUUID(),
+          name: found.name,
+          bytes: effectiveBytes,
+          password: found.password,
+        },
       ]);
     } catch (err) {
       pushToast(String(err), 'rose');
@@ -82,16 +95,20 @@ export const MergeSplitStudioModal: React.FC = () => {
     if (mergeList.length < 2) return;
     setBusy(true);
     try {
-      const mergedBytes = await bridge.mergePdfsNative(mergeList.map((i) => i.bytes));
+      const mergedBytes = await bridge.mergePdfsNative(
+        mergeList.map((i) => i.bytes),
+        mergeList.map((i) => i.password ?? null)
+      );
       await openPdfSourceAsTab({
         name: `Merged_${mergeList.length}_files.pdf`,
         bytes: mergedBytes,
         lastModified: Date.now(),
       });
+      setMergeList([]);
       pushToast(t.notifications.mergedDone, 'emerald');
       setActiveModal(null);
     } catch (err) {
-      pushToast(String(err), 'rose');
+      pushToast(err instanceof Error ? err.message : String(err), 'rose');
     } finally {
       setBusy(false);
     }
@@ -137,23 +154,30 @@ export const MergeSplitStudioModal: React.FC = () => {
       const parts = await bridge.splitPdfNative(effectiveBytes, ranges, activeTab.password);
 
       if (parts.length === 1) {
-        await openPdfSourceAsTab({
-          name: `${activeTab.name.replace(/\.pdf$/i, '')}_part1.pdf`,
-          bytes: parts[0],
-          lastModified: Date.now(),
-        });
+        await openPdfSourceAsTab(
+          {
+            name: `${activeTab.name.replace(/\.pdf$/i, '')}_part1.pdf`,
+            bytes: parts[0],
+            lastModified: Date.now(),
+          },
+          activeTab.password
+        );
+        pushToast(t.notifications.splitDone, 'emerald');
+        setActiveModal(null);
       } else {
+        const { default: JSZip } = await import('jszip');
         const zip = new JSZip();
         const base = activeTab.name.replace(/\.pdf$/i, '');
         parts.forEach((buf, idx) => {
           zip.file(`${base}_part_${idx + 1}.pdf`, buf);
         });
         const zipBytes = await zip.generateAsync({ type: 'uint8array' });
-        await bridge.saveBinaryFile(`${base}_split.zip`, zipBytes, 'application/zip');
+        const saved = await bridge.saveBinaryFile(`${base}_split.zip`, zipBytes, 'application/zip');
+        if (saved) {
+          pushToast(t.notifications.splitDone, 'emerald');
+          setActiveModal(null);
+        }
       }
-
-      pushToast(t.notifications.splitDone, 'emerald');
-      setActiveModal(null);
     } catch (err) {
       pushToast(String(err), 'rose');
     } finally {
@@ -162,14 +186,13 @@ export const MergeSplitStudioModal: React.FC = () => {
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 bg-[var(--surface-backdrop)] backdrop-blur-md flex items-center justify-center p-6"
-      onClick={() => setActiveModal(null)}
+    <GlassModalShell
+      open={activeModal === 'mergeSplit'}
+      onClose={() => setActiveModal(null)}
+      ariaLabel={t.organizer.mergeSplit}
+      maxWidthClass="max-w-2xl"
+      containerClassName="rounded-[26px]"
     >
-      <div
-        className="glass-modal w-full max-w-2xl rounded-[26px] overflow-hidden animate-glass-in"
-        onClick={(e) => e.stopPropagation()}
-      >
         <div className="px-5 py-3.5 border-b border-white/[0.07] flex items-center justify-between">
           <div className="glass-segmented rounded-xl">
             <button
@@ -327,7 +350,6 @@ export const MergeSplitStudioModal: React.FC = () => {
             )
           )}
         </div>
-      </div>
-    </div>
+    </GlassModalShell>
   );
 };

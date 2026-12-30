@@ -2,8 +2,9 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { PDFDocumentProxy } from 'pdfjs-dist/types/src/display/api';
 import { getOrLoadPdfProxy } from '@/services/pdf/documentActions';
 import { useWorkspaceStore } from '@/stores/useWorkspaceStore';
-import type { OpenDocumentTab } from '@/types/pdf';
+import type { NormalizedRect, OpenDocumentTab } from '@/types/pdf';
 import { PdfPageSurface } from './PdfPageSurface';
+import { PdfContextMenu, type PdfContextMenuState } from './PdfContextMenu';
 
 interface VirtualizedPdfViewportProps {
   tab: OpenDocumentTab;
@@ -49,6 +50,7 @@ export const VirtualizedPdfViewport: React.FC<VirtualizedPdfViewportProps> = ({
     currX: number;
     currY: number;
   } | null>(null);
+  const [contextMenu, setContextMenu] = useState<PdfContextMenuState | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -104,7 +106,12 @@ export const VirtualizedPdfViewport: React.FC<VirtualizedPdfViewportProps> = ({
     setCurrentPage(tab.id, jumpRequest.page);
   }, [jumpRequest, containerRef, setCurrentPage, tab.id]);
 
-  // True bounded virtualization: mounts ±2 overscan around intersecting pages and evicts far off-screen pages
+  const currentPageRef = useRef(tab.currentPage);
+  useEffect(() => {
+    currentPageRef.current = tab.currentPage;
+  }, [tab.currentPage]);
+
+  // True bounded virtualization: mounts ±2 overscan around intersecting pages and evicts far off-screen pages (`P1-07`: no tab.currentPage thrashing!)
   useEffect(() => {
     const root = containerRef.current;
     if (!root) return;
@@ -133,7 +140,7 @@ export const VirtualizedPdfViewport: React.FC<VirtualizedPdfViewportProps> = ({
         const anchors =
           intersectingPagesRef.current.size > 0
             ? Array.from(intersectingPagesRef.current)
-            : [tab.currentPage];
+            : [currentPageRef.current];
 
         for (const anchor of anchors) {
           for (let delta = -2; delta <= 2; delta++) {
@@ -158,7 +165,7 @@ export const VirtualizedPdfViewport: React.FC<VirtualizedPdfViewportProps> = ({
           return nextVisible;
         });
 
-        if (bestPage > 0 && !isSecondaryPane && viewLayout !== 'single') {
+        if (bestPage > 0 && !isSecondaryPane && viewLayout !== 'single' && bestPage !== currentPageRef.current) {
           setCurrentPage(tab.id, bestPage);
         }
       },
@@ -169,16 +176,26 @@ export const VirtualizedPdfViewport: React.FC<VirtualizedPdfViewportProps> = ({
     nodes.forEach((n) => observer.observe(n));
 
     return () => observer.disconnect();
-  }, [activePages.length, containerRef, isSecondaryPane, setCurrentPage, tab.currentPage, tab.id, viewLayout]);
+  }, [activePages.length, containerRef, isSecondaryPane, setCurrentPage, tab.id, viewLayout]);
 
-  // Smooth Ctrl+Wheel Zoom
-  const handleWheel = (e: React.WheelEvent) => {
-    if (e.ctrlKey || e.metaKey) {
-      e.preventDefault();
-      const delta = e.deltaY < 0 ? 0.12 : -0.12;
-      setZoom(tab.id, tab.zoom + delta);
-    }
-  };
+  // P2-06: Non-passive native wheel listener so Ctrl+Wheel zooms ONLY the PDF canvas without triggering WebView2 page zoom
+  const zoomRef = useRef(tab.zoom);
+  useEffect(() => {
+    zoomRef.current = tab.zoom;
+  }, [tab.zoom]);
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const onNativeWheel = (e: WheelEvent) => {
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+        const delta = e.deltaY < 0 ? 0.12 : -0.12;
+        setZoom(tab.id, zoomRef.current + delta);
+      }
+    };
+    el.addEventListener('wheel', onNativeWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onNativeWheel);
+  }, [containerRef, setZoom, tab.id]);
 
   // Hand Pan & Marquee Zoom interactions
   const handleMouseDown = (e: React.MouseEvent) => {
@@ -267,15 +284,78 @@ export const VirtualizedPdfViewport: React.FC<VirtualizedPdfViewportProps> = ({
     return list;
   }, [activePages, tab.currentPage, viewLayout]);
 
+  const handleContextMenu = (e: React.MouseEvent) => {
+    if (isSecondaryPane) return;
+    const target = e.target as HTMLElement | null;
+    if (
+      target &&
+      (target.tagName === 'INPUT' ||
+        target.tagName === 'TEXTAREA' ||
+        target.tagName === 'SELECT' ||
+        target.isContentEditable)
+    ) {
+      return;
+    }
+    const pageFrame = target?.closest('[data-page-number]') as HTMLElement | null;
+    const pageNumber = pageFrame ? Number(pageFrame.dataset.pageNumber) || tab.currentPage : tab.currentPage;
+    e.preventDefault();
+
+    let normPoint = { x: 0.25, y: 0.25 };
+    const selectionRects: NormalizedRect[] = [];
+    let selectedText = '';
+
+    if (pageFrame) {
+      const box = pageFrame.getBoundingClientRect();
+      if (box.width > 0 && box.height > 0) {
+        normPoint = {
+          x: Math.max(0, Math.min(1, (e.clientX - box.left) / box.width)),
+          y: Math.max(0, Math.min(1, (e.clientY - box.top) / box.height)),
+        };
+        const sel = window.getSelection();
+        if (sel && !sel.isCollapsed && sel.rangeCount > 0) {
+          const text = sel.toString().trim();
+          if (text) {
+            selectedText = text;
+            const range = sel.getRangeAt(0);
+            for (const cr of Array.from(range.getClientRects())) {
+              if (cr.width < 2 || cr.height < 2) continue;
+              const x = (cr.left - box.left) / box.width;
+              const y = (cr.top - box.top) / box.height;
+              const width = cr.width / box.width;
+              const height = cr.height / box.height;
+              if (x + width > 0 && x < 1 && y + height > 0 && y < 1) {
+                selectionRects.push({
+                  x: Math.max(0, x),
+                  y: Math.max(0, y),
+                  width: Math.min(1 - Math.max(0, x), width),
+                  height: Math.min(1 - Math.max(0, y), height),
+                });
+              }
+            }
+          }
+        }
+      }
+    }
+
+    setContextMenu({
+      x: e.clientX,
+      y: e.clientY,
+      pageNumber,
+      selectedText,
+      selectionRects,
+      normPoint,
+    });
+  };
+
   return (
     <div
       ref={containerRef}
-      onWheel={handleWheel}
       onMouseDown={handleMouseDown}
       onMouseMove={handleMouseMove}
       onMouseUp={handleMouseUp}
       onMouseLeave={handleMouseUp}
       onScroll={handleScroll}
+      onContextMenu={handleContextMenu}
       className={`relative flex-1 h-full overflow-auto px-6 pt-5 pb-28 ${
         activeTool === 'hand'
           ? panState?.active
@@ -330,6 +410,15 @@ export const VirtualizedPdfViewport: React.FC<VirtualizedPdfViewportProps> = ({
             width: Math.abs(marquee.currX - marquee.startX),
             height: Math.abs(marquee.currY - marquee.startY),
           }}
+        />
+      )}
+
+      {/* P1-13: Right-click Contextual Menu */}
+      {!isSecondaryPane && (
+        <PdfContextMenu
+          menu={contextMenu}
+          tab={tab}
+          onClose={() => setContextMenu(null)}
         />
       )}
     </div>

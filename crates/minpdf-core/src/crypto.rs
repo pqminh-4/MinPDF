@@ -3,7 +3,7 @@ use aes::cipher::{
     BlockDecryptMut, BlockEncrypt, BlockEncryptMut, KeyInit, KeyIvInit,
 };
 use aes::{Aes128, Aes256};
-use lopdf::{Dictionary, Document, Object, ObjectId, StringFormat};
+use lopdf::{Dictionary, Document, Object, ObjectId, ObjectStream, Reader, StringFormat};
 use md5::Md5;
 use rand::RngCore;
 use serde::{Deserialize, Serialize};
@@ -119,10 +119,19 @@ pub struct PdfEncryptOptions {
     pub current_password: Option<String>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MatchedPasswordRole {
+    User,
+    Owner,
+    EmptyUserOwnerOnly,
+}
+
 #[derive(Debug, Clone)]
 pub struct EncryptionContext {
     pub was_encrypted: bool,
     pub password_used: String,
+    pub matched_role: MatchedPasswordRole,
+    pub has_user_password: bool,
     pub permissions: PdfPermissionsDto,
     pub encrypt_metadata: bool,
 }
@@ -134,7 +143,66 @@ pub struct PdfEncryptionInfo {
     pub version: i64,
     pub revision: i64,
     pub key_bits: i64,
+    #[serde(default)]
+    pub has_user_password: bool,
     pub permissions: PdfPermissionsDto,
+}
+
+/// Temporary marker substituted for `/Type /ObjStm` during `lopdf::Reader::read` so `lopdf 0.34`
+/// does NOT try to zlib-decompress encrypted object streams before we decrypt them.
+const DEFERRED_OBJSTM_TYPE: &[u8] = b"MinPdfDeferredObjStm";
+
+fn defer_objstm_filter(id: ObjectId, obj: &mut Object) -> Option<(ObjectId, Object)> {
+    if let Ok(stream) = obj.as_stream_mut() {
+        if stream.dict.type_is(b"ObjStm") {
+            stream
+                .dict
+                .set("Type", Object::Name(DEFERRED_OBJSTM_TYPE.to_vec()));
+        }
+    }
+    Some((id, Object::Null))
+}
+
+fn load_document_preserving_objstm(bytes: &[u8]) -> Result<Document, String> {
+    Reader {
+        buffer: bytes,
+        document: Document::new(),
+    }
+    .read(Some(defer_objstm_filter))
+    .map_err(|e| format!("Failed to parse PDF: {e}"))
+}
+
+fn unpack_deferred_object_streams(doc: &mut Document) -> Result<(), String> {
+    let objstm_ids: Vec<ObjectId> = doc
+        .objects
+        .iter()
+        .filter_map(|(&oid, obj)| match obj {
+            Object::Stream(s) if s.dict.type_is(DEFERRED_OBJSTM_TYPE) => Some(oid),
+            _ => None,
+        })
+        .collect();
+
+    for oid in objstm_ids {
+        let Some(Object::Stream(mut stream)) = doc.objects.remove(&oid) else {
+            continue;
+        };
+        stream.dict.set("Type", Object::Name(b"ObjStm".to_vec()));
+        let obj_stream = ObjectStream::new(&mut stream).map_err(|e| {
+            format!("Failed to unpack PDF /ObjStm ({} {}): {e}", oid.0, oid.1)
+        })?;
+        for (child_id, child_obj) in obj_stream.objects {
+            doc.objects.entry(child_id).or_insert(child_obj);
+        }
+    }
+    Ok(())
+}
+
+fn is_signature_dictionary(dict: &Dictionary) -> bool {
+    dict.get(b"Type")
+        .ok()
+        .and_then(|o| o.as_name_str().ok())
+        == Some("Sig")
+        || dict.has(b"ByteRange")
 }
 
 // =========================================================================
@@ -441,13 +509,14 @@ fn get_trailer_id0(doc: &Document) -> Vec<u8> {
 }
 
 pub fn inspect_encryption_info(bytes: &[u8]) -> Result<PdfEncryptionInfo, String> {
-    let doc = Document::load_mem(bytes).map_err(|e| format!("Failed to parse PDF: {e}"))?;
+    let doc = load_document_preserving_objstm(bytes)?;
     if !doc.is_encrypted() {
         return Ok(PdfEncryptionInfo {
             is_encrypted: false,
             version: 0,
             revision: 0,
             key_bits: 0,
+            has_user_password: false,
             permissions: PdfPermissionsDto::default(),
         });
     }
@@ -461,11 +530,46 @@ pub fn inspect_encryption_info(bytes: &[u8]) -> Result<PdfEncryptionInfo, String
         .and_then(|o| o.as_i64().ok())
         .unwrap_or(if v >= 5 { 256 } else if v == 4 { 128 } else { 40 });
     let p = enc.get(b"P").ok().and_then(|o| o.as_i64().ok()).unwrap_or(-4) as i32;
+    let encrypt_metadata = enc
+        .get(b"EncryptMetadata")
+        .ok()
+        .and_then(|o| o.as_bool().ok())
+        .unwrap_or(true);
+
+    // Check whether empty string "" unlocks as the User password (owner-only restriction PDF)
+    let empty_unlocks_user = if v == 5 && (r == 5 || r == 6) {
+        matches!(
+            try_recover_file_key_r5_r6_with_role(enc, r, b""),
+            Some((_, MatchedPasswordRole::User))
+        )
+    } else if (1..=4).contains(&v) {
+        if let (Some(u_val), Some(o_val)) = (get_bytes_entry(enc, b"U"), get_bytes_entry(enc, b"O"))
+        {
+            let id0 = get_trailer_id0(&doc);
+            let key_len_bytes = ((len as usize) / 8).clamp(5, 16);
+            let fk = compute_legacy_file_key(
+                b"",
+                &o_val,
+                p,
+                &id0,
+                r,
+                key_len_bytes,
+                encrypt_metadata,
+            );
+            verify_legacy_user_password(&fk, &u_val, &id0, r)
+        } else {
+            false
+        }
+    } else {
+        false
+    };
+
     Ok(PdfEncryptionInfo {
         is_encrypted: true,
         version: v,
         revision: r,
         key_bits: len,
+        has_user_password: !empty_unlocks_user,
         permissions: PdfPermissionsDto::from_pdf_p_flags(p),
     })
 }
@@ -497,7 +601,12 @@ fn decrypt_object_strings_and_streams(
             }
         }
         Object::Dictionary(dict) => {
-            for (_, val) in dict.iter_mut() {
+            // ISO 32000-1 §7.6.1 & §12.8.1: /Contents inside a /Type /Sig dictionary is NEVER encrypted.
+            let skip_sig_contents = is_signature_dictionary(dict);
+            for (key, val) in dict.iter_mut() {
+                if skip_sig_contents && key.as_slice() == b"Contents" {
+                    continue;
+                }
                 decrypt_object_strings_and_streams(
                     val,
                     obj_id,
@@ -521,7 +630,11 @@ fn decrypt_object_strings_and_streams(
                 .ok()
                 .and_then(|o| o.as_name_str().ok())
                 == Some("XRef");
-            for (_, val) in stream.dict.iter_mut() {
+            let skip_sig_contents = is_signature_dictionary(&stream.dict);
+            for (key, val) in stream.dict.iter_mut() {
+                if skip_sig_contents && key.as_slice() == b"Contents" {
+                    continue;
+                }
                 decrypt_object_strings_and_streams(
                     val,
                     obj_id,
@@ -589,11 +702,11 @@ fn detect_v4_cipher(enc: &Dictionary, filter_key: &[u8]) -> CipherKind {
     CipherKind::Rc4
 }
 
-fn try_recover_file_key_r5_r6(
+fn try_recover_file_key_r5_r6_with_role(
     enc: &Dictionary,
     rev: i64,
     password: &[u8],
-) -> Option<[u8; 32]> {
+) -> Option<([u8; 32], MatchedPasswordRole)> {
     let u_val = get_bytes_entry(enc, b"U")?;
     let o_val = get_bytes_entry(enc, b"O")?;
     let ue_val = get_bytes_entry(enc, b"UE")?;
@@ -619,7 +732,22 @@ fn try_recover_file_key_r5_r6(
         }
     };
 
-    // 1. Test User password
+    // 1. Test Owner password first when non-empty (so identical user+owner passwords or explicit owner unlock keep Owner role)
+    if !pwd.is_empty() {
+        let o_hash = hash_fn(pwd, &o_val[32..40], &u_val[0..48]);
+        if o_hash[..] == o_val[0..32] {
+            let o_key = hash_fn(pwd, &o_val[40..48], &u_val[0..48]);
+            if let Ok(fk) = aes256_cbc_decrypt_nopad(&o_key, &zero_iv, &oe_val[0..32]) {
+                if fk.len() == 32 {
+                    let mut arr = [0u8; 32];
+                    arr.copy_from_slice(&fk);
+                    return Some((arr, MatchedPasswordRole::Owner));
+                }
+            }
+        }
+    }
+
+    // 2. Test User password
     let u_hash = hash_fn(pwd, &u_val[32..40], &[]);
     if u_hash[..] == u_val[0..32] {
         let u_key = hash_fn(pwd, &u_val[40..48], &[]);
@@ -627,20 +755,22 @@ fn try_recover_file_key_r5_r6(
             if fk.len() == 32 {
                 let mut arr = [0u8; 32];
                 arr.copy_from_slice(&fk);
-                return Some(arr);
+                return Some((arr, MatchedPasswordRole::User));
             }
         }
     }
 
-    // 2. Test Owner password
-    let o_hash = hash_fn(pwd, &o_val[32..40], &u_val[0..48]);
-    if o_hash[..] == o_val[0..32] {
-        let o_key = hash_fn(pwd, &o_val[40..48], &u_val[0..48]);
-        if let Ok(fk) = aes256_cbc_decrypt_nopad(&o_key, &zero_iv, &oe_val[0..32]) {
-            if fk.len() == 32 {
-                let mut arr = [0u8; 32];
-                arr.copy_from_slice(&fk);
-                return Some(arr);
+    // 3. Test Owner password for empty password edge case
+    if pwd.is_empty() {
+        let o_hash = hash_fn(pwd, &o_val[32..40], &u_val[0..48]);
+        if o_hash[..] == o_val[0..32] {
+            let o_key = hash_fn(pwd, &o_val[40..48], &u_val[0..48]);
+            if let Ok(fk) = aes256_cbc_decrypt_nopad(&o_key, &zero_iv, &oe_val[0..32]) {
+                if fk.len() == 32 {
+                    let mut arr = [0u8; 32];
+                    arr.copy_from_slice(&fk);
+                    return Some((arr, MatchedPasswordRole::Owner));
+                }
             }
         }
     }
@@ -648,14 +778,15 @@ fn try_recover_file_key_r5_r6(
     None
 }
 
-/// Loads a PDF from memory and decrypts it cleanly if encrypted (supports RC4, AES-128, AES-256 R=5/6).
-/// Never allows encrypted streams/strings to remain ciphertext inside `Document`.
+/// Loads a PDF from memory and decrypts it cleanly if encrypted (supports RC4, AES-128, AES-256 R=5/6),
+/// including PDF 1.5+ compressed `/Type /ObjStm` streams and ISO 32000-1 `/Type /Sig` exemptions.
 pub fn load_pdf_decrypted(
     bytes: &[u8],
     password: Option<&str>,
 ) -> Result<(Document, Option<EncryptionContext>), String> {
-    let mut doc = Document::load_mem(bytes).map_err(|e| format!("Failed to parse PDF: {e}"))?;
+    let mut doc = load_document_preserving_objstm(bytes)?;
     if !doc.is_encrypted() {
+        unpack_deferred_object_streams(&mut doc)?;
         return Ok((doc, None));
     }
 
@@ -698,82 +829,123 @@ pub fn load_pdf_decrypted(
         candidates.push(String::new());
     }
 
-    let (file_key, matched_password, str_cipher, stm_cipher): (Vec<u8>, String, CipherKind, CipherKind) =
-        if v == 5 && (r == 5 || r == 6) {
-            let mut found = None;
-            for cand in &candidates {
-                if let Some(fk) = try_recover_file_key_r5_r6(&enc_dict, r, cand.as_bytes()) {
-                    found = Some((fk.to_vec(), cand.clone()));
-                    break;
-                }
+    let (file_key, matched_password, matched_role, has_user_password, str_cipher, stm_cipher): (
+        Vec<u8>,
+        String,
+        MatchedPasswordRole,
+        bool,
+        CipherKind,
+        CipherKind,
+    ) = if v == 5 && (r == 5 || r == 6) {
+        let empty_unlocks_user = matches!(
+            try_recover_file_key_r5_r6_with_role(&enc_dict, r, b""),
+            Some((_, MatchedPasswordRole::User))
+        );
+        let mut found = None;
+        for cand in &candidates {
+            if let Some((fk, role)) =
+                try_recover_file_key_r5_r6_with_role(&enc_dict, r, cand.as_bytes())
+            {
+                let effective_role = if cand.is_empty() && empty_unlocks_user {
+                    MatchedPasswordRole::EmptyUserOwnerOnly
+                } else {
+                    role
+                };
+                found = Some((fk.to_vec(), cand.clone(), effective_role));
+                break;
             }
-            let (fk, used) = found.ok_or_else(|| {
-                "ENCRYPTED_PDF: Password required or incorrect password".to_string()
-            })?;
-            (fk, used, CipherKind::Aes256, CipherKind::Aes256)
-        } else if (1..=4).contains(&v) {
-            let u_val = get_bytes_entry(&enc_dict, b"U")
-                .ok_or_else(|| "ENCRYPTED_PDF: Missing /U entry".to_string())?;
-            let o_val = get_bytes_entry(&enc_dict, b"O")
-                .ok_or_else(|| "ENCRYPTED_PDF: Missing /O entry".to_string())?;
-            let id0 = get_trailer_id0(&doc);
-            let key_bits = enc_dict
-                .get(b"Length")
-                .ok()
-                .and_then(|o| o.as_i64().ok())
-                .unwrap_or(if v == 1 { 40 } else { 128 }) as usize;
-            let key_len_bytes = (key_bits / 8).clamp(5, 16);
+        }
+        let (fk, used, role) = found.ok_or_else(|| {
+            "ENCRYPTED_PDF: Password required or incorrect password".to_string()
+        })?;
+        (
+            fk,
+            used,
+            role,
+            !empty_unlocks_user,
+            CipherKind::Aes256,
+            CipherKind::Aes256,
+        )
+    } else if (1..=4).contains(&v) {
+        let u_val = get_bytes_entry(&enc_dict, b"U")
+            .ok_or_else(|| "ENCRYPTED_PDF: Missing /U entry".to_string())?;
+        let o_val = get_bytes_entry(&enc_dict, b"O")
+            .ok_or_else(|| "ENCRYPTED_PDF: Missing /O entry".to_string())?;
+        let id0 = get_trailer_id0(&doc);
+        let key_bits = enc_dict
+            .get(b"Length")
+            .ok()
+            .and_then(|o| o.as_i64().ok())
+            .unwrap_or(if v == 1 { 40 } else { 128 }) as usize;
+        let key_len_bytes = (key_bits / 8).clamp(5, 16);
 
-            let mut found = None;
-            for cand in &candidates {
-                let fk = compute_legacy_file_key(
-                    cand.as_bytes(),
-                    &o_val,
-                    p_flags,
-                    &id0,
-                    r,
-                    key_len_bytes,
-                    encrypt_metadata,
-                );
-                if verify_legacy_user_password(&fk, &u_val, &id0, r) {
-                    found = Some((fk, cand.clone()));
-                    break;
-                }
-                // Try as owner password
-                let recovered_user = try_legacy_owner_password(cand.as_bytes(), &o_val, r, key_len_bytes);
-                let fk_owner = compute_legacy_file_key(
-                    &recovered_user,
-                    &o_val,
-                    p_flags,
-                    &id0,
-                    r,
-                    key_len_bytes,
-                    encrypt_metadata,
-                );
-                if verify_legacy_user_password(&fk_owner, &u_val, &id0, r) {
-                    found = Some((fk_owner, cand.clone()));
-                    break;
-                }
+        let empty_fk = compute_legacy_file_key(
+            b"",
+            &o_val,
+            p_flags,
+            &id0,
+            r,
+            key_len_bytes,
+            encrypt_metadata,
+        );
+        let empty_unlocks_user = verify_legacy_user_password(&empty_fk, &u_val, &id0, r);
+
+        let mut found = None;
+        for cand in &candidates {
+            let fk = compute_legacy_file_key(
+                cand.as_bytes(),
+                &o_val,
+                p_flags,
+                &id0,
+                r,
+                key_len_bytes,
+                encrypt_metadata,
+            );
+            if verify_legacy_user_password(&fk, &u_val, &id0, r) {
+                let role = if cand.is_empty() && empty_unlocks_user {
+                    MatchedPasswordRole::EmptyUserOwnerOnly
+                } else {
+                    MatchedPasswordRole::User
+                };
+                found = Some((fk, cand.clone(), role));
+                break;
             }
-            let (fk, used) = found.ok_or_else(|| {
-                "ENCRYPTED_PDF: Password required or incorrect password".to_string()
-            })?;
-            let (sc, stmc) = if v == 4 {
-                (
-                    detect_v4_cipher(&enc_dict, b"StrF"),
-                    detect_v4_cipher(&enc_dict, b"StmF"),
-                )
-            } else {
-                (CipherKind::Rc4, CipherKind::Rc4)
-            };
-            (fk, used, sc, stmc)
+            // Try as owner password
+            let recovered_user =
+                try_legacy_owner_password(cand.as_bytes(), &o_val, r, key_len_bytes);
+            let fk_owner = compute_legacy_file_key(
+                &recovered_user,
+                &o_val,
+                p_flags,
+                &id0,
+                r,
+                key_len_bytes,
+                encrypt_metadata,
+            );
+            if verify_legacy_user_password(&fk_owner, &u_val, &id0, r) {
+                found = Some((fk_owner, cand.clone(), MatchedPasswordRole::Owner));
+                break;
+            }
+        }
+        let (fk, used, role) = found.ok_or_else(|| {
+            "ENCRYPTED_PDF: Password required or incorrect password".to_string()
+        })?;
+        let (sc, stmc) = if v == 4 {
+            (
+                detect_v4_cipher(&enc_dict, b"StrF"),
+                detect_v4_cipher(&enc_dict, b"StmF"),
+            )
         } else {
-            return Err(format!(
-                "ENCRYPTED_PDF: Unsupported PDF encryption V={v} R={r}"
-            ));
+            (CipherKind::Rc4, CipherKind::Rc4)
         };
+        (fk, used, role, !empty_unlocks_user, sc, stmc)
+    } else {
+        return Err(format!(
+            "ENCRYPTED_PDF: Unsupported PDF encryption V={v} R={r}"
+        ));
+    };
 
-    // Decrypt every object except /Encrypt dictionary
+    // Decrypt every object except /Encrypt dictionary (deferred /ObjStm streams are decrypted here!)
     let obj_ids: Vec<ObjectId> = doc.objects.keys().copied().collect();
     for oid in obj_ids {
         if Some(oid) == enc_id_opt {
@@ -791,6 +963,10 @@ pub fn load_pdf_decrypted(
         }
     }
 
+    // Now that `/ObjStm` streams are decrypted, decompress and unpack their contained objects
+    // (per ISO 32000-1 §7.6.1, objects inside an ObjectStream are NOT individually encrypted).
+    unpack_deferred_object_streams(&mut doc)?;
+
     // Remove /Encrypt from trailer and delete encrypt object so `Document` is cleanly decrypted
     doc.trailer.remove(b"Encrypt");
     if let Some(enc_id) = enc_id_opt {
@@ -802,6 +978,8 @@ pub fn load_pdf_decrypted(
         Some(EncryptionContext {
             was_encrypted: true,
             password_used: matched_password,
+            matched_role,
+            has_user_password,
             permissions: PdfPermissionsDto::from_pdf_p_flags(p_flags),
             encrypt_metadata,
         }),
@@ -822,7 +1000,11 @@ fn encrypt_object_aes256(obj: &mut Object, file_key: &[u8; 32], encrypt_metadata
             }
         }
         Object::Dictionary(dict) => {
-            for (_, val) in dict.iter_mut() {
+            let skip_sig_contents = is_signature_dictionary(dict);
+            for (key, val) in dict.iter_mut() {
+                if skip_sig_contents && key.as_slice() == b"Contents" {
+                    continue;
+                }
                 encrypt_object_aes256(val, file_key, encrypt_metadata);
             }
         }
@@ -839,7 +1021,11 @@ fn encrypt_object_aes256(obj: &mut Object, file_key: &[u8; 32], encrypt_metadata
                 .ok()
                 .and_then(|o| o.as_name_str().ok())
                 == Some("XRef");
-            for (_, val) in stream.dict.iter_mut() {
+            let skip_sig_contents = is_signature_dictionary(&stream.dict);
+            for (key, val) in stream.dict.iter_mut() {
+                if skip_sig_contents && key.as_slice() == b"Contents" {
+                    continue;
+                }
                 encrypt_object_aes256(val, file_key, encrypt_metadata);
             }
             if !is_xref && (!is_metadata || encrypt_metadata) && !stream.content.is_empty() {
@@ -857,6 +1043,16 @@ pub fn encrypt_document_aes256(
     user_password: &str,
     owner_password: &str,
     permissions: &PdfPermissionsDto,
+) -> Result<(), String> {
+    encrypt_document_aes256_with_metadata(doc, user_password, owner_password, permissions, true)
+}
+
+pub fn encrypt_document_aes256_with_metadata(
+    doc: &mut Document,
+    user_password: &str,
+    owner_password: &str,
+    permissions: &PdfPermissionsDto,
+    encrypt_metadata: bool,
 ) -> Result<(), String> {
     if doc.is_encrypted() {
         return Err("Document is already encrypted; decrypt first".into());
@@ -908,7 +1104,7 @@ pub fn encrypt_document_aes256(
     let mut perms_plain = [0u8; 16];
     perms_plain[0..4].copy_from_slice(&(p_flags as u32).to_le_bytes());
     perms_plain[4..8].copy_from_slice(&[0xFF, 0xFF, 0xFF, 0xFF]);
-    perms_plain[8] = b'T'; // EncryptMetadata = true
+    perms_plain[8] = if encrypt_metadata { b'T' } else { b'F' };
     perms_plain[9..12].copy_from_slice(b"adb");
     rng.fill_bytes(&mut perms_plain[12..16]);
 
@@ -934,7 +1130,7 @@ pub fn encrypt_document_aes256(
     let obj_ids: Vec<ObjectId> = doc.objects.keys().copied().collect();
     for oid in obj_ids {
         if let Some(obj) = doc.objects.get_mut(&oid) {
-            encrypt_object_aes256(obj, &file_key, true);
+            encrypt_object_aes256(obj, &file_key, encrypt_metadata);
         }
     }
 
@@ -954,7 +1150,7 @@ pub fn encrypt_document_aes256(
     enc_dict.set("CF", Object::Dictionary(cf));
     enc_dict.set("StmF", Object::Name(b"StdCF".to_vec()));
     enc_dict.set("StrF", Object::Name(b"StdCF".to_vec()));
-    enc_dict.set("EncryptMetadata", Object::Boolean(true));
+    enc_dict.set("EncryptMetadata", Object::Boolean(encrypt_metadata));
     enc_dict.set("P", Object::Integer(p_flags as i64));
     enc_dict.set("U", Object::String(u_entry, StringFormat::Hexadecimal));
     enc_dict.set("UE", Object::String(ue_entry, StringFormat::Hexadecimal));
@@ -976,7 +1172,15 @@ pub fn encrypt_document_aes256(
     Ok(())
 }
 
+fn generate_ephemeral_owner_password() -> String {
+    let mut raw = [0u8; 24];
+    rand::thread_rng().fill_bytes(&mut raw);
+    raw.iter().map(|b| format!("{b:02x}")).collect()
+}
+
 /// Helper to re-encrypt `doc` if it originally had encryption and preservation is desired.
+/// Preserves Owner-only restrictions (empty user password + non-empty owner password),
+/// `EncryptMetadata` flag, and full permission bits without silently stripping or locking users out.
 pub fn reencrypt_if_needed(
     doc: &mut Document,
     ctx: Option<&EncryptionContext>,
@@ -985,7 +1189,34 @@ pub fn reencrypt_if_needed(
     if preserve_encryption {
         if let Some(c) = ctx {
             if c.was_encrypted {
-                encrypt_document_aes256(doc, &c.password_used, &c.password_used, &c.permissions)?;
+                let (user_pw, owner_pw): (String, String) = if !c.has_user_password {
+                    // Owner-only restriction PDF: keep user password empty so viewing remains open,
+                    // while preserving owner password (or strong random owner password) to enforce permissions.
+                    let owner = if !c.password_used.is_empty() {
+                        c.password_used.clone()
+                    } else {
+                        generate_ephemeral_owner_password()
+                    };
+                    (String::new(), owner)
+                } else {
+                    match c.matched_role {
+                        MatchedPasswordRole::User => (
+                            c.password_used.clone(),
+                            generate_ephemeral_owner_password(),
+                        ),
+                        MatchedPasswordRole::Owner | MatchedPasswordRole::EmptyUserOwnerOnly => {
+                            (c.password_used.clone(), c.password_used.clone())
+                        }
+                    }
+                };
+
+                encrypt_document_aes256_with_metadata(
+                    doc,
+                    &user_pw,
+                    &owner_pw,
+                    &c.permissions,
+                    c.encrypt_metadata,
+                )?;
             }
         }
     }
@@ -1065,7 +1296,150 @@ mod tests {
         assert!(content.contains("Secret Contract 2026"));
 
         // Owner password also decrypts cleanly
-        let (doc_o, _) = load_pdf_decrypted(&encrypted, Some("chủ-sở-hữu-999")).unwrap();
+        let (doc_o, ctx_o) = load_pdf_decrypted(&encrypted, Some("chủ-sở-hữu-999")).unwrap();
         assert!(!doc_o.is_encrypted());
+        assert_eq!(ctx_o.unwrap().matched_role, MatchedPasswordRole::Owner);
+    }
+
+    #[test]
+    fn test_encrypted_pdf_15_objstm_and_sig_contents_preserved() {
+        use flate2::write::ZlibEncoder;
+        use flate2::Compression;
+        use std::io::Write;
+
+        let plain = build_test_pdf(&["ObjStm Regression"]);
+        let mut doc = Document::load_mem(&plain).unwrap();
+        doc.version = "1.5".to_string();
+
+        // Add a /Type /Sig dictionary whose /Contents MUST remain unencrypted per ISO 32000-1
+        let sig_raw = b"\x30\x82\x01\x02MOCK_CMS_SIG_UNENCRYPTED".to_vec();
+        let mut sig_dict = Dictionary::new();
+        sig_dict.set("Type", Object::Name(b"Sig".to_vec()));
+        sig_dict.set("Filter", Object::Name(b"Adobe.PPKLite".to_vec()));
+        sig_dict.set(
+            "Contents",
+            Object::String(sig_raw.clone(), StringFormat::Hexadecimal),
+        );
+        sig_dict.set(
+            "ByteRange",
+            Object::Array(vec![0.into(), 10.into(), 50.into(), 10.into()]),
+        );
+        let sig_id = doc.add_object(Object::Dictionary(sig_dict));
+
+        // Build a real PDF 1.5 /Type /ObjStm containing an indirect Info dictionary (object 999 0)
+        let info_obj_body = b"<</Title (Encrypted ObjStm Title) /Author (MinPDF Test)>>";
+        let header = "999 0 ";
+        let mut objstm_plain = Vec::new();
+        objstm_plain.extend_from_slice(header.as_bytes());
+        objstm_plain.extend_from_slice(info_obj_body);
+        let mut encoder = ZlibEncoder::new(Vec::new(), Compression::default());
+        encoder.write_all(&objstm_plain).unwrap();
+        let compressed_objstm = encoder.finish().unwrap();
+
+        let mut objstm_dict = Dictionary::new();
+        // Use same-length placeholder name so lopdf's writer emits the stream, then patch to `/ObjStm    `
+        objstm_dict.set("Type", Object::Name(b"FakeObjStm".to_vec()));
+        objstm_dict.set("N", Object::Integer(1));
+        objstm_dict.set("First", Object::Integer(header.len() as i64));
+        objstm_dict.set("Filter", Object::Name(b"FlateDecode".to_vec()));
+        let objstm_stream = lopdf::Stream::new(objstm_dict, compressed_objstm);
+        doc.add_object(Object::Stream(objstm_stream));
+        doc.trailer.set("Info", Object::Reference((999, 0)));
+
+        // Encrypt the whole document using AES-256 R=6 (this encrypts the /ObjStm stream but exempts /Sig /Contents)
+        encrypt_document_aes256(
+            &mut doc,
+            "open123",
+            "owner456",
+            &PdfPermissionsDto::default(),
+        )
+        .unwrap();
+
+        // Confirm /Sig /Contents remained unencrypted in the encrypted doc
+        let enc_sig_contents = doc
+            .get_object(sig_id)
+            .unwrap()
+            .as_dict()
+            .unwrap()
+            .get(b"Contents")
+            .unwrap()
+            .as_str()
+            .unwrap()
+            .to_vec();
+        assert_eq!(
+            enc_sig_contents, sig_raw,
+            "/Type /Sig /Contents must NEVER be encrypted per ISO 32000-1"
+        );
+
+        let mut encrypted_bytes = Vec::new();
+        doc.save_to(&mut encrypted_bytes).unwrap();
+        // Patch `/FakeObjStm` -> `/ObjStm    ` (identical 11-byte length preserves all xref offsets)
+        let needle = b"/FakeObjStm";
+        let patch_pos = encrypted_bytes
+            .windows(needle.len())
+            .position(|w| w == needle)
+            .expect("FakeObjStm marker written");
+        encrypted_bytes[patch_pos..patch_pos + needle.len()].copy_from_slice(b"/ObjStm    ");
+
+        // Decrypt via load_pdf_decrypted -> MUST recover compressed object (999, 0) AND keep /Sig /Contents intact
+        let (decrypted_doc, _) = load_pdf_decrypted(&encrypted_bytes, Some("open123")).unwrap();
+        let recovered_info = decrypted_doc
+            .get_object((999, 0))
+            .expect("Compressed object inside encrypted /ObjStm must be recovered!")
+            .as_dict()
+            .unwrap();
+        assert_eq!(
+            recovered_info.get(b"Title").unwrap().as_str().unwrap(),
+            b"Encrypted ObjStm Title"
+        );
+        let dec_sig_contents = decrypted_doc
+            .get_object(sig_id)
+            .unwrap()
+            .as_dict()
+            .unwrap()
+            .get(b"Contents")
+            .unwrap()
+            .as_str()
+            .unwrap()
+            .to_vec();
+        assert_eq!(dec_sig_contents, sig_raw);
+    }
+
+    #[test]
+    fn test_owner_only_reencrypt_preserves_empty_user_password_and_permissions() {
+        let plain = build_test_pdf(&["Owner Restricted"]);
+        let opts = PdfEncryptOptions {
+            user_password: String::new(),
+            owner_password: "admin-secret".into(),
+            permissions: PdfPermissionsDto {
+                print: false,
+                copy: false,
+                modify: false,
+                ..PdfPermissionsDto::default()
+            },
+            current_password: None,
+        };
+        let encrypted = encrypt_pdf_buffer(&plain, &opts).unwrap();
+        let info = inspect_encryption_info(&encrypted).unwrap();
+        assert!(info.is_encrypted);
+        assert!(!info.has_user_password);
+        assert!(!info.permissions.print);
+        assert!(!info.permissions.copy);
+
+        // Open without password (as viewer does), then reencrypt_if_needed
+        let (mut doc, ctx) = load_pdf_decrypted(&encrypted, None).unwrap();
+        let ctx_ref = ctx.as_ref().unwrap();
+        assert_eq!(ctx_ref.matched_role, MatchedPasswordRole::EmptyUserOwnerOnly);
+        reencrypt_if_needed(&mut doc, ctx.as_ref(), true).unwrap();
+
+        let mut resaved = Vec::new();
+        doc.save_to(&mut resaved).unwrap();
+        let info2 = inspect_encryption_info(&resaved).unwrap();
+        assert!(info2.is_encrypted);
+        assert!(!info2.has_user_password, "User must still be able to open without password");
+        assert!(!info2.permissions.print, "Print restriction must be preserved");
+        assert!(!info2.permissions.copy, "Copy restriction must be preserved");
+        // Must still decrypt cleanly with None
+        assert!(load_pdf_decrypted(&resaved, None).is_ok());
     }
 }

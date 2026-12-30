@@ -1,8 +1,10 @@
 // MinPDF 100% Offline PWA Service Worker
-const CACHE_NAME = 'minpdf-offline-v3';
+const CACHE_NAME = 'minpdf-offline-v4';
+const BUILT_PRECACHE_ASSETS = /*__MINPDF_PRECACHE_ASSETS__*/ [];
 const PRECACHE_URLS = [
   '/',
   '/index.html',
+  '/theme-init.js',
   '/manifest.webmanifest',
   '/minpdf-logo-512.png',
   '/favicon-32x32.png',
@@ -12,19 +14,35 @@ const PRECACHE_URLS = [
   '/fonts/serif-regular.ttf',
   '/fonts/serif-bold.ttf',
   '/fonts/mono-regular.ttf',
+  '/fonts/script-signature.ttf',
+  ...BUILT_PRECACHE_ASSETS,
 ];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(PRECACHE_URLS)).then(() => self.skipWaiting())
+    caches
+      .open(CACHE_NAME)
+      .then((cache) =>
+        Promise.allSettled(
+          PRECACHE_URLS.map((url) =>
+            cache.add(url).catch(() => {
+              // Skip optional assets that may not exist in dev preview
+            })
+          )
+        )
+      )
+      .then(() => self.skipWaiting())
   );
 });
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
-    ).then(() => self.clients.claim())
+    caches
+      .keys()
+      .then((keys) =>
+        Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
+      )
+      .then(() => self.clients.claim())
   );
 });
 
@@ -39,8 +57,10 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       fetch(request)
         .then((res) => {
-          const copy = res.clone();
-          caches.open(CACHE_NAME).then((c) => c.put(request, copy));
+          if (res && res.ok) {
+            const copy = res.clone();
+            caches.open(CACHE_NAME).then((c) => c.put(request, copy));
+          }
           return res;
         })
         .catch(() => caches.match('/index.html'))

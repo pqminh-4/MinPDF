@@ -68,17 +68,30 @@ export async function loadPdfDocument(
 }
 
 export async function extractPageDescriptors(doc: PDFDocumentProxy): Promise<PageDescriptor[]> {
-  const descriptors: PageDescriptor[] = [];
-  for (let i = 1; i <= doc.numPages; i++) {
-    const page = await doc.getPage(i);
-    const viewport = page.getViewport({ scale: 1 });
-    descriptors.push({
-      uid: crypto.randomUUID(),
-      sourcePageIndex: i,
-      rotationDelta: 0,
-      widthPt: viewport.width,
-      heightPt: viewport.height,
-    });
+  const total = doc.numPages;
+  if (total === 0) return [];
+  // Fetch page 1 first, then fetch remaining pages in bounded parallel chunks (16 at a time)
+  // for dramatically faster loading on 300-1000 page documents (`P1-06`).
+  const descriptors: PageDescriptor[] = new Array(total);
+  const chunkSize = 16;
+  for (let start = 1; start <= total; start += chunkSize) {
+    const end = Math.min(total, start + chunkSize - 1);
+    const batch: Array<Promise<void>> = [];
+    for (let i = start; i <= end; i++) {
+      batch.push(
+        doc.getPage(i).then((page) => {
+          const viewport = page.getViewport({ scale: 1 });
+          descriptors[i - 1] = {
+            uid: crypto.randomUUID(),
+            sourcePageIndex: i,
+            rotationDelta: 0,
+            widthPt: viewport.width,
+            heightPt: viewport.height,
+          };
+        })
+      );
+    }
+    await Promise.all(batch);
   }
   return descriptors;
 }
@@ -479,18 +492,30 @@ export async function searchInDocument(
     regex: boolean;
     ocrLayers?: Record<number, OcrPageResult>;
     textEdits?: TextEditItem[];
+    signal?: AbortSignal;
   }
 ): Promise<SearchDocumentResult> {
   const trimmed = query.trim();
   if (!trimmed) return { matches: [], regexError: null };
+
+  // P1-04: Reject overly long regex patterns to mitigate ReDoS backtracking
+  if (options.regex && trimmed.length > 200) {
+    return {
+      matches: [],
+      regexError: 'Regex pattern too long (max 200 characters).',
+    };
+  }
 
   let matcher: RegExp;
   try {
     const pattern = options.regex
       ? trimmed
       : trimmed.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const wrapped = options.wholeWord ? `\\b${pattern}\\b` : pattern;
-    matcher = new RegExp(wrapped, options.caseSensitive ? 'g' : 'gi');
+    // P1-04: True Unicode word boundaries so Vietnamese diacritics ("điều", "hợp", "ảnh") match reliably
+    const wrapped = options.wholeWord
+      ? `(?<![\\p{L}\\p{N}_])(?:${pattern})(?![\\p{L}\\p{N}_])`
+      : pattern;
+    matcher = new RegExp(wrapped, options.caseSensitive ? 'gu' : 'giu');
   } catch (err) {
     return {
       matches: [],
@@ -500,6 +525,8 @@ export async function searchInDocument(
 
   const matches: SearchMatch[] = [];
   const activePages = pages.filter((p) => !p.deleted);
+  const MAX_TOTAL_MATCHES = 2000;
+  const searchStartedAt = Date.now();
 
   const runOnBlock = (
     text: string,
@@ -508,9 +535,12 @@ export async function searchInDocument(
     source: 'pdf' | 'ocr' | 'textEdit',
     counter: { value: number }
   ) => {
+    if (matches.length >= MAX_TOTAL_MATCHES) return;
     matcher.lastIndex = 0;
     let m: RegExpExecArray | null;
+    let iterCount = 0;
     while ((m = matcher.exec(text)) !== null) {
+      if (++iterCount > 250 || matches.length >= MAX_TOTAL_MATCHES) break;
       if (m[0].length === 0) {
         matcher.lastIndex++;
         continue;
@@ -541,6 +571,10 @@ export async function searchInDocument(
   };
 
   for (let i = 0; i < activePages.length; i++) {
+    if (options.signal?.aborted) break;
+    if (matches.length >= MAX_TOTAL_MATCHES) break;
+    // Time-budget guard against pathological regex backtracking on huge documents
+    if (options.regex && Date.now() - searchStartedAt > 4000) break;
     const desc = activePages[i];
     const logicalPage = i + 1;
     const counter = { value: 0 };

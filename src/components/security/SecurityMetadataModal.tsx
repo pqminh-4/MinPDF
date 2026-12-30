@@ -18,6 +18,7 @@ import {
 import { serializeEditedPdf } from '@/services/pdf/pdfSerializer';
 import { reloadTabWithNewBytes } from '@/services/pdf/documentActions';
 import { verifyPdfDigitalSignaturesAsync } from '@/services/pdf/digitalSignatureService';
+import { GlassModalShell } from '@/components/common/GlassModalShell';
 import type { DigitalSignatureVerification } from '@/types/pdf';
 
 export const SecurityMetadataModal: React.FC = () => {
@@ -44,6 +45,9 @@ export const SecurityMetadataModal: React.FC = () => {
     if (activeModal !== 'security' || !activeTab) {
       setDigitalSigs([]);
       setEncryptionInfo(null);
+      // P2-10: Clear sensitive password inputs from React state on modal close / tab change
+      setUserPassword('');
+      setOwnerPassword('');
       return;
     }
     let cancelled = false;
@@ -118,6 +122,24 @@ export const SecurityMetadataModal: React.FC = () => {
           password: null,
           resetEdits: true,
           markClean: true,
+          isEncryptedOverride: false,
+        });
+        setEncryptionInfo({
+          isEncrypted: false,
+          version: 0,
+          revision: 0,
+          keyBits: 0,
+          hasUserPassword: false,
+          permissions: {
+            print: true,
+            highResPrint: true,
+            modify: true,
+            copy: true,
+            annotate: true,
+            fillForms: true,
+            extractAccessibility: true,
+            assemble: true,
+          },
         });
         pushToast(
           lang === 'vi'
@@ -190,14 +212,13 @@ export const SecurityMetadataModal: React.FC = () => {
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 bg-[var(--surface-backdrop)] backdrop-blur-md flex items-center justify-center p-6"
-      onClick={() => setActiveModal(null)}
+    <GlassModalShell
+      open={activeModal === 'security'}
+      onClose={() => setActiveModal(null)}
+      ariaLabel={t.security.title}
+      maxWidthClass="max-w-4xl"
+      containerClassName="max-h-[88vh] rounded-[26px] flex flex-col"
     >
-      <div
-        className="glass-modal w-full max-w-4xl max-h-[88vh] rounded-[26px] flex flex-col overflow-hidden animate-glass-in"
-        onClick={(e) => e.stopPropagation()}
-      >
         <div className="px-5 py-4 border-b border-white/[0.07] flex items-center justify-between">
           <div className="flex items-center gap-3">
             <div className="w-9 h-9 rounded-xl bg-white/[0.045] border border-white/[0.09] flex items-center justify-center">
@@ -385,7 +406,10 @@ export const SecurityMetadataModal: React.FC = () => {
                 </h3>
                 {encryptionInfo?.isEncrypted && (
                   <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-[var(--accent-primary-bg)] border border-[var(--border-accent)] text-[var(--accent-primary)]">
-                    AES-{encryptionInfo.keyBits} R={encryptionInfo.revision}
+                    {encryptionInfo.version <= 3
+                      ? `RC4-${encryptionInfo.keyBits}`
+                      : `AES-${encryptionInfo.keyBits}`}{' '}
+                    R={encryptionInfo.revision}
                   </span>
                 )}
               </div>
@@ -491,6 +515,7 @@ export const SecurityMetadataModal: React.FC = () => {
                   ['subject', t.security.metaSubject],
                   ['keywords', t.security.metaKeywords],
                   ['creator', t.security.metaCreator],
+                  ['producer', lang === 'vi' ? 'Trình xuất (Producer)' : 'Producer'],
                 ] as const
               ).map(([key, label]) => (
                 <div key={key}>
@@ -525,7 +550,6 @@ export const SecurityMetadataModal: React.FC = () => {
             </section>
           </div>
         </div>
-      </div>
-    </div>
+    </GlassModalShell>
   );
 };

@@ -753,9 +753,17 @@ function verifyCmsHexIntoResult(
     };
 
     const certs = p7.certificates || [];
-    const signerCert = certs[0];
+    const targetSerial = p7.rawCapture?.serial
+      ? forge.util.bytesToHex(p7.rawCapture.serial).replace(/^0+/, '').toLowerCase()
+      : null;
+    const signerCert =
+      (targetSerial
+        ? certs.find((c) => c.serialNumber.replace(/^0+/, '').toLowerCase() === targetSerial)
+        : undefined) ?? (certs.length === 1 ? certs[0] : undefined);
     if (!signerCert) {
-      baseResult.error = 'No X.509 certificate embedded inside PKCS#7 signature.';
+      baseResult.verificationStatus = 'invalid';
+      baseResult.error = 'Unable to match signer X.509 certificate inside PKCS#7 signature.';
+      baseResult.verificationDetail = baseResult.error;
       return baseResult;
     }
 
@@ -823,7 +831,9 @@ function verifyCmsHexIntoResult(
 
       if (!embeddedDigest || embeddedDigest !== actualDocDigest) {
         baseResult.signatureIntact = false;
-        baseResult.error = 'Document digest mismatch — PDF was modified after signing.';
+        baseResult.verificationStatus = 'invalid';
+        baseResult.error = 'Document digest mismatch — PDF was tampered with after signing.';
+        baseResult.verificationDetail = baseResult.error;
         return baseResult;
       }
 
@@ -841,6 +851,12 @@ function verifyCmsHexIntoResult(
       baseResult.signatureIntact = rsaPub.verify(actualDocDigest, rawSig);
     }
 
+    baseResult.algorithm = 'RSA';
+    baseResult.chainLength = certs.length;
+    baseResult.certificateExpired =
+      Date.now() > signerCert.validity.notAfter.getTime() ||
+      Date.now() < signerCert.validity.notBefore.getTime();
+
     if (!baseResult.signatureIntact) {
       baseResult.verificationStatus = 'invalid';
       baseResult.error = 'RSA cryptographic signature verification failed.';
@@ -848,19 +864,19 @@ function verifyCmsHexIntoResult(
     } else if (!baseResult.coversWholeDocument) {
       baseResult.verificationStatus = 'modifiedAfterSigning';
       baseResult.verificationDetail = 'Document had incremental updates appended after signing.';
+    } else if (baseResult.certificateExpired) {
+      baseResult.verificationStatus = 'expired';
+      baseResult.verificationDetail =
+        'Cryptographic signature intact, but X.509 certificate is expired.';
+    } else if (baseResult.certificateSelfSigned) {
+      baseResult.verificationStatus = 'selfSignedValid';
+      baseResult.verificationDetail = 'Valid RSA CMS signature (self-signed certificate).';
     } else {
-      baseResult.verificationStatus = baseResult.certificateSelfSigned
-        ? 'selfSignedValid'
-        : 'trustedValid';
-      baseResult.verificationDetail = baseResult.certificateSelfSigned
-        ? 'Valid RSA CMS signature (self-signed certificate).'
-        : 'Valid RSA CMS signature (CA-issued certificate).';
+      // Web runtime does not have OS Trusted Root Store access -> never fabricate trustedValid
+      baseResult.verificationStatus = 'unverifiedIssuer';
+      baseResult.verificationDetail =
+        'Cryptographically valid RSA CMS signature (CA issuer not verified against OS Root Store in Web mode).';
     }
-    baseResult.algorithm = 'RSA';
-    baseResult.chainLength = certs.length;
-    baseResult.certificateExpired =
-      Date.now() > signerCert.validity.notAfter.getTime() ||
-      Date.now() < signerCert.validity.notBefore.getTime();
   } catch (err) {
     baseResult.signatureIntact = false;
     baseResult.verificationStatus = 'invalid';
@@ -931,11 +947,18 @@ export function verifyPdfDigitalSignatures(pdfBytes: Uint8Array): DigitalSignatu
       sha256Fingerprint: '',
     };
 
-    const gapText = b2 > b0 + b1 && b2 <= latin1.length ? latin1.slice(b0 + b1, b2).trim() : '';
-    const hexContent =
-      gapText.startsWith('<') && gapText.endsWith('>')
-        ? gapText.slice(1, -1).replace(/\s+/g, '')
-        : gapText.replace(/[^0-9A-Fa-f]/g, '');
+    // Strict anti-Shadow-Attack validation on Web: gap [b0+b1 .. b2] MUST be strictly `<hex>` with only hex/whitespace
+    const gapText = b2 > b0 + b1 && b2 <= latin1.length ? latin1.slice(b0 + b1, b2) : '';
+    const strictHexMatch = /^\s*<([0-9A-Fa-f\s]+)>\s*$/.exec(gapText);
+    if (!strictHexMatch) {
+      baseResult.signatureIntact = false;
+      baseResult.verificationStatus = 'invalid';
+      baseResult.error = 'ByteRange gap does not contain a valid <hex> CMS signature (possible PDF Shadow Attack).';
+      baseResult.verificationDetail = baseResult.error;
+      results.push(baseResult);
+      continue;
+    }
+    const hexContent = strictHexMatch[1].replace(/\s+/g, '');
 
     results.push(verifyCmsHexIntoResult(baseResult, pdfBytes, hexContent));
   }
@@ -963,6 +986,8 @@ export async function verifyPdfDigitalSignaturesAsync(
         const signatureIntact =
           status === 'trustedValid' ||
           status === 'selfSignedValid' ||
+          status === 'unverifiedIssuer' ||
+          status === 'expired' ||
           status === 'modifiedAfterSigning';
 
         const result: DigitalSignatureVerification = {

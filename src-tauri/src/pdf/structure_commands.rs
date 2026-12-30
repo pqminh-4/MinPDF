@@ -7,6 +7,13 @@ pub fn merge_pdf_buffers(buffers: &[Vec<u8>]) -> Result<Vec<u8>, String> {
     minpdf_core::structure::merge_pdf_buffers(buffers)
 }
 
+pub fn merge_pdf_buffers_with_passwords(
+    buffers: &[Vec<u8>],
+    passwords: &[Option<String>],
+) -> Result<Vec<u8>, String> {
+    minpdf_core::structure::merge_pdf_buffers_with_passwords(buffers, passwords)
+}
+
 pub fn extract_pages_buffer(bytes: &[u8], keep_pages_1based: &[u32]) -> Result<Vec<u8>, String> {
     minpdf_core::structure::extract_pages_buffer(bytes, keep_pages_1based)
 }
@@ -48,6 +55,12 @@ pub fn remove_text_operators_in_rect_with_password(
     remove_text_in_rect_internal(bytes, &region, password)
 }
 
+#[derive(Default, Deserialize)]
+struct MergeParams {
+    #[serde(default)]
+    passwords: Vec<Option<String>>,
+}
+
 #[derive(Deserialize)]
 struct SplitParams {
     ranges: Vec<Vec<u32>>,
@@ -64,35 +77,49 @@ struct RemoveTextParams {
 }
 
 #[tauri::command]
-pub fn merge_pdfs_native(request: Request<'_>) -> Result<Response, String> {
-    let raw = extract_raw_body(&request)?;
-    let files = unpack_binary_buffers(raw)?;
-    let merged = merge_pdf_buffers(&files)?;
+pub async fn merge_pdfs_native(request: Request<'_>) -> Result<Response, String> {
+    let params: MergeParams = extract_header_params(&request).unwrap_or_default();
+    let raw = extract_raw_body(&request)?.to_vec();
+    let merged = tauri::async_runtime::spawn_blocking(move || {
+        let files = unpack_binary_buffers(&raw)?;
+        merge_pdf_buffers_with_passwords(&files, &params.passwords)
+    })
+    .await
+    .map_err(|e| format!("merge_pdfs_native task failed: {e}"))??;
     Ok(Response::new(merged))
 }
 
 #[tauri::command]
-pub fn split_pdf_native(request: Request<'_>) -> Result<Response, String> {
+pub async fn split_pdf_native(request: Request<'_>) -> Result<Response, String> {
     let params: SplitParams = extract_header_params(&request)?;
-    let bytes = extract_raw_body(&request)?;
-    let outputs = minpdf_core::structure::split_pdf_batch_internal(
-        bytes,
-        &params.ranges,
-        params.password.as_deref(),
-    )?;
-    Ok(Response::new(pack_binary_buffers(&outputs)))
+    let bytes = extract_raw_body(&request)?.to_vec();
+    let packed = tauri::async_runtime::spawn_blocking(move || {
+        let outputs = minpdf_core::structure::split_pdf_batch_internal(
+            &bytes,
+            &params.ranges,
+            params.password.as_deref(),
+        )?;
+        pack_binary_buffers(&outputs)
+    })
+    .await
+    .map_err(|e| format!("split_pdf_native task failed: {e}"))??;
+    Ok(Response::new(packed))
 }
 
 #[tauri::command]
-pub fn remove_text_operators_in_rect(request: Request<'_>) -> Result<Response, String> {
+pub async fn remove_text_operators_in_rect(request: Request<'_>) -> Result<Response, String> {
     let params: RemoveTextParams = extract_header_params(&request)?;
-    let bytes = extract_raw_body(&request)?;
-    let updated = remove_text_operators_in_rect_with_password(
-        bytes,
-        params.page_number,
-        params.rect,
-        params.password.as_deref(),
-    )?;
+    let bytes = extract_raw_body(&request)?.to_vec();
+    let updated = tauri::async_runtime::spawn_blocking(move || {
+        remove_text_operators_in_rect_with_password(
+            &bytes,
+            params.page_number,
+            params.rect,
+            params.password.as_deref(),
+        )
+    })
+    .await
+    .map_err(|e| format!("remove_text_operators_in_rect task failed: {e}"))??;
     Ok(Response::new(updated))
 }
 

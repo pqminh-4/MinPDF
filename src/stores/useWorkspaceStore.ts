@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { immer } from 'zustand/middleware/immer';
+import { current, isDraft } from 'immer';
 import type {
   ActiveTool,
   AddedAttachmentItem,
@@ -62,6 +63,8 @@ export interface ToolStyleSettings {
   redactionOverlayText: string;
   redactionFillColor: string;
   flattenOnSave: boolean;
+  flattenForms: boolean;
+  flattenAnnotations: boolean;
 }
 
 export interface ToastItem {
@@ -79,12 +82,36 @@ export type ActiveModalType =
   | 'security'
   | 'ocr'
   | 'convert'
-  | 'shortcuts';
+  | 'shortcuts'
+  | 'settings';
 
 const STORAGE_SIGNATURES_KEY = 'minpdf_signature_vault_v1';
 const STORAGE_RECENT_KEY = 'minpdf_recent_files_v1';
 const STORAGE_LANG_KEY = 'minpdf_language_v1';
 const STORAGE_AUTHOR_KEY = 'minpdf_author_name_v1';
+const STORAGE_PREFS_KEY = 'minpdf_preferences_v1';
+
+interface StoredPreferences {
+  paperTheme: PaperTheme;
+  viewLayout: ViewLayoutMode;
+  defaultZoom: number;
+  leftDockOpen: boolean;
+  autosaveEnabled: boolean;
+  restoreSessionEnabled: boolean;
+}
+
+const DEFAULT_PREFERENCES: StoredPreferences = {
+  paperTheme: 'original',
+  viewLayout: 'continuous',
+  defaultZoom: 1.15,
+  leftDockOpen: true,
+  autosaveEnabled: true,
+  restoreSessionEnabled: true,
+};
+
+function normalizePathKey(p: string): string {
+  return p.replace(/^\\\\\?\\/, '').replace(/\\/g, '/').toLowerCase();
+}
 
 const tabCloseListeners = new Set<(tabId: string) => void>();
 
@@ -103,11 +130,12 @@ function loadStoredJson<T>(key: string, fallback: T): T {
   }
 }
 
-function saveStoredJson(key: string, value: unknown) {
+function saveStoredJson(key: string, value: unknown): boolean {
   try {
     localStorage.setItem(key, JSON.stringify(value));
+    return true;
   } catch {
-    // Ignore quota issues in private browsing
+    return false;
   }
 }
 
@@ -167,13 +195,14 @@ export function createEmptyEdits(
     ocrLayers: {},
     addedAttachments: [],
     removedAttachmentNames: [],
+    deletedNativeAnnotIds: [],
     metadata: {
-      title: metadata?.title || '',
-      author: metadata?.author || '',
-      subject: metadata?.subject || '',
-      keywords: metadata?.keywords || '',
-      creator: metadata?.creator || 'MinPDF',
-      producer: metadata?.producer || 'MinPDF Editorial Studio',
+      title: metadata?.title ?? '',
+      author: metadata?.author ?? '',
+      subject: metadata?.subject ?? '',
+      keywords: metadata?.keywords ?? '',
+      creator: metadata?.creator ?? '',
+      producer: metadata?.producer ?? '',
       creationDate: metadata?.creationDate,
       modificationDate: metadata?.modificationDate,
       isEncrypted: metadata?.isEncrypted,
@@ -183,14 +212,16 @@ export function createEmptyEdits(
 }
 
 function cloneEdits(edits: DocumentEditsSnapshot): DocumentEditsSnapshot {
+  // P1-15: Unwrap Immer Draft proxy via `current()` so structuredClone succeeds without DataCloneError!
+  const plain = isDraft(edits) ? current(edits) : edits;
   if (typeof structuredClone === 'function') {
     try {
-      return structuredClone(edits);
+      return structuredClone(plain);
     } catch {
-      // Fall back to JSON clone for Immer Draft proxies
+      // Fall back to JSON clone only if a non-cloneable field somehow exists
     }
   }
-  return JSON.parse(JSON.stringify(edits)) as DocumentEditsSnapshot;
+  return JSON.parse(JSON.stringify(plain)) as DocumentEditsSnapshot;
 }
 
 /**
@@ -422,6 +453,7 @@ export interface WorkspaceState {
 
   addRedactionMark: (mark: RedactionMark) => void;
   addRedactionMarksBatch: (marks: RedactionMark[]) => void;
+  restorePendingRedactionsClean: (tabId: string, marks: RedactionMark[]) => void;
   deleteRedactionMark: (id: string) => void;
   clearAppliedRedactions: () => void;
 
@@ -434,10 +466,20 @@ export interface WorkspaceState {
 
   setPageCrop: (pageNumber: number, crop: PageCropConfig | null) => void;
   applyCropToPages: (crop: Omit<PageCropConfig, 'pageNumber' | 'pageUid'>, scope: 'all' | 'odd' | 'even') => void;
-  setWatermark: (config: Partial<WatermarkConfig>) => void;
-  setHeaderFooter: (config: Partial<HeaderFooterConfig>) => void;
+  setWatermark: (config: Partial<WatermarkConfig>, recordHistory?: boolean) => void;
+  setHeaderFooter: (config: Partial<HeaderFooterConfig>, recordHistory?: boolean) => void;
   setMetadata: (meta: Partial<PdfMetadataInfo>, recordHistory?: boolean) => void;
   setOcrPageResult: (pageNumber: number, result: OcrPageResult) => void;
+
+  defaultZoom: number;
+  autosaveEnabled: boolean;
+  restoreSessionEnabled: boolean;
+  setDefaultZoom: (zoom: number) => void;
+  setAutosaveEnabled: (enabled: boolean) => void;
+  setRestoreSessionEnabled: (enabled: boolean) => void;
+  removeRecentFile: (id: string) => void;
+  clearRecentFiles: () => void;
+  restoreTabEditsFromDraft: (tabId: string, draftEdits: DocumentEditsSnapshot) => void;
 
   replaceDocumentBytesAfterSave: (
     tabId: string,
@@ -449,7 +491,10 @@ export interface WorkspaceState {
       password?: string | null;
       resetEdits?: boolean;
       newPages?: PageDescriptor[];
+      newAnnotations?: PdfAnnotation[];
       markClean?: boolean;
+      isEncryptedOverride?: boolean;
+      diskLastModified?: number;
     }
   ) => void;
 
@@ -474,6 +519,11 @@ const DEFAULT_TOOL_FOR_MODE: Record<WorkspaceMode, ActiveTool> = {
   organize: 'crop',
   forms: 'select', // allows clicking native AcroForms immediately in Forms mode
   security: 'redactArea',
+};
+
+const initialPrefs: StoredPreferences = {
+  ...DEFAULT_PREFERENCES,
+  ...loadStoredJson<Partial<StoredPreferences>>(STORAGE_PREFS_KEY, {}),
 };
 
 export const useWorkspaceStore = create<WorkspaceState>()(
@@ -512,12 +562,17 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       redactionOverlayText: '[MẬT]',
       redactionFillColor: '#141210',
       flattenOnSave: false,
+      flattenForms: false,
+      flattenAnnotations: false,
     },
-    paperTheme: 'original',
-    viewLayout: 'continuous',
+    paperTheme: initialPrefs.paperTheme,
+    viewLayout: initialPrefs.viewLayout,
+    defaultZoom: initialPrefs.defaultZoom,
+    autosaveEnabled: initialPrefs.autosaveEnabled,
+    restoreSessionEnabled: initialPrefs.restoreSessionEnabled,
     presentationMode: false,
 
-    leftDockOpen: true,
+    leftDockOpen: initialPrefs.leftDockOpen,
     leftDockTab: 'thumbnails',
     rightDockOpen: false,
     rightDockTab: 'search',
@@ -585,6 +640,11 @@ export const useWorkspaceStore = create<WorkspaceState>()(
     updateToolStyle: (patch) => {
       set((state) => {
         Object.assign(state.toolStyle, patch);
+        if (patch.flattenForms !== undefined) {
+          state.toolStyle.flattenOnSave = patch.flattenForms;
+        } else if (patch.flattenOnSave !== undefined) {
+          state.toolStyle.flattenForms = patch.flattenOnSave;
+        }
       });
     },
 
@@ -592,11 +652,101 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       set((state) => {
         state.paperTheme = theme;
       });
+      const st = get();
+      saveStoredJson(STORAGE_PREFS_KEY, {
+        paperTheme: theme,
+        viewLayout: st.viewLayout,
+        defaultZoom: st.defaultZoom,
+        leftDockOpen: st.leftDockOpen,
+        autosaveEnabled: st.autosaveEnabled,
+        restoreSessionEnabled: st.restoreSessionEnabled,
+      });
     },
 
     setViewLayout: (layout) => {
       set((state) => {
         state.viewLayout = layout;
+      });
+      const st = get();
+      saveStoredJson(STORAGE_PREFS_KEY, {
+        paperTheme: st.paperTheme,
+        viewLayout: layout,
+        defaultZoom: st.defaultZoom,
+        leftDockOpen: st.leftDockOpen,
+        autosaveEnabled: st.autosaveEnabled,
+        restoreSessionEnabled: st.restoreSessionEnabled,
+      });
+    },
+
+    setDefaultZoom: (zoom) => {
+      const clamped = Math.max(0.5, Math.min(3.0, Number(zoom.toFixed(2))));
+      set((state) => {
+        state.defaultZoom = clamped;
+      });
+      const st = get();
+      saveStoredJson(STORAGE_PREFS_KEY, {
+        paperTheme: st.paperTheme,
+        viewLayout: st.viewLayout,
+        defaultZoom: clamped,
+        leftDockOpen: st.leftDockOpen,
+        autosaveEnabled: st.autosaveEnabled,
+        restoreSessionEnabled: st.restoreSessionEnabled,
+      });
+    },
+
+    setAutosaveEnabled: (enabled) => {
+      set((state) => {
+        state.autosaveEnabled = enabled;
+      });
+      const st = get();
+      saveStoredJson(STORAGE_PREFS_KEY, {
+        paperTheme: st.paperTheme,
+        viewLayout: st.viewLayout,
+        defaultZoom: st.defaultZoom,
+        leftDockOpen: st.leftDockOpen,
+        autosaveEnabled: enabled,
+        restoreSessionEnabled: st.restoreSessionEnabled,
+      });
+    },
+
+    setRestoreSessionEnabled: (enabled) => {
+      set((state) => {
+        state.restoreSessionEnabled = enabled;
+      });
+      const st = get();
+      saveStoredJson(STORAGE_PREFS_KEY, {
+        paperTheme: st.paperTheme,
+        viewLayout: st.viewLayout,
+        defaultZoom: st.defaultZoom,
+        leftDockOpen: st.leftDockOpen,
+        autosaveEnabled: st.autosaveEnabled,
+        restoreSessionEnabled: enabled,
+      });
+    },
+
+    removeRecentFile: (id) => {
+      set((state) => {
+        state.recentFiles = state.recentFiles.filter((r) => r.id !== id);
+        saveStoredJson(STORAGE_RECENT_KEY, state.recentFiles);
+      });
+    },
+
+    clearRecentFiles: () => {
+      set((state) => {
+        state.recentFiles = [];
+        saveStoredJson(STORAGE_RECENT_KEY, []);
+      });
+    },
+
+    restoreTabEditsFromDraft: (tabId, draftEdits) => {
+      set((state) => {
+        const tab = state.tabs.find((t) => t.id === tabId);
+        if (!tab) return;
+        tab.edits = cloneEdits(draftEdits);
+        tab.pageCount = tab.edits.pages.filter((p) => !p.deleted).length || tab.pageCount;
+        tab.currentPage = Math.max(1, Math.min(tab.pageCount || 1, tab.currentPage));
+        tab.currentRevision = (tab.currentRevision ?? 0) + 1;
+        tab.isDirty = true;
       });
     },
 
@@ -610,6 +760,15 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       set((state) => {
         state.leftDockOpen = open;
         if (tab) state.leftDockTab = tab;
+      });
+      const st = get();
+      saveStoredJson(STORAGE_PREFS_KEY, {
+        paperTheme: st.paperTheme,
+        viewLayout: st.viewLayout,
+        defaultZoom: st.defaultZoom,
+        leftDockOpen: open,
+        autosaveEnabled: st.autosaveEnabled,
+        restoreSessionEnabled: st.restoreSessionEnabled,
       });
     },
 
@@ -635,7 +794,10 @@ export const useWorkspaceStore = create<WorkspaceState>()(
     openDocumentTab: (tab) => {
       set((state) => {
         if (tab.filePath) {
-          const existing = state.tabs.find((t) => t.filePath === tab.filePath);
+          const targetKey = normalizePathKey(tab.filePath);
+          const existing = state.tabs.find(
+            (t) => t.filePath && normalizePathKey(t.filePath) === targetKey
+          );
           if (existing) {
             state.activeTabId = existing.id;
             return;
@@ -643,6 +805,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         }
         const normalizedTab: OpenDocumentTab = {
           ...tab,
+          zoom: tab.zoom || state.defaultZoom || 1.15,
           viewRotation: tab.viewRotation ?? 0,
           savedRevision: tab.savedRevision ?? 0,
           currentRevision: tab.currentRevision ?? 0,
@@ -666,7 +829,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           },
           ...state.recentFiles.filter((r) => {
             if (normalizedTab.filePath && r.filePath) {
-              return r.filePath !== normalizedTab.filePath;
+              return normalizePathKey(r.filePath) !== normalizePathKey(normalizedTab.filePath);
             }
             if (!normalizedTab.filePath && !r.filePath) {
               return !(r.name === normalizedTab.name && r.sizeBytes === normalizedTab.bytes.byteLength);
@@ -962,6 +1125,13 @@ export const useWorkspaceStore = create<WorkspaceState>()(
 
     deleteAnnotation: (id) => {
       get().mutateActiveEdits((edits) => {
+        const target = edits.annotations.find((a) => a.id === id);
+        if (target?.nativeObjNum !== undefined) {
+          if (!edits.deletedNativeAnnotIds) edits.deletedNativeAnnotIds = [];
+          if (!edits.deletedNativeAnnotIds.includes(target.nativeObjNum)) {
+            edits.deletedNativeAnnotIds.push(target.nativeObjNum);
+          }
+        }
         edits.annotations = edits.annotations.filter((a) => a.id !== id);
       });
       set((s) => {
@@ -1078,10 +1248,20 @@ export const useWorkspaceStore = create<WorkspaceState>()(
     },
 
     saveSignatureToVault: (sig) => {
+      let persisted = true;
       set((state) => {
         state.savedSignatures.unshift(sig);
-        saveStoredJson(STORAGE_SIGNATURES_KEY, state.savedSignatures);
+        persisted = saveStoredJson(STORAGE_SIGNATURES_KEY, state.savedSignatures);
       });
+      if (!persisted) {
+        const lang = get().language;
+        get().pushToast(
+          lang === 'vi'
+            ? 'Bộ nhớ trình duyệt đã đầy — không thể lưu thêm chữ ký vào kho cục bộ'
+            : 'Local storage quota exceeded — unable to persist signature to vault',
+          'amber'
+        );
+      }
     },
 
     deleteSignatureFromVault: (id) => {
@@ -1149,6 +1329,21 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           edits.redactions.push({
             ...m,
             pageUid: m.pageUid || vis[m.pageNumber - 1]?.uid,
+          });
+        }
+      });
+    },
+
+    restorePendingRedactionsClean: (tabId, marks) => {
+      if (marks.length === 0) return;
+      set((state) => {
+        const tab = state.tabs.find((t) => t.id === tabId);
+        if (!tab) return;
+        const vis = tab.edits.pages.filter((p) => !p.deleted);
+        for (const m of marks) {
+          tab.edits.redactions.push({
+            ...m,
+            pageUid: vis[m.pageNumber - 1]?.uid,
           });
         }
       });
@@ -1271,16 +1466,22 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       });
     },
 
-    setWatermark: (config) => {
-      get().mutateActiveEdits((edits) => {
-        Object.assign(edits.watermark, config);
-      });
+    setWatermark: (config, recordHistory = true) => {
+      get().mutateActiveEdits(
+        (edits) => {
+          Object.assign(edits.watermark, config);
+        },
+        { recordHistory }
+      );
     },
 
-    setHeaderFooter: (config) => {
-      get().mutateActiveEdits((edits) => {
-        Object.assign(edits.headerFooter, config);
-      });
+    setHeaderFooter: (config, recordHistory = true) => {
+      get().mutateActiveEdits(
+        (edits) => {
+          Object.assign(edits.headerFooter, config);
+        },
+        { recordHistory }
+      );
     },
 
     setMetadata: (meta, recordHistory = true) => {
@@ -1318,13 +1519,26 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         if (opts?.filePath !== undefined) tab.filePath = opts.filePath;
         if (opts?.fileHandle !== undefined) tab.fileHandle = opts.fileHandle;
         if (opts?.name) tab.name = opts.name;
+        if (opts?.diskLastModified !== undefined) tab.diskLastModified = opts.diskLastModified;
         if (opts?.password !== undefined) {
           tab.password = opts.password === null ? undefined : opts.password;
         }
         if (opts?.resetEdits && opts.newPages) {
-          const prevMeta = { ...tab.edits.metadata, fileSizeBytes: newBytes.byteLength };
+          const prevMeta = {
+            ...tab.edits.metadata,
+            fileSizeBytes: newBytes.byteLength,
+            isEncrypted:
+              opts.isEncryptedOverride !== undefined
+                ? opts.isEncryptedOverride
+                : opts.password === null
+                ? false
+                : tab.edits.metadata.isEncrypted,
+          };
           const prevBookmarks = tab.edits.bookmarks;
           tab.edits = createEmptyEdits(opts.newPages, prevMeta, prevBookmarks);
+          if (opts.newAnnotations) {
+            tab.edits.annotations = opts.newAnnotations;
+          }
           tab.pageCount = opts.newPages.length;
           tab.currentPage = Math.max(1, Math.min(tab.pageCount || 1, tab.currentPage));
           tab.undoStack = [];
@@ -1334,6 +1548,9 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           tab.isDirty = !markClean;
         } else {
           tab.edits.metadata.fileSizeBytes = newBytes.byteLength;
+          if (opts?.isEncryptedOverride !== undefined) {
+            tab.edits.metadata.isEncrypted = opts.isEncryptedOverride;
+          }
         }
       });
     },

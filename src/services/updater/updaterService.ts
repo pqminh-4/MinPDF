@@ -4,7 +4,7 @@ import { isTauriRuntime } from '@/services/platform/platformBridge';
 export const GITHUB_REPO = 'pqminh-4/MinPDF';
 export const GITHUB_RELEASES_URL = `https://github.com/${GITHUB_REPO}/releases`;
 export const GITHUB_LATEST_API_URL = `https://api.github.com/repos/${GITHUB_REPO}/releases/latest`;
-export const FALLBACK_APP_VERSION: string = pkg.version || '1.1.1';
+export const FALLBACK_APP_VERSION: string = pkg.version || '3.3.0';
 
 const SKIPPED_VERSION_KEY = 'minpdf_skipped_update_version_v1';
 
@@ -31,26 +31,57 @@ export interface UpdateCheckOutcome {
 }
 
 /**
- * Compares two SemVer strings (e.g. "1.1.1" vs "v1.2.0").
+ * Compares two SemVer 2.0.0 strings (e.g. "3.3.0-rc.1" < "3.3.0", "v1.1.9" < "1.2.0").
  * Returns -1 if a < b, 0 if equal, 1 if a > b.
  */
 export function compareSemver(a: string, b: string): -1 | 0 | 1 {
-  const parse = (v: string) =>
-    v
-      .trim()
-      .replace(/^v/i, '')
-      .split('-')[0]
-      .split('.')
-      .map((n) => parseInt(n, 10) || 0);
+  const parse = (raw: string) => {
+    const cleaned = raw.trim().replace(/^v/i, '').split('+')[0];
+    const dashIdx = cleaned.indexOf('-');
+    const coreStr = dashIdx >= 0 ? cleaned.slice(0, dashIdx) : cleaned;
+    const preStr = dashIdx >= 0 ? cleaned.slice(dashIdx + 1) : '';
+    const core = coreStr.split('.').map((n) => parseInt(n, 10) || 0);
+    const pre = preStr ? preStr.split('.').filter(Boolean) : [];
+    return { core, pre };
+  };
 
   const pa = parse(a);
   const pb = parse(b);
-  const len = Math.max(pa.length, pb.length, 3);
+  const len = Math.max(pa.core.length, pb.core.length, 3);
   for (let i = 0; i < len; i++) {
-    const na = pa[i] ?? 0;
-    const nb = pb[i] ?? 0;
+    const na = pa.core[i] ?? 0;
+    const nb = pb.core[i] ?? 0;
     if (na < nb) return -1;
     if (na > nb) return 1;
+  }
+
+  // SemVer 2.0.0 §11: A normal version has higher precedence than a pre-release version
+  if (pa.pre.length === 0 && pb.pre.length === 0) return 0;
+  if (pa.pre.length > 0 && pb.pre.length === 0) return -1;
+  if (pa.pre.length === 0 && pb.pre.length > 0) return 1;
+
+  const preLen = Math.max(pa.pre.length, pb.pre.length);
+  for (let i = 0; i < preLen; i++) {
+    const ia = pa.pre[i];
+    const ib = pb.pre[i];
+    if (ia === undefined) return -1;
+    if (ib === undefined) return 1;
+    const numA = /^\d+$/.test(ia);
+    const numB = /^\d+$/.test(ib);
+    if (numA && numB) {
+      const va = parseInt(ia, 10);
+      const vb = parseInt(ib, 10);
+      if (va < vb) return -1;
+      if (va > vb) return 1;
+    } else if (numA && !numB) {
+      return -1;
+    } else if (!numA && numB) {
+      return 1;
+    } else if (ia < ib) {
+      return -1;
+    } else if (ia > ib) {
+      return 1;
+    }
   }
   return 0;
 }

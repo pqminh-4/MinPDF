@@ -1,3 +1,6 @@
+use crate::pdf::io_commands::{
+    is_forbidden_system_path, normalize_windows_display_path, to_windows_fs_path, AuthorizedPaths,
+};
 use serde::Serialize;
 use std::collections::BTreeMap;
 use std::fs::{self, File};
@@ -434,35 +437,57 @@ pub fn validate_system_font_path(path: &str) -> Result<PathBuf, String> {
 }
 
 #[tauri::command]
-pub fn list_system_fonts() -> Result<Vec<SystemFontFamilyDto>, String> {
-    Ok(list_system_fonts_internal())
+pub async fn list_system_fonts() -> Result<Vec<SystemFontFamilyDto>, String> {
+    tauri::async_runtime::spawn_blocking(list_system_fonts_internal)
+        .await
+        .map_err(|e| format!("list_system_fonts task failed: {e}"))
 }
 
 #[tauri::command]
-pub fn read_system_font_bytes(path: String) -> Result<Response, String> {
-    let validated = validate_system_font_path(&path)?;
-    let bytes = fs::read(&validated)
-        .map_err(|e| format!("Failed to read font file '{}': {e}", validated.display()))?;
+pub async fn read_system_font_bytes(path: String) -> Result<Response, String> {
+    let bytes = tauri::async_runtime::spawn_blocking(move || {
+        let validated = validate_system_font_path(&path)?;
+        fs::read(&validated)
+            .map_err(|e| format!("Failed to read font file '{}': {e}", validated.display()))
+    })
+    .await
+    .map_err(|e| format!("read_system_font_bytes task failed: {e}"))??;
     Ok(Response::new(bytes))
 }
 
 #[tauri::command]
-pub fn read_user_font_bytes(path: String) -> Result<Response, String> {
-    let p = PathBuf::from(&path);
-    let is_font = p
-        .extension()
-        .and_then(|e| e.to_str())
-        .map(|e| e.eq_ignore_ascii_case("ttf") || e.eq_ignore_ascii_case("otf"))
-        .unwrap_or(false);
-    if !is_font {
-        return Err(format!("Refusing to read non-TTF/OTF file: '{path}'"));
+pub async fn read_user_font_bytes(
+    path: String,
+    auth: tauri::State<'_, AuthorizedPaths>,
+) -> Result<Response, String> {
+    if !auth.is_authorized(&path) {
+        return Err(format!(
+            "Refusing to read unauthorized user font path: '{path}'"
+        ));
     }
-    // Verify genuine SFNT font header before returning bytes
-    if parse_sfnt_metadata_from_file(&p).is_none() {
-        return Err(format!("File is not a valid TrueType/OpenType font: '{path}'"));
-    }
-    let bytes = fs::read(&p)
-        .map_err(|e| format!("Failed to read font file '{}': {e}", p.display()))?;
+    let bytes = tauri::async_runtime::spawn_blocking(move || {
+        let p = to_windows_fs_path(&path);
+        if is_forbidden_system_path(&p) {
+            return Err(format!(
+                "Refusing to read font inside protected system directory: '{path}'"
+            ));
+        }
+        let is_font = p
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.eq_ignore_ascii_case("ttf") || e.eq_ignore_ascii_case("otf"))
+            .unwrap_or(false);
+        if !is_font {
+            return Err(format!("Refusing to read non-TTF/OTF file: '{path}'"));
+        }
+        if parse_sfnt_metadata_from_file(&p).is_none() {
+            return Err(format!("File is not a valid TrueType/OpenType font: '{path}'"));
+        }
+        let display = normalize_windows_display_path(&p);
+        fs::read(&p).map_err(|e| format!("Failed to read font file '{display}': {e}"))
+    })
+    .await
+    .map_err(|e| format!("read_user_font_bytes task failed: {e}"))??;
     Ok(Response::new(bytes))
 }
 

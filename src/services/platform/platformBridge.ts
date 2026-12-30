@@ -46,6 +46,7 @@ export interface NativePdfEncryptionInfo {
   version: number;
   revision: number;
   keyBits: number;
+  hasUserPassword?: boolean;
   permissions: NativePdfPermissions;
 }
 
@@ -165,6 +166,7 @@ export interface NativeInspectedPdfSignature {
   certChainVerified: boolean;
   certChainLength: number;
   certExpired: boolean;
+  certTrustedByOs?: boolean;
 }
 
 export interface WinRtOcrEnvInfo {
@@ -172,6 +174,7 @@ export interface WinRtOcrEnvInfo {
   languages: string[];
   hasVietnamese: boolean;
   hasEnglish: boolean;
+  maxImageDimension?: number;
 }
 
 export interface WinRtOcrWordDto {
@@ -191,6 +194,7 @@ export interface PlatformBridge {
   readonly isDesktop: boolean;
   openPdfDialog(multiple?: boolean): Promise<OpenedPdfSource[]>;
   readPdfFromPath(filePath: string): Promise<OpenedPdfSource>;
+  statFileMtime(filePath: string): Promise<number | null>;
   getStartupFiles(): Promise<string[]>;
   savePdfInPlace(
     source: { name: string; filePath?: string; fileHandle?: FileSystemFileHandle },
@@ -198,7 +202,10 @@ export interface PlatformBridge {
   ): Promise<SaveResult>;
   savePdfAs(defaultName: string, bytes: Uint8Array): Promise<SaveResult>;
   saveBinaryFile(defaultName: string, bytes: Uint8Array, mimeType: string): Promise<boolean>;
-  mergePdfsNative(fileBuffers: Uint8Array[]): Promise<Uint8Array>;
+  mergePdfsNative(
+    fileBuffers: Uint8Array[],
+    passwords?: Array<string | null>
+  ): Promise<Uint8Array>;
   splitPdfNative(
     bytes: Uint8Array,
     ranges: number[][],
@@ -234,6 +241,12 @@ export interface PlatformBridge {
     bytes: Uint8Array,
     password?: string
   ): Promise<NativeInteractiveAnnotationDto[] | null>;
+  applyAnnotationsNative(
+    bytes: Uint8Array,
+    annotations: NativeInteractiveAnnotationDto[],
+    deletedNativeAnnotIds: number[],
+    password?: string
+  ): Promise<Uint8Array | null>;
   parsePkcs12Native(p12Bytes: Uint8Array, password: string): Promise<NativeCertInfoDto | null>;
   generatePkcs12Native(
     params: NativeGeneratePkcs12Params
@@ -274,9 +287,11 @@ export interface PlatformBridge {
   onWindowCloseRequested(shouldAllowClose: () => boolean | Promise<boolean>): Promise<() => void>;
   windowMinimize(): Promise<void>;
   windowToggleMaximize(): Promise<void>;
+  windowIsMaximized(): Promise<boolean>;
   windowClose(): Promise<void>;
   windowStartDragging(): Promise<void>;
   windowSetFullscreen(fullscreen: boolean): Promise<void>;
+  openExternalUrl(url: string): Promise<void>;
 }
 
 export function isTauriRuntime(): boolean {

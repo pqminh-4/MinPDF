@@ -156,7 +156,12 @@ export const useUpdateStore = create<UpdateState>((set, get) => ({
   },
 
   triggerRelaunch: async () => {
-    await relaunchApp();
+    try {
+      await relaunchApp();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      set({ status: 'error', errorMessage: msg });
+    }
   },
 
   skipAvailableVersion: () => {

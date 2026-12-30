@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   FileCode2,
   FileImage,
@@ -19,6 +19,7 @@ import {
 } from '@/services/pdf/documentActions';
 import { extractFullDocumentMarkdown } from '@/services/pdf/pdfRenderService';
 import { serializeEditedPdf } from '@/services/pdf/pdfSerializer';
+import { GlassModalShell } from '@/components/common/GlassModalShell';
 
 function fmtSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -35,11 +36,28 @@ export const ConvertCompressModal: React.FC = () => {
 
   const [tab, setTab] = useState<'compress' | 'pdf2img' | 'img2pdf' | 'exportText'>('compress');
   const [preset, setPreset] = useState<'extreme' | 'balanced' | 'lossless'>('balanced');
-  const [compressedBytes, setCompressedBytes] = useState<Uint8Array | null>(null);
+  const [compressedPayload, setCompressedPayload] = useState<{
+    tabId: string;
+    byteVersion: number;
+    bytes: Uint8Array;
+  } | null>(null);
   const [imgFormat, setImgFormat] = useState<'png' | 'jpeg' | 'webp'>('png');
   const [imgDpi, setImgDpi] = useState<number>(150);
   const [pickedImages, setPickedImages] = useState<File[]>([]);
   const [busy, setBusy] = useState(false);
+
+  // P0-05: Never leak compressed bytes across tabs, document reloads, or modal re-opens
+  useEffect(() => {
+    setCompressedPayload(null);
+  }, [activeTab?.id, activeTab?.byteVersion, activeModal]);
+
+  const compressedBytes =
+    compressedPayload &&
+    activeTab &&
+    compressedPayload.tabId === activeTab.id &&
+    compressedPayload.byteVersion === activeTab.byteVersion
+      ? compressedPayload.bytes
+      : null;
 
   if (activeModal !== 'convert') return null;
 
@@ -47,6 +65,8 @@ export const ConvertCompressModal: React.FC = () => {
 
   const handleCompress = async () => {
     if (!activeTab) return;
+    const sourceTabId = activeTab.id;
+    const sourceByteVersion = activeTab.byteVersion;
     setBusy(true);
     try {
       const baseBytes = activeTab.isDirty
@@ -55,10 +75,14 @@ export const ConvertCompressModal: React.FC = () => {
           })
         : activeTab.bytes;
       const result = await bridge.compressPdfNative(baseBytes, preset, activeTab.password);
-      setCompressedBytes(result);
+      setCompressedPayload({
+        tabId: sourceTabId,
+        byteVersion: sourceByteVersion,
+        bytes: result,
+      });
       pushToast(t.notifications.compressedDone, 'emerald');
     } catch (err) {
-      pushToast(String(err), 'rose');
+      pushToast(err instanceof Error ? err.message : String(err), 'rose');
     } finally {
       setBusy(false);
     }
@@ -69,12 +93,14 @@ export const ConvertCompressModal: React.FC = () => {
     setBusy(true);
     try {
       const zipBytes = await exportAllPagesAsImagesZip(activeTab, imgFormat, imgDpi);
-      await bridge.saveBinaryFile(
+      const saved = await bridge.saveBinaryFile(
         `${activeTab.name.replace(/\.pdf$/i, '')}_${imgDpi}dpi.zip`,
         zipBytes,
         'application/zip'
       );
-      pushToast(t.notifications.savedSuccess, 'emerald');
+      if (saved) pushToast(t.notifications.savedSuccess, 'emerald');
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : String(err), 'rose');
     } finally {
       setBusy(false);
     }
@@ -90,8 +116,11 @@ export const ConvertCompressModal: React.FC = () => {
         bytes,
         lastModified: Date.now(),
       });
+      setPickedImages([]);
       setActiveModal(null);
       pushToast(t.notifications.savedSuccess, 'emerald');
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : String(err), 'rose');
     } finally {
       setBusy(false);
     }
@@ -110,12 +139,14 @@ export const ConvertCompressModal: React.FC = () => {
       const content = kind === 'md' ? markdown : kind === 'html' ? html : plainText;
       const mime =
         kind === 'md' ? 'text/markdown' : kind === 'html' ? 'text/html' : 'text/plain';
-      await bridge.saveBinaryFile(
+      const saved = await bridge.saveBinaryFile(
         `${base}.${kind}`,
         new TextEncoder().encode(content),
         mime
       );
-      pushToast(t.notifications.savedSuccess, 'emerald');
+      if (saved) pushToast(t.notifications.savedSuccess, 'emerald');
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : String(err), 'rose');
     } finally {
       setBusy(false);
     }
@@ -126,14 +157,13 @@ export const ConvertCompressModal: React.FC = () => {
   const savedPct = origLen > 0 && compressedBytes ? Math.max(0, Math.round((1 - newLen / origLen) * 100)) : 0;
 
   return (
-    <div
-      className="fixed inset-0 z-50 bg-[var(--surface-backdrop)] backdrop-blur-md flex items-center justify-center p-6"
-      onClick={() => setActiveModal(null)}
+    <GlassModalShell
+      open={activeModal === 'convert'}
+      onClose={() => setActiveModal(null)}
+      ariaLabel={t.convert.title}
+      maxWidthClass="max-w-2xl"
+      containerClassName="rounded-[26px]"
     >
-      <div
-        className="glass-modal w-full max-w-2xl rounded-[26px] overflow-hidden animate-glass-in"
-        onClick={(e) => e.stopPropagation()}
-      >
         <div className="px-5 py-4 border-b border-white/[0.07] flex items-center justify-between">
           <div className="flex items-center gap-3">
             <div className="w-9 h-9 rounded-xl bg-white/[0.045] border border-white/[0.09] flex items-center justify-center">
@@ -203,7 +233,7 @@ export const ConvertCompressModal: React.FC = () => {
                     data-active={preset === id}
                     onClick={() => {
                       setPreset(id);
-                      setCompressedBytes(null);
+                      setCompressedPayload(null);
                     }}
                     className="glass-pill-btn justify-start px-4 py-3 rounded-2xl text-xs font-medium"
                   >
@@ -248,14 +278,24 @@ export const ConvertCompressModal: React.FC = () => {
                     <button
                       disabled={busy}
                       onClick={async () => {
+                        if (
+                          !compressedPayload ||
+                          compressedPayload.tabId !== activeTab.id ||
+                          compressedPayload.byteVersion !== activeTab.byteVersion
+                        ) {
+                          return;
+                        }
                         setBusy(true);
                         try {
                           // Reload fresh page descriptors & reset baked edits so overlays are NEVER duplicated!
-                          await reloadTabWithNewBytes(activeTab.id, compressedBytes, {
+                          await reloadTabWithNewBytes(activeTab.id, compressedPayload.bytes, {
                             resetEdits: true,
                             markClean: false,
                           });
+                          setCompressedPayload(null);
                           setActiveModal(null);
+                        } catch (err) {
+                          pushToast(err instanceof Error ? err.message : String(err), 'rose');
                         } finally {
                           setBusy(false);
                         }
@@ -265,12 +305,18 @@ export const ConvertCompressModal: React.FC = () => {
                       {t.convert.applyCompressed}
                     </button>
                     <button
-                      onClick={() =>
-                        bridge.savePdfAs(
-                          `${activeTab.name.replace(/\.pdf$/i, '')}_compressed.pdf`,
-                          compressedBytes
-                        )
-                      }
+                      onClick={async () => {
+                        try {
+                          const res = await bridge.savePdfAs(
+                            `${activeTab.name.replace(/\.pdf$/i, '')}_compressed.pdf`,
+                            compressedBytes
+                          );
+                          if (res.success) pushToast(t.notifications.savedSuccess, 'emerald');
+                          else if (res.error && res.error !== 'cancelled') pushToast(res.error, 'rose');
+                        } catch (err) {
+                          pushToast(err instanceof Error ? err.message : String(err), 'rose');
+                        }
+                      }}
                       className="glass-pill-btn px-4 py-2.5 rounded-2xl text-xs"
                     >
                       {t.convert.saveCompressedAs}
@@ -387,7 +433,6 @@ export const ConvertCompressModal: React.FC = () => {
             </div>
           )}
         </div>
-      </div>
-    </div>
+    </GlassModalShell>
   );
 };

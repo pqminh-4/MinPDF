@@ -1,8 +1,11 @@
 use crate::pdf::{extract_header_params, extract_raw_body, unpack_binary_buffers};
-use minpdf_core::annotations::{read_interactive_annotations_internal, InteractiveAnnotationDto};
+use minpdf_core::annotations::{
+    apply_interactive_annotations_to_doc, read_interactive_annotations_internal,
+    InteractiveAnnotationDto,
+};
 use minpdf_core::crypto::{
-    decrypt_pdf_buffer, encrypt_pdf_buffer, inspect_encryption_info, PdfEncryptOptions,
-    PdfEncryptionInfo,
+    decrypt_pdf_buffer, encrypt_pdf_buffer, inspect_encryption_info, load_pdf_decrypted,
+    reencrypt_if_needed, PdfEncryptOptions, PdfEncryptionInfo,
 };
 use minpdf_core::security::{
     read_metadata_with_password as core_read_metadata_with_password,
@@ -50,11 +53,7 @@ impl From<&PdfMetadataDto> for CorePdfMetadataDto {
             subject: m.subject.clone(),
             keywords: m.keywords.clone(),
             creator: m.creator.clone(),
-            producer: if m.producer.is_empty() {
-                "MinPDF Editorial Studio".to_string()
-            } else {
-                m.producer.clone()
-            },
+            producer: m.producer.clone(),
         }
     }
 }
@@ -230,143 +229,242 @@ fn decode_hex(hex: &str) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
-#[tauri::command]
-pub fn read_pdf_metadata_native(request: Request<'_>) -> Result<PdfMetadataDto, String> {
-    let params: PasswordParams = extract_header_params(&request).unwrap_or_default();
-    let bytes = extract_raw_body(&request)?;
-    read_metadata_with_password(bytes, params.password.as_deref())
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ApplyAnnotationsParams {
+    annotations: Vec<InteractiveAnnotationDto>,
+    #[serde(default)]
+    deleted_native_annot_ids: Vec<u32>,
+    #[serde(default)]
+    password: Option<String>,
+}
+
+pub fn apply_interactive_annotations_internal(
+    bytes: &[u8],
+    annotations: &[InteractiveAnnotationDto],
+    deleted_native_annot_ids: &[u32],
+    password: Option<&str>,
+) -> Result<Vec<u8>, String> {
+    let (mut doc, enc_ctx) = load_pdf_decrypted(bytes, password)?;
+    let page_ids_in_order: Vec<lopdf::ObjectId> = doc.get_pages().into_values().collect();
+    apply_interactive_annotations_to_doc(
+        &mut doc,
+        &page_ids_in_order,
+        annotations,
+        deleted_native_annot_ids,
+    )?;
+    reencrypt_if_needed(&mut doc, enc_ctx.as_ref(), true)?;
+    let mut out = Vec::new();
+    doc.save_to(&mut out)
+        .map_err(|e| format!("Failed to save PDF with interactive annotations: {e}"))?;
+    Ok(out)
 }
 
 #[tauri::command]
-pub fn update_pdf_metadata_native(request: Request<'_>) -> Result<Response, String> {
+pub async fn read_pdf_metadata_native(request: Request<'_>) -> Result<PdfMetadataDto, String> {
+    let params: PasswordParams = extract_header_params(&request).unwrap_or_default();
+    let bytes = extract_raw_body(&request)?.to_vec();
+    tauri::async_runtime::spawn_blocking(move || {
+        read_metadata_with_password(&bytes, params.password.as_deref())
+    })
+    .await
+    .map_err(|e| format!("read_pdf_metadata_native task failed: {e}"))?
+}
+
+#[tauri::command]
+pub async fn update_pdf_metadata_native(request: Request<'_>) -> Result<Response, String> {
     let params: UpdateMetaParams = extract_header_params(&request)?;
-    let bytes = extract_raw_body(&request)?;
-    let out = update_metadata_with_password(bytes, &params.meta, params.password.as_deref())?;
+    let bytes = extract_raw_body(&request)?.to_vec();
+    let out = tauri::async_runtime::spawn_blocking(move || {
+        update_metadata_with_password(&bytes, &params.meta, params.password.as_deref())
+    })
+    .await
+    .map_err(|e| format!("update_pdf_metadata_native task failed: {e}"))??;
     Ok(Response::new(out))
 }
 
 #[tauri::command]
-pub fn scrub_pdf_metadata_native(request: Request<'_>) -> Result<Response, String> {
+pub async fn scrub_pdf_metadata_native(request: Request<'_>) -> Result<Response, String> {
     let params: PasswordParams = extract_header_params(&request).unwrap_or_default();
-    let bytes = extract_raw_body(&request)?;
-    let out = scrub_metadata_with_password(bytes, params.password.as_deref())?;
+    let bytes = extract_raw_body(&request)?.to_vec();
+    let out = tauri::async_runtime::spawn_blocking(move || {
+        scrub_metadata_with_password(&bytes, params.password.as_deref())
+    })
+    .await
+    .map_err(|e| format!("scrub_pdf_metadata_native task failed: {e}"))??;
     Ok(Response::new(out))
 }
 
 #[tauri::command]
-pub fn encrypt_pdf_native(request: Request<'_>) -> Result<Response, String> {
+pub async fn encrypt_pdf_native(request: Request<'_>) -> Result<Response, String> {
     let opts: PdfEncryptOptions = extract_header_params(&request)?;
-    let bytes = extract_raw_body(&request)?;
-    let out = encrypt_pdf_buffer(bytes, &opts)?;
+    let bytes = extract_raw_body(&request)?.to_vec();
+    let out = tauri::async_runtime::spawn_blocking(move || encrypt_pdf_buffer(&bytes, &opts))
+        .await
+        .map_err(|e| format!("encrypt_pdf_native task failed: {e}"))??;
     Ok(Response::new(out))
 }
 
 #[tauri::command]
-pub fn decrypt_pdf_native(request: Request<'_>) -> Result<Response, String> {
+pub async fn decrypt_pdf_native(request: Request<'_>) -> Result<Response, String> {
     let params: PasswordParams = extract_header_params(&request)?;
-    let bytes = extract_raw_body(&request)?;
-    let out = decrypt_pdf_buffer(bytes, params.password.as_deref())?;
+    let bytes = extract_raw_body(&request)?.to_vec();
+    let out = tauri::async_runtime::spawn_blocking(move || {
+        decrypt_pdf_buffer(&bytes, params.password.as_deref())
+    })
+    .await
+    .map_err(|e| format!("decrypt_pdf_native task failed: {e}"))??;
     Ok(Response::new(out))
 }
 
 #[tauri::command]
-pub fn inspect_encryption_native(request: Request<'_>) -> Result<PdfEncryptionInfo, String> {
-    let bytes = extract_raw_body(&request)?;
-    inspect_encryption_info(bytes)
+pub async fn inspect_encryption_native(request: Request<'_>) -> Result<PdfEncryptionInfo, String> {
+    let bytes = extract_raw_body(&request)?.to_vec();
+    tauri::async_runtime::spawn_blocking(move || inspect_encryption_info(&bytes))
+        .await
+        .map_err(|e| format!("inspect_encryption_native task failed: {e}"))?
 }
 
 #[tauri::command]
-pub fn read_annotations_native(
+pub async fn read_annotations_native(
     request: Request<'_>,
 ) -> Result<Vec<InteractiveAnnotationDto>, String> {
     let params: PasswordParams = extract_header_params(&request).unwrap_or_default();
-    let bytes = extract_raw_body(&request)?;
-    read_interactive_annotations_internal(bytes, params.password.as_deref())
+    let bytes = extract_raw_body(&request)?.to_vec();
+    tauri::async_runtime::spawn_blocking(move || {
+        read_interactive_annotations_internal(&bytes, params.password.as_deref())
+    })
+    .await
+    .map_err(|e| format!("read_annotations_native task failed: {e}"))?
 }
 
 #[tauri::command]
-pub fn parse_pkcs12_native(request: Request<'_>) -> Result<NativeCertInfoDto, String> {
+pub async fn apply_interactive_annotations_native(
+    request: Request<'_>,
+) -> Result<Response, String> {
+    let params: ApplyAnnotationsParams = extract_header_params(&request)?;
+    let bytes = extract_raw_body(&request)?.to_vec();
+    let out = tauri::async_runtime::spawn_blocking(move || {
+        apply_interactive_annotations_internal(
+            &bytes,
+            &params.annotations,
+            &params.deleted_native_annot_ids,
+            params.password.as_deref(),
+        )
+    })
+    .await
+    .map_err(|e| format!("apply_interactive_annotations_native task failed: {e}"))??;
+    Ok(Response::new(out))
+}
+
+#[tauri::command]
+pub async fn parse_pkcs12_native(request: Request<'_>) -> Result<NativeCertInfoDto, String> {
     let params: PasswordParams = extract_header_params(&request).unwrap_or_default();
-    let p12_bytes = extract_raw_body(&request)?;
-    let id = import_pkcs12_identity(p12_bytes, params.password.as_deref().unwrap_or(""))?;
-    Ok((&id).into())
+    let p12_bytes = extract_raw_body(&request)?.to_vec();
+    tauri::async_runtime::spawn_blocking(move || {
+        let id = import_pkcs12_identity(&p12_bytes, params.password.as_deref().unwrap_or(""))?;
+        Ok::<NativeCertInfoDto, String>((&id).into())
+    })
+    .await
+    .map_err(|e| format!("parse_pkcs12_native task failed: {e}"))?
 }
 
 #[tauri::command]
-pub fn generate_pkcs12_native(
+pub async fn generate_pkcs12_native(
     params: GeneratePkcs12Params,
 ) -> Result<GeneratedPkcs12Payload, String> {
-    let algo = params.algorithm.unwrap_or(SigningKeyAlgorithm::EcdsaP256);
-    let id = generate_self_signed_identity(
-        &params.common_name,
-        &params.organization,
-        algo,
-        params.validity_days,
-    )?;
-    let p12_bytes = export_identity_to_pkcs12(&id, &params.password, &params.common_name)?;
-    Ok(GeneratedPkcs12Payload {
-        p12_base64: encode_base64(&p12_bytes),
-        info: (&id).into(),
+    tauri::async_runtime::spawn_blocking(move || {
+        let algo = params.algorithm.unwrap_or(SigningKeyAlgorithm::EcdsaP256);
+        let id = generate_self_signed_identity(
+            &params.common_name,
+            &params.organization,
+            algo,
+            params.validity_days,
+        )?;
+        let p12_bytes = export_identity_to_pkcs12(&id, &params.password, &params.common_name)?;
+        Ok::<GeneratedPkcs12Payload, String>(GeneratedPkcs12Payload {
+            p12_base64: encode_base64(&p12_bytes),
+            info: (&id).into(),
+        })
     })
+    .await
+    .map_err(|e| format!("generate_pkcs12_native task failed: {e}"))?
 }
 
 #[tauri::command]
-pub fn sign_pdf_pkcs12_native(request: Request<'_>) -> Result<Response, String> {
+pub async fn sign_pdf_pkcs12_native(request: Request<'_>) -> Result<Response, String> {
     let params: SignPdfPkcs12Params = extract_header_params(&request)?;
-    let raw_bundle = extract_raw_body(&request)?;
-    let parts = unpack_binary_buffers(raw_bundle)?;
-    if parts.len() != 2 {
-        return Err("Expected binary bundle with 2 entries: [pdfBytes, p12Bytes]".to_string());
-    }
-    let pdf_bytes = &parts[0];
-    let p12_bytes = &parts[1];
-    let identity = import_pkcs12_identity(p12_bytes, &params.p12_password)?;
-    let req = IncrementalSignRequestDto {
-        signer_name: identity.subject_cn.clone(),
-        reason: params.reason,
-        location: params.location,
-        contact_info: params.contact_info,
-        page_number: params.page_number,
-        visible_rect: params.visible_rect,
-        signing_time_pdf: params.signing_time_pdf,
-        sub_filter: params.sub_filter,
-    };
-    let (signed_pdf, _meta) = sign_pdf_with_identity(pdf_bytes, &req, &identity)?;
+    let raw_bundle = extract_raw_body(&request)?.to_vec();
+    let signed_pdf = tauri::async_runtime::spawn_blocking(move || {
+        let parts = unpack_binary_buffers(&raw_bundle)?;
+        if parts.len() != 2 {
+            return Err("Expected binary bundle with 2 entries: [pdfBytes, p12Bytes]".to_string());
+        }
+        let pdf_bytes = &parts[0];
+        let p12_bytes = &parts[1];
+        let identity = import_pkcs12_identity(p12_bytes, &params.p12_password)?;
+        let req = IncrementalSignRequestDto {
+            signer_name: identity.subject_cn.clone(),
+            reason: params.reason,
+            location: params.location,
+            contact_info: params.contact_info,
+            page_number: params.page_number,
+            visible_rect: params.visible_rect,
+            signing_time_pdf: params.signing_time_pdf,
+            sub_filter: params.sub_filter,
+        };
+        let (signed_pdf, _meta) = sign_pdf_with_identity(pdf_bytes, &req, &identity)?;
+        Ok::<Vec<u8>, String>(signed_pdf)
+    })
+    .await
+    .map_err(|e| format!("sign_pdf_pkcs12_native task failed: {e}"))??;
     Ok(Response::new(signed_pdf))
 }
 
 #[tauri::command]
-pub fn prepare_signature_native(request: Request<'_>) -> Result<PreparedSigPayload, String> {
+pub async fn prepare_signature_native(request: Request<'_>) -> Result<PreparedSigPayload, String> {
     let req: IncrementalSignRequestDto = extract_header_params(&request)?;
-    let bytes = extract_raw_body(&request)?;
-    let (prepared, meta) = prepare_incremental_signature(bytes, &req)?;
-    Ok(PreparedSigPayload {
-        meta,
-        pdf_base64: encode_base64(&prepared),
+    let bytes = extract_raw_body(&request)?.to_vec();
+    tauri::async_runtime::spawn_blocking(move || {
+        let (prepared, meta) = prepare_incremental_signature(&bytes, &req)?;
+        Ok::<PreparedSigPayload, String>(PreparedSigPayload {
+            meta,
+            pdf_base64: encode_base64(&prepared),
+        })
     })
+    .await
+    .map_err(|e| format!("prepare_signature_native task failed: {e}"))?
 }
 
 #[tauri::command]
-pub fn finalize_signature_native(request: Request<'_>) -> Result<Response, String> {
+pub async fn finalize_signature_native(request: Request<'_>) -> Result<Response, String> {
     let params: FinalizeSigParams = extract_header_params(&request)?;
-    let prepared_bytes = extract_raw_body(&request)?;
-    let cms_der = decode_hex(&params.cms_der_hex)?;
-    let signed = finalize_incremental_signature(
-        prepared_bytes,
-        params.contents_hex_offset,
-        params.contents_hex_len,
-        &cms_der,
-    )?;
+    let prepared_bytes = extract_raw_body(&request)?.to_vec();
+    let signed = tauri::async_runtime::spawn_blocking(move || {
+        let cms_der = decode_hex(&params.cms_der_hex)?;
+        finalize_incremental_signature(
+            &prepared_bytes,
+            params.contents_hex_offset,
+            params.contents_hex_len,
+            &cms_der,
+        )
+    })
+    .await
+    .map_err(|e| format!("finalize_signature_native task failed: {e}"))??;
     Ok(Response::new(signed))
 }
 
 #[tauri::command]
-pub fn inspect_signatures_native(
+pub async fn inspect_signatures_native(
     request: Request<'_>,
 ) -> Result<Vec<InspectedPdfSignatureDto>, String> {
     let params: PasswordParams = extract_header_params(&request).unwrap_or_default();
-    let bytes = extract_raw_body(&request)?;
-    inspect_pdf_signatures_with_password(bytes, params.password.as_deref())
+    let bytes = extract_raw_body(&request)?.to_vec();
+    tauri::async_runtime::spawn_blocking(move || {
+        inspect_pdf_signatures_with_password(&bytes, params.password.as_deref())
+    })
+    .await
+    .map_err(|e| format!("inspect_signatures_native task failed: {e}"))?
 }
 
 #[cfg(test)]

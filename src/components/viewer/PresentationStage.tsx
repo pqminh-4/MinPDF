@@ -17,16 +17,18 @@ import {
 } from 'lucide-react';
 import type { PDFDocumentProxy } from 'pdfjs-dist/types/src/display/api';
 import { getOrLoadPdfProxy } from '@/services/pdf/documentActions';
+import { getOrLoadExternalPdfProxy } from '@/services/pdf/externalProxyPool';
 import { parsePageRange } from '@/services/pdf/pdfSerializer';
 import { getPlatformBridge } from '@/services/platform/platformBridge';
 import { useWorkspaceStore } from '@/stores/useWorkspaceStore';
 import { useTranslation } from '@/i18n/useTranslation';
-import type { OpenDocumentTab, PageDescriptor } from '@/types/pdf';
+import type { OpenDocumentTab } from '@/types/pdf';
 import { applyTextTransform, pointsToSmoothSvgPath } from '@/utils/measurementUtils';
 import {
   ensureFontLoadedForDisplay,
   resolveCssFontFamily,
 } from '@/services/fonts/fontRegistryService';
+import { LazyPdfThumbnail } from '@/components/common/LazyPdfThumbnail';
 
 type TransitionKind = 'fade' | 'slide' | 'zoom' | 'none';
 type ScreenBlankMode = 'none' | 'black' | 'white';
@@ -43,70 +45,22 @@ interface PresentationStageProps {
   onExit: () => void;
 }
 
-const MiniSlideThumb: React.FC<{
-  pdfDoc: PDFDocumentProxy | null;
-  desc: PageDescriptor;
-  index: number;
-  active: boolean;
-  onSelect: () => void;
-}> = ({ pdfDoc, desc, index, active, onSelect }) => {
-  const ref = useRef<HTMLCanvasElement>(null);
-
+/** P1-14: Isolated stopwatch component so the main PresentationStage does NOT re-render every 1 second */
+const PresentationClock: React.FC = () => {
+  const [elapsedSec, setElapsedSec] = useState(0);
   useEffect(() => {
-    let cancelled = false;
-    const draw = async () => {
-      const c = ref.current;
-      if (!c) return;
-      const ctx = c.getContext('2d');
-      if (!ctx) return;
-
-      if (!pdfDoc || desc.sourcePageIndex === null) {
-        c.width = 200;
-        c.height = 140;
-        ctx.fillStyle = '#FFFFFF';
-        ctx.fillRect(0, 0, c.width, c.height);
-        return;
-      }
-
-      try {
-        const page = await pdfDoc.getPage(desc.sourcePageIndex);
-        if (cancelled) return;
-        const base = page.getViewport({ scale: 1, rotation: (page.rotate + desc.rotationDelta) % 360 });
-        const vp = page.getViewport({
-          scale: 220 / Math.max(base.width, 1),
-          rotation: (page.rotate + desc.rotationDelta) % 360,
-        });
-        c.width = Math.round(vp.width);
-        c.height = Math.round(vp.height);
-        ctx.fillStyle = '#FFFFFF';
-        ctx.fillRect(0, 0, c.width, c.height);
-        await page.render({ canvasContext: ctx, viewport: vp }).promise;
-      } catch {
-        // ignore cancel
-      }
-    };
-    draw();
-    return () => {
-      cancelled = true;
-    };
-  }, [pdfDoc, desc.sourcePageIndex, desc.rotationDelta]);
-
+    const id = window.setInterval(() => setElapsedSec((s) => s + 1), 1000);
+    return () => window.clearInterval(id);
+  }, []);
+  const m = Math.floor(elapsedSec / 60);
+  const s = elapsedSec % 60;
   return (
-    <button
-      onClick={onSelect}
-      className={`rounded-2xl p-2.5 text-left border ${
-        active
-          ? 'bg-[var(--accent-primary-bg)] border-[var(--accent-primary)] scale-[1.02]'
-          : 'bg-[var(--surface-card)] border-[var(--border-hairline)] hover:border-[var(--border-accent)]'
-      }`}
-    >
-      <canvas ref={ref} className="w-full h-auto rounded-lg bg-white block" />
-      <div className="mt-2 flex items-center justify-between text-xs font-mono">
-        <span className={active ? 'text-[var(--accent-primary)] font-bold' : 'text-[var(--chrome-secondary)]'}>
-          Slide {index + 1}
-        </span>
-      </div>
-    </button>
+    <div className="hidden xl:flex items-center gap-1 px-2 text-xs font-mono text-[var(--chrome-secondary)]">
+      <Clock className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+      <span>
+        {String(m).padStart(2, '0')}:{String(s).padStart(2, '0')}
+      </span>
+    </div>
   );
 };
 
@@ -143,12 +97,11 @@ export const PresentationStage: React.FC<PresentationStageProps> = ({ tab, onExi
   const [strokesBySlide, setStrokesBySlide] = useState<Record<number, LiveStroke[]>>({});
   const [activeStroke, setActiveStroke] = useState<LiveStroke | null>(null);
 
-  // Auto-play & Stopwatch
+  // Auto-play
   const [autoPlay, setAutoPlay] = useState(false);
   const [autoPlaySeconds, setAutoPlaySeconds] = useState(5);
   const [loopSlides, setLoopSlides] = useState(true);
   const [autoProgress, setAutoProgress] = useState(0);
-  const [elapsedSec, setElapsedSec] = useState(0);
 
   // Overlays
   const [blankMode, setBlankMode] = useState<ScreenBlankMode>('none');
@@ -192,12 +145,6 @@ export const PresentationStage: React.FC<PresentationStageProps> = ({ tab, onExi
       alive = false;
     };
   }, [tab]);
-
-  // Stopwatch
-  useEffect(() => {
-    const id = window.setInterval(() => setElapsedSec((s) => s + 1), 1000);
-    return () => window.clearInterval(id);
-  }, []);
 
   const goToSlide = useCallback(
     (nextIdx: number) => {
@@ -267,10 +214,28 @@ export const PresentationStage: React.FC<PresentationStageProps> = ({ tab, onExi
       const maxH = Math.max(240, viewportSize.h - 48);
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
 
-      if (!pdfDoc || currentDesc.sourcePageIndex === null) {
-        const ratio = Math.min(maxW / currentDesc.widthPt, maxH / currentDesc.heightPt);
-        const cssW = Math.round(currentDesc.widthPt * ratio);
-        const cssH = Math.round(currentDesc.heightPt * ratio);
+      let targetDoc: PDFDocumentProxy | null = pdfDoc;
+      let targetPageIndex: number | null = currentDesc.sourcePageIndex;
+      if (currentDesc.externalPdfBase64 && currentDesc.externalSourcePageIndex) {
+        try {
+          targetDoc = await getOrLoadExternalPdfProxy(tab.id, currentDesc.externalPdfBase64);
+          targetPageIndex = currentDesc.externalSourcePageIndex;
+        } catch {
+          targetDoc = null;
+          targetPageIndex = null;
+        }
+      }
+
+      const combinedDelta =
+        (((currentDesc.rotationDelta + (tab.viewRotation ?? 0)) % 360) + 360) % 360;
+
+      if (!targetDoc || targetPageIndex === null) {
+        const isSwapped = combinedDelta === 90 || combinedDelta === 270;
+        const bw = isSwapped ? currentDesc.heightPt : currentDesc.widthPt;
+        const bh = isSwapped ? currentDesc.widthPt : currentDesc.heightPt;
+        const ratio = Math.min(maxW / Math.max(1, bw), maxH / Math.max(1, bh));
+        const cssW = Math.round(bw * ratio);
+        const cssH = Math.round(bh * ratio);
         setSlidePx({ w: cssW, h: cssH });
         canvas.width = Math.round(cssW * dpr);
         canvas.height = Math.round(cssH * dpr);
@@ -283,9 +248,9 @@ export const PresentationStage: React.FC<PresentationStageProps> = ({ tab, onExi
       }
 
       try {
-        const page = await pdfDoc.getPage(currentDesc.sourcePageIndex);
+        const page = await targetDoc.getPage(targetPageIndex);
         if (cancelled) return;
-        const rot = (page.rotate + currentDesc.rotationDelta) % 360;
+        const rot = (((page.rotate + combinedDelta) % 360) + 360) % 360;
         const baseVp = page.getViewport({ scale: 1, rotation: rot });
         const fitScale = Math.min(maxW / baseVp.width, maxH / baseVp.height);
         const vp = page.getViewport({ scale: fitScale, rotation: rot });
@@ -319,7 +284,7 @@ export const PresentationStage: React.FC<PresentationStageProps> = ({ tab, onExi
         // ignore
       }
     };
-  }, [currentDesc, pdfDoc, viewportSize.h, viewportSize.w]);
+  }, [currentDesc, pdfDoc, tab.id, tab.viewRotation, viewportSize.h, viewportSize.w]);
 
   // Presenter Keyboard Shortcuts
   useEffect(() => {
@@ -363,20 +328,20 @@ export const PresentationStage: React.FC<PresentationStageProps> = ({ tab, onExi
   }, [blankMode, goToSlide, gridOpen, nextSlide, onExit, prevSlide, slideIdx, totalSlides]);
 
   // Auto-hide HUD after 3s idle
-  const bumpHudVisibility = () => {
+  const bumpHudVisibility = useCallback(() => {
     setHudVisible(true);
     if (hideHudTimerRef.current) window.clearTimeout(hideHudTimerRef.current);
     hideHudTimerRef.current = window.setTimeout(() => {
       if (!gridOpen) setHudVisible(false);
     }, 3200);
-  };
+  }, [gridOpen]);
 
   useEffect(() => {
     bumpHudVisibility();
     return () => {
       if (hideHudTimerRef.current) window.clearTimeout(hideHudTimerRef.current);
     };
-  }, [gridOpen]);
+  }, [bumpHudVisibility]);
 
   // Pointer & Live Pen Handlers on Slide
   const handleStageMouseMove = (e: React.MouseEvent) => {
@@ -430,12 +395,6 @@ export const PresentationStage: React.FC<PresentationStageProps> = ({ tab, onExi
     setActiveStroke(null);
   };
 
-  const formatTimer = (sec: number) => {
-    const m = Math.floor(sec / 60);
-    const s = sec % 60;
-    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
-  };
-
   // Slide Transition CSS style
   const transitionStyle: React.CSSProperties = useMemo(() => {
     if (transition === 'none') return {};
@@ -453,14 +412,18 @@ export const PresentationStage: React.FC<PresentationStageProps> = ({ tab, onExi
     return {
       opacity: 1,
       transform: 'translateX(0px) scale(1)',
-      transition: 'opacity 320ms cubic-bezier(0.22,1,0.36,1), transform 360ms cubic-bezier(0.22,1,0.36,1)',
+      transition:
+        'opacity 320ms cubic-bezier(0.22,1,0.36,1), transform 360ms cubic-bezier(0.22,1,0.36,1)',
     };
   }, [animPhase, direction, transition]);
 
   const currentStrokes = strokesBySlide[slideIdx] || [];
   const currentPageNum = slideIdx + 1;
   const pageTextEdits = tab.edits.textEdits.filter((t) => t.pageNumber === currentPageNum);
-  const pageAnnotations = tab.edits.annotations.filter((a) => a.pageNumber === currentPageNum);
+  // P1-14: Exclude native imported annotations since PDF.js already renders them on the canvas
+  const pageAnnotations = tab.edits.annotations.filter(
+    (a) => a.pageNumber === currentPageNum && !a.isNativeImported
+  );
   const pageSignatures = tab.edits.signatures.filter((s) => s.pageNumber === currentPageNum);
   const pageImages = tab.edits.images.filter((i) => i.pageNumber === currentPageNum);
   const pageRedactions = tab.edits.redactions.filter((r) => r.pageNumber === currentPageNum);
@@ -472,6 +435,17 @@ export const PresentationStage: React.FC<PresentationStageProps> = ({ tab, onExi
     ((watermark.mode === 'text' && Boolean(watermark.text.trim())) ||
       (watermark.mode === 'image' && Boolean(watermark.imageDataUrl))) &&
     parsePageRange(watermark.pageRange, totalSlides).has(currentPageNum);
+
+  const formatSlideSlot = (tpl: string) => {
+    const bates = `${headerFooter.batesPrefix}${String(
+      headerFooter.batesStart + currentPageNum - 1
+    ).padStart(headerFooter.batesDigits, '0')}`;
+    return tpl
+      .replace(/\{page\}/g, String(currentPageNum))
+      .replace(/\{total\}/g, String(totalSlides))
+      .replace(/\{date\}/g, new Date().toLocaleDateString('vi-VN'))
+      .replace(/\{bates\}/g, bates);
+  };
 
   const slideScale = slidePx.w / Math.max(1, currentDesc?.widthPt || 595);
 
@@ -748,18 +722,54 @@ export const PresentationStage: React.FC<PresentationStageProps> = ({ tab, onExi
         {showWatermark && (
           <div
             className="absolute inset-0 pointer-events-none flex items-center justify-center overflow-hidden"
-            style={{ opacity: watermark.opacity }}
+            style={{
+              opacity: watermark.opacity,
+              mixBlendMode: watermark.layer === 'under' ? 'multiply' : 'normal',
+            }}
           >
             {watermark.mode === 'image' && watermark.imageDataUrl ? (
-              <img
-                src={watermark.imageDataUrl}
-                alt=""
-                style={{
-                  width: `${Math.round((watermark.imageScale ?? 0.42) * 100)}%`,
-                  transform: `rotate(${watermark.rotation}deg)`,
-                }}
-                className="object-contain"
-              />
+              watermark.tiled ? (
+                <div className="grid grid-cols-3 gap-10 w-full h-full place-items-center p-6">
+                  {Array.from({ length: 9 }).map((_, idx) => (
+                    <img
+                      key={idx}
+                      src={watermark.imageDataUrl}
+                      alt=""
+                      style={{
+                        width: `${Math.round((watermark.imageScale ?? 0.42) * 55)}%`,
+                        transform: `rotate(${watermark.rotation}deg)`,
+                      }}
+                      className="object-contain"
+                    />
+                  ))}
+                </div>
+              ) : (
+                <img
+                  src={watermark.imageDataUrl}
+                  alt=""
+                  style={{
+                    width: `${Math.round((watermark.imageScale ?? 0.42) * 100)}%`,
+                    transform: `rotate(${watermark.rotation}deg)`,
+                  }}
+                  className="object-contain"
+                />
+              )
+            ) : watermark.tiled ? (
+              <div className="grid grid-cols-3 gap-12 w-full h-full place-items-center">
+                {Array.from({ length: 9 }).map((_, idx) => (
+                  <span
+                    key={idx}
+                    className="font-bold whitespace-nowrap"
+                    style={{
+                      color: watermark.color,
+                      fontSize: `${Math.max(12, watermark.fontSize * slideScale * 0.55)}px`,
+                      transform: `rotate(${watermark.rotation}deg)`,
+                    }}
+                  >
+                    {watermark.text}
+                  </span>
+                ))}
+              </div>
             ) : (
               <span
                 className="font-bold whitespace-nowrap"
@@ -784,18 +794,14 @@ export const PresentationStage: React.FC<PresentationStageProps> = ({ tab, onExi
             }}
           >
             <div className="grid grid-cols-3 w-full">
-              <span className="text-left">{headerFooter.headerLeft}</span>
-              <span className="text-center">{headerFooter.headerCenter}</span>
-              <span className="text-right">{headerFooter.headerRight}</span>
+              <span className="text-left">{formatSlideSlot(headerFooter.headerLeft)}</span>
+              <span className="text-center">{formatSlideSlot(headerFooter.headerCenter)}</span>
+              <span className="text-right">{formatSlideSlot(headerFooter.headerRight)}</span>
             </div>
             <div className="grid grid-cols-3 w-full">
-              <span className="text-left">{headerFooter.footerLeft}</span>
-              <span className="text-center">
-                {headerFooter.footerCenter
-                  .replace(/\{page\}/g, String(currentPageNum))
-                  .replace(/\{total\}/g, String(totalSlides))}
-              </span>
-              <span className="text-right">{headerFooter.footerRight}</span>
+              <span className="text-left">{formatSlideSlot(headerFooter.footerLeft)}</span>
+              <span className="text-center">{formatSlideSlot(headerFooter.footerCenter)}</span>
+              <span className="text-right">{formatSlideSlot(headerFooter.footerRight)}</span>
             </div>
           </div>
         )}
@@ -830,39 +836,53 @@ export const PresentationStage: React.FC<PresentationStageProps> = ({ tab, onExi
         )}
 
         {/* Render Inserted Images & Signatures on Slide */}
-        {pageImages.map((img) => (
-          <img
-            key={img.id}
-            src={img.dataUrl}
-            alt=""
-            style={{
-              position: 'absolute',
-              left: `${img.rect.x * 100}%`,
-              top: `${img.rect.y * 100}%`,
-              width: `${img.rect.width * 100}%`,
-              height: `${img.rect.height * 100}%`,
-              opacity: img.opacity,
-              transform: `rotate(${img.rotation}deg)`,
-              objectFit: 'contain',
-              pointerEvents: 'none',
-            }}
-          />
-        ))}
+        {pageImages.map((img) => {
+          const clipInset = img.crop
+            ? `inset(${img.crop.top * 100}% ${img.crop.right * 100}% ${img.crop.bottom * 100}% ${img.crop.left * 100}%)`
+            : undefined;
+          return (
+            <img
+              key={img.id}
+              src={img.dataUrl}
+              alt=""
+              style={{
+                position: 'absolute',
+                left: `${img.rect.x * 100}%`,
+                top: `${img.rect.y * 100}%`,
+                width: `${img.rect.width * 100}%`,
+                height: `${img.rect.height * 100}%`,
+                opacity: img.opacity,
+                transform: `rotate(${img.rotation}deg)`,
+                clipPath: clipInset,
+                objectFit: 'contain',
+                pointerEvents: 'none',
+              }}
+            />
+          );
+        })}
         {pageSignatures.map((sig) => (
-          <img
+          <div
             key={sig.id}
-            src={sig.dataUrl}
-            alt=""
             style={{
               position: 'absolute',
               left: `${sig.rect.x * 100}%`,
               top: `${sig.rect.y * 100}%`,
               width: `${sig.rect.width * 100}%`,
               height: `${sig.rect.height * 100}%`,
-              objectFit: 'contain',
               pointerEvents: 'none',
             }}
-          />
+            className="flex flex-col"
+          >
+            <img src={sig.dataUrl} alt="" className="w-full flex-1 min-h-0 object-contain" />
+            {sig.showMetadataBadge && (
+              <div
+                style={{ fontSize: `${Math.max(7, 7.5 * slideScale)}px` }}
+                className="text-stone-700 font-mono text-center truncate bg-white/75 px-1 rounded-sm"
+              >
+                {sig.signerName} • {sig.timestamp}
+              </div>
+            )}
+          </div>
         ))}
       </div>
 
@@ -957,17 +977,37 @@ export const PresentationStage: React.FC<PresentationStageProps> = ({ tab, onExi
             className="flex-1 overflow-y-auto max-w-6xl w-full mx-auto grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4 content-start"
           >
             {activePages.map((desc, idx) => (
-              <MiniSlideThumb
+              <button
                 key={desc.uid}
-                pdfDoc={pdfDoc}
-                desc={desc}
-                index={idx}
-                active={idx === slideIdx}
-                onSelect={() => {
+                onClick={() => {
                   goToSlide(idx);
                   setGridOpen(false);
                 }}
-              />
+                className={`rounded-2xl p-2.5 text-left border ${
+                  idx === slideIdx
+                    ? 'bg-[var(--accent-primary-bg)] border-[var(--accent-primary)] scale-[1.02]'
+                    : 'bg-[var(--surface-card)] border-[var(--border-hairline)] hover:border-[var(--border-accent)]'
+                }`}
+              >
+                <LazyPdfThumbnail
+                  tabId={tab.id}
+                  pdfDoc={pdfDoc}
+                  pageDesc={desc}
+                  targetWidth={210}
+                  blankLabel={lang === 'vi' ? 'Trang trắng' : 'Blank'}
+                />
+                <div className="mt-2 flex items-center justify-between text-xs font-mono">
+                  <span
+                    className={
+                      idx === slideIdx
+                        ? 'text-[var(--accent-primary)] font-bold'
+                        : 'text-[var(--chrome-secondary)]'
+                    }
+                  >
+                    Slide {idx + 1}
+                  </span>
+                </div>
+              </button>
             ))}
           </div>
         </div>
@@ -1138,11 +1178,8 @@ export const PresentationStage: React.FC<PresentationStageProps> = ({ tab, onExi
             <Grid className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
           </button>
 
-          {/* Stopwatch */}
-          <div className="hidden xl:flex items-center gap-1 px-2 text-xs font-mono text-[var(--chrome-secondary)]">
-            <Clock className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
-            <span>{formatTimer(elapsedSec)}</span>
-          </div>
+          {/* Stopwatch (isolated so parent does not re-render every second) */}
+          <PresentationClock />
 
           <div className="w-px h-5 bg-white/10 mx-1" />
 

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   BookOpen,
   Check,
@@ -25,7 +25,7 @@ interface FloatingZoomHudProps {
 }
 
 export const FloatingZoomHud: React.FC<FloatingZoomHudProps> = ({ onJumpToPage }) => {
-  const { t } = useTranslation();
+  const { t, lang } = useTranslation();
   const activeTab = useActiveTab();
   const paperTheme = useWorkspaceStore((s) => s.paperTheme);
   const viewLayout = useWorkspaceStore((s) => s.viewLayout);
@@ -38,6 +38,29 @@ export const FloatingZoomHud: React.FC<FloatingZoomHudProps> = ({ onJumpToPage }
 
   const [pageInput, setPageInput] = useState<string | null>(null);
   const [themeMenuOpen, setThemeMenuOpen] = useState(false);
+  const themeMenuRef = useRef<HTMLDivElement>(null);
+
+  // P2-06: Close paper theme popover on outside click or Escape
+  useEffect(() => {
+    if (!themeMenuOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (themeMenuRef.current && !themeMenuRef.current.contains(e.target as Node)) {
+        setThemeMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        setThemeMenuOpen(false);
+      }
+    };
+    window.addEventListener('pointerdown', onPointerDown, true);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown, true);
+      window.removeEventListener('keydown', onKeyDown, true);
+    };
+  }, [themeMenuOpen]);
 
   if (!activeTab) return null;
 
@@ -79,8 +102,8 @@ export const FloatingZoomHud: React.FC<FloatingZoomHudProps> = ({ onJumpToPage }
         <button
           onClick={() => onJumpToPage(Math.max(1, activeTab.currentPage - 1))}
           disabled={activeTab.currentPage <= 1}
-          title="Previous Page ([ / PageUp)"
-          aria-label="Previous Page"
+          title={lang === 'vi' ? 'Trang trước ([ / PageUp)' : 'Previous Page ([ / PageUp)'}
+          aria-label={lang === 'vi' ? 'Trang trước' : 'Previous Page'}
           className="glass-ghost-btn w-7 h-7 rounded-full"
         >
           <ChevronLeft className="w-3.5 h-3.5" />
@@ -97,28 +120,30 @@ export const FloatingZoomHud: React.FC<FloatingZoomHudProps> = ({ onJumpToPage }
               if (e.key === 'Enter') handlePageCommit();
               if (e.key === 'Escape') setPageInput(null);
             }}
+            aria-label={t.app.page}
             className="obsidian-input w-9 h-6 text-center rounded-md text-[11.5px] font-mono tabular-nums"
           />
-          <span className="text-[#64748B]">/ {totalPages}</span>
+          <span className="text-[var(--chrome-muted)]">/ {totalPages}</span>
         </div>
 
         <button
           onClick={() => onJumpToPage(Math.min(totalPages, activeTab.currentPage + 1))}
           disabled={activeTab.currentPage >= totalPages}
-          title="Next Page (] / PageDown)"
-          aria-label="Next Page"
+          title={lang === 'vi' ? 'Trang sau (] / PageDown)' : 'Next Page (] / PageDown)'}
+          aria-label={lang === 'vi' ? 'Trang sau' : 'Next Page'}
           className="glass-ghost-btn w-7 h-7 rounded-full"
         >
           <ChevronRight className="w-3.5 h-3.5" />
         </button>
 
-        <div className="w-px h-3.5 bg-white/[0.09] mx-1" />
+        <div className="w-px h-3.5 bg-[var(--border-hairline)] mx-1" />
 
         {/* Zoom + Fit Controls */}
         <button
           onClick={() => setZoom(activeTab.id, activeTab.zoom - 0.15)}
           className="glass-ghost-btn w-7 h-7 rounded-full"
-          title="Zoom Out (Ctrl+-)"
+          title={lang === 'vi' ? 'Thu nhỏ (Ctrl+-)' : 'Zoom Out (Ctrl+-)'}
+          aria-label={lang === 'vi' ? 'Thu nhỏ' : 'Zoom Out'}
         >
           <ZoomOut className="w-3.5 h-3.5" />
         </button>
@@ -134,7 +159,8 @@ export const FloatingZoomHud: React.FC<FloatingZoomHudProps> = ({ onJumpToPage }
         <button
           onClick={() => setZoom(activeTab.id, activeTab.zoom + 0.15)}
           className="glass-ghost-btn w-7 h-7 rounded-full"
-          title="Zoom In (Ctrl++)"
+          title={lang === 'vi' ? 'Phóng to (Ctrl++)' : 'Zoom In (Ctrl++)'}
+          aria-label={lang === 'vi' ? 'Phóng to' : 'Zoom In'}
         >
           <ZoomIn className="w-3.5 h-3.5" />
         </button>
@@ -195,7 +221,7 @@ export const FloatingZoomHud: React.FC<FloatingZoomHudProps> = ({ onJumpToPage }
         <div className="w-px h-3.5 bg-white/[0.09] mx-1" />
 
         {/* Smart Obsidian Dark Page Filter Picker */}
-        <div className="relative">
+        <div ref={themeMenuRef} className="relative">
           <button
             data-active={paperTheme !== 'original'}
             onClick={() => setThemeMenuOpen((v) => !v)}
@@ -211,8 +237,12 @@ export const FloatingZoomHud: React.FC<FloatingZoomHudProps> = ({ onJumpToPage }
               {paperTheme === 'obsidian'
                 ? 'Obsidian'
                 : paperTheme === 'original'
-                ? 'Light'
-                : paperTheme}
+                ? lang === 'vi'
+                  ? 'Sáng'
+                  : 'Light'
+                : paperTheme === 'sepia'
+                ? 'Sepia'
+                : 'Slate'}
             </span>
           </button>
 

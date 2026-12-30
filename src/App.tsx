@@ -1,13 +1,18 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { UploadCloud } from 'lucide-react';
 import { useActiveTab, useWorkspaceStore } from '@/stores/useWorkspaceStore';
 import { useUpdateStore } from '@/stores/useUpdateStore';
 import { getPlatformBridge } from '@/services/platform/platformBridge';
 import {
-  openPdfSourceAsTab,
+  openPdfWithFeedback,
   printActiveDocument,
   saveActiveTab,
 } from '@/services/pdf/documentActions';
+import {
+  loadSavedSessionState,
+  saveAutosaveDraft,
+  saveSessionState,
+} from '@/services/storage/autosaveService';
 import { initFontRegistry } from '@/services/fonts/fontRegistryService';
 import { ObsidianTitlebar } from '@/components/shell/ObsidianTitlebar';
 import { FloatingModeToolbar } from '@/components/shell/FloatingModeToolbar';
@@ -17,20 +22,55 @@ import { WelcomeGlassHub } from '@/components/shell/WelcomeGlassHub';
 import { LeftNavigationDock } from '@/components/docks/LeftNavigationDock';
 import { RightInspectorDock } from '@/components/docks/RightInspectorDock';
 import { SplitViewContainer } from '@/components/viewer/SplitViewContainer';
-import { PresentationStage } from '@/components/viewer/PresentationStage';
-import { PageOrganizerModal } from '@/components/organizer/PageOrganizerModal';
-import { LayoutToolsModal } from '@/components/organizer/LayoutToolsModal';
-import { MergeSplitStudioModal } from '@/components/organizer/MergeSplitStudioModal';
-import { SignatureStudioModal } from '@/components/signature/SignatureStudioModal';
-import { SecurityMetadataModal } from '@/components/security/SecurityMetadataModal';
 import {
   PasswordUnlockModal,
   type PendingEncryptedPdf,
 } from '@/components/security/PasswordUnlockModal';
-import { OcrStudioModal } from '@/components/ocr/OcrStudioModal';
-import { ConvertCompressModal } from '@/components/export/ConvertCompressModal';
-import { UpdateCenterModal } from '@/components/shell/UpdateCenterModal';
-import { ShortcutsModal } from '@/components/shell/ShortcutsModal';
+
+// P2-05: Code-split heavy Studio Modals & Presentation Stage so startup bundle stays lean
+const PresentationStage = lazy(() =>
+  import('@/components/viewer/PresentationStage').then((m) => ({ default: m.PresentationStage }))
+);
+const PageOrganizerModal = lazy(() =>
+  import('@/components/organizer/PageOrganizerModal').then((m) => ({
+    default: m.PageOrganizerModal,
+  }))
+);
+const LayoutToolsModal = lazy(() =>
+  import('@/components/organizer/LayoutToolsModal').then((m) => ({ default: m.LayoutToolsModal }))
+);
+const MergeSplitStudioModal = lazy(() =>
+  import('@/components/organizer/MergeSplitStudioModal').then((m) => ({
+    default: m.MergeSplitStudioModal,
+  }))
+);
+const SignatureStudioModal = lazy(() =>
+  import('@/components/signature/SignatureStudioModal').then((m) => ({
+    default: m.SignatureStudioModal,
+  }))
+);
+const SecurityMetadataModal = lazy(() =>
+  import('@/components/security/SecurityMetadataModal').then((m) => ({
+    default: m.SecurityMetadataModal,
+  }))
+);
+const OcrStudioModal = lazy(() =>
+  import('@/components/ocr/OcrStudioModal').then((m) => ({ default: m.OcrStudioModal }))
+);
+const ConvertCompressModal = lazy(() =>
+  import('@/components/export/ConvertCompressModal').then((m) => ({
+    default: m.ConvertCompressModal,
+  }))
+);
+const UpdateCenterModal = lazy(() =>
+  import('@/components/shell/UpdateCenterModal').then((m) => ({ default: m.UpdateCenterModal }))
+);
+const ShortcutsModal = lazy(() =>
+  import('@/components/shell/ShortcutsModal').then((m) => ({ default: m.ShortcutsModal }))
+);
+const SettingsModal = lazy(() =>
+  import('@/components/shell/SettingsModal').then((m) => ({ default: m.SettingsModal }))
+);
 import {
   isEditableEventTarget,
   SINGLE_KEY_TOOL_MAP,
@@ -39,6 +79,12 @@ import type { WorkspaceMode } from '@/types/pdf';
 
 export const App: React.FC = () => {
   const activeTab = useActiveTab();
+  const tabs = useWorkspaceStore((s) => s.tabs);
+  const activeTabId = useWorkspaceStore((s) => s.activeTabId);
+  const language = useWorkspaceStore((s) => s.language);
+  const autosaveEnabled = useWorkspaceStore((s) => s.autosaveEnabled);
+  const activeModal = useWorkspaceStore((s) => s.activeModal);
+  const updateModalOpen = useUpdateStore((s) => s.modalOpen);
   const presentationMode = useWorkspaceStore((s) => s.presentationMode);
   const toasts = useWorkspaceStore((s) => s.toasts);
   const setPresentationMode = useWorkspaceStore((s) => s.setPresentationMode);
@@ -63,7 +109,10 @@ export const App: React.FC = () => {
   // Load CLI startup PDFs + Native Tauri Desktop Drag-Drop + Close Protection
   useEffect(() => {
     const bridge = getPlatformBridge();
-    void initFontRegistry();
+    // P0-06: Defer system font scan until idle so cold startup is never slowed
+    const idleTimer = window.setTimeout(() => {
+      void initFontRegistry();
+    }, 650);
 
     // Browser beforeunload guard for dirty tabs (Desktop uses native onWindowCloseRequested)
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
@@ -87,11 +136,53 @@ export const App: React.FC = () => {
         if (disposed) return;
         try {
           const src = await bridge.readPdfFromPath(p);
-          const res = await openPdfSourceAsTab(src);
-          if (!res.ok && res.needsPassword) setPendingPasswordPdf(src);
-        } catch {
-          // ignore unreadable or invalid path
+          await openPdfWithFeedback(src, setPendingPasswordPdf);
+        } catch (err) {
+          const st = useWorkspaceStore.getState();
+          st.pushToast(
+            `${st.language === 'vi' ? 'Không thể đọc tệp' : 'Unable to read file'}: ${err instanceof Error ? err.message : String(err)}`,
+            'rose'
+          );
         }
+      }
+    };
+
+    const restorePreviousSession = async () => {
+      const st = useWorkspaceStore.getState();
+      if (!st.restoreSessionEnabled || st.tabs.length > 0) return;
+      const saved = loadSavedSessionState();
+      if (!saved || saved.tabs.length === 0) return;
+      let restoredActiveId: string | null = null;
+      for (const entry of saved.tabs) {
+        if (disposed) return;
+        try {
+          const src = await bridge.readPdfFromPath(entry.filePath);
+          const ok = await openPdfWithFeedback(src, setPendingPasswordPdf);
+          if (ok) {
+            const cur = useWorkspaceStore.getState();
+            const opened = cur.tabs.find(
+              (t) =>
+                t.filePath &&
+                t.filePath.replace(/^\\\\\?\\/, '').replace(/\\/g, '/').toLowerCase() ===
+                  entry.filePath.replace(/^\\\\\?\\/, '').replace(/\\/g, '/').toLowerCase()
+            );
+            if (opened) {
+              cur.setCurrentPage(opened.id, entry.currentPage);
+              cur.setZoom(opened.id, entry.zoom);
+              if (
+                saved.activeFilePath &&
+                entry.filePath.toLowerCase() === saved.activeFilePath.toLowerCase()
+              ) {
+                restoredActiveId = opened.id;
+              }
+            }
+          }
+        } catch {
+          // Silently skip moved/deleted files during background session restore
+        }
+      }
+      if (restoredActiveId) {
+        useWorkspaceStore.getState().setActiveTab(restoredActiveId);
       }
     };
 
@@ -113,6 +204,8 @@ export const App: React.FC = () => {
         .then((paths) => {
           if (paths.length > 0) {
             void openPathsAsTabs(paths);
+          } else {
+            void restorePreviousSession();
           }
         })
         .catch(() => {});
@@ -149,12 +242,39 @@ export const App: React.FC = () => {
 
     return () => {
       disposed = true;
+      window.clearTimeout(idleTimer);
       window.removeEventListener('beforeunload', onBeforeUnload);
       unlistenDrop?.();
       unlistenExternalOpen?.();
       unlistenClose?.();
     };
   }, []);
+
+  // P1-13: Persist open session tabs + page/zoom state (debounced)
+  const sessionFingerprint = tabs
+    .map((t) => `${t.filePath || ''}:${t.currentPage}:${t.zoom}`)
+    .join('|');
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      const st = useWorkspaceStore.getState();
+      if (st.restoreSessionEnabled) {
+        saveSessionState(st.tabs, st.activeTabId);
+      }
+    }, 800);
+    return () => window.clearTimeout(timer);
+  }, [activeTabId, sessionFingerprint]);
+
+  // P1-13: Debounced IndexedDB autosave draft for dirty active tab (crash recovery)
+  const activeRevision = activeTab?.currentRevision ?? 0;
+  const activeDirty = Boolean(activeTab?.isDirty);
+  useEffect(() => {
+    if (!autosaveEnabled || !activeTab || !activeDirty) return;
+    const targetTab = activeTab;
+    const timer = window.setTimeout(() => {
+      void saveAutosaveDraft(targetTab, targetTab.edits);
+    }, 2800);
+    return () => window.clearTimeout(timer);
+  }, [activeDirty, activeRevision, activeTab, autosaveEnabled]);
 
   // Silent background Auto-Update check 3 seconds after Desktop app startup
   useEffect(() => {
@@ -258,6 +378,13 @@ export const App: React.FC = () => {
         return;
       }
 
+      // Settings modal: Ctrl+,
+      if (mod && !e.shiftKey && !e.altKey && (e.key === ',' || e.code === 'Comma')) {
+        e.preventDefault();
+        st.setActiveModal(st.activeModal === 'settings' ? null : 'settings');
+        return;
+      }
+
       // Command Palette: Ctrl+K
       if (mod && keyLower === 'k') {
         e.preventDefault();
@@ -279,8 +406,7 @@ export const App: React.FC = () => {
         e.preventDefault();
         const files = await getPlatformBridge().openPdfDialog(true);
         for (const f of files) {
-          const res = await openPdfSourceAsTab(f);
-          if (!res.ok && res.needsPassword) setPendingPasswordPdf(f);
+          await openPdfWithFeedback(f, setPendingPasswordPdf);
         }
         return;
       }
@@ -608,18 +734,18 @@ export const App: React.FC = () => {
     );
     for (const file of files) {
       const bytes = new Uint8Array(await file.arrayBuffer());
-      const res = await openPdfSourceAsTab({
-        name: file.name,
-        bytes,
-        lastModified: file.lastModified,
-      });
-      if (!res.ok && res.needsPassword) {
-        setPendingPasswordPdf({ name: file.name, bytes });
-      }
+      await openPdfWithFeedback(
+        {
+          name: file.name,
+          bytes,
+          lastModified: file.lastModified,
+        },
+        setPendingPasswordPdf
+      );
     }
   };
 
-  // Insert Image onto current page
+  // Insert Image onto current page preserving natural aspect ratio (`P2-09`)
   const handleInsertImageRequest = () => {
     if (!activeTab) return;
     const input = document.createElement('input');
@@ -638,15 +764,42 @@ export const App: React.FC = () => {
             ? 'image/webp'
             : 'image/jpeg'
         ) as 'image/png' | 'image/jpeg' | 'image/webp';
-        addImageItem({
-          id: crypto.randomUUID(),
-          pageNumber: activeTab.currentPage,
-          dataUrl,
-          mimeType: mime,
-          rect: { x: 0.25, y: 0.25, width: 0.32, height: 0.22 },
-          rotation: 0,
-          opacity: 1,
-        });
+
+        const activePages = activeTab.edits.pages.filter((p) => !p.deleted);
+        const pageDesc = activePages[activeTab.currentPage - 1];
+        const pageW = pageDesc?.widthPt || 595;
+        const pageH = pageDesc?.heightPt || 842;
+
+        const commitImage = (natW: number, natH: number) => {
+          const targetWidthNorm = 0.34;
+          const aspect = natW > 0 && natH > 0 ? natH / natW : 0.7;
+          let heightNorm = (targetWidthNorm * pageW * aspect) / pageH;
+          let widthNorm = targetWidthNorm;
+          if (heightNorm > 0.45) {
+            const scale = 0.45 / heightNorm;
+            heightNorm = 0.45;
+            widthNorm = Math.max(0.08, widthNorm * scale);
+          }
+          addImageItem({
+            id: crypto.randomUUID(),
+            pageNumber: activeTab.currentPage,
+            dataUrl,
+            mimeType: mime,
+            rect: {
+              x: Math.max(0.05, (1 - widthNorm) / 2),
+              y: Math.max(0.08, (1 - heightNorm) / 2),
+              width: widthNorm,
+              height: Math.max(0.06, heightNorm),
+            },
+            rotation: 0,
+            opacity: 1,
+          });
+        };
+
+        const imgProbe = new Image();
+        imgProbe.onload = () => commitImage(imgProbe.naturalWidth, imgProbe.naturalHeight);
+        imgProbe.onerror = () => commitImage(400, 300);
+        imgProbe.src = dataUrl;
       };
       reader.readAsDataURL(file);
     };
@@ -694,9 +847,11 @@ export const App: React.FC = () => {
       {/* Floating Bottom Zoom & Paper Theme HUD Capsule */}
       {activeTab && !presentationMode && <FloatingZoomHud onJumpToPage={handleJumpToPage} />}
 
-      {/* True Fullscreen Presentation Slideshow Stage */}
+      {/* True Fullscreen Presentation Slideshow Stage (Lazy-loaded) */}
       {presentationMode && activeTab && (
-        <PresentationStage tab={activeTab} onExit={() => setPresentationMode(false)} />
+        <Suspense fallback={null}>
+          <PresentationStage tab={activeTab} onExit={() => setPresentationMode(false)} />
+        </Suspense>
       )}
 
       {/* Desktop Native Drag-Drop Overlay */}
@@ -706,30 +861,39 @@ export const App: React.FC = () => {
             <div className="w-14 h-14 rounded-2xl bg-[var(--accent-primary-bg)] border border-[var(--border-accent)] flex items-center justify-center">
               <UploadCloud className="w-7 h-7 text-[var(--accent-primary-soft)]" />
             </div>
-            <div className="text-base font-semibold text-[var(--chrome-platinum)]">Drop PDF files to open</div>
-            <div className="text-xs text-[var(--chrome-secondary)]">MinPDF Studio • Instant Local Load</div>
+            <div className="text-base font-semibold text-[var(--chrome-platinum)]">
+              {language === 'vi' ? 'Thả tệp PDF để mở ngay' : 'Drop PDF files to open'}
+            </div>
+            <div className="text-xs text-[var(--chrome-secondary)]">
+              {language === 'vi'
+                ? 'MinPDF Studio • Mở tức thì 100% cục bộ'
+                : 'MinPDF Studio • Instant Local Load'}
+            </div>
           </div>
         </div>
       )}
 
-      {/* Floating Glass Modals & Command Palette */}
+      {/* Floating Glass Modals & Command Palette (Lazy-loaded on demand) */}
       <CommandPalette
         onJumpToPage={handleJumpToPage}
         onPasswordPrompt={setPendingPasswordPdf}
       />
-      <PageOrganizerModal />
-      <LayoutToolsModal />
-      <MergeSplitStudioModal />
-      <SignatureStudioModal />
-      <SecurityMetadataModal />
       <PasswordUnlockModal
         pending={pendingPasswordPdf}
         onClose={() => setPendingPasswordPdf(null)}
       />
-      <OcrStudioModal />
-      <ConvertCompressModal />
-      <UpdateCenterModal />
-      <ShortcutsModal />
+      <Suspense fallback={null}>
+        {activeModal === 'organizer' && <PageOrganizerModal />}
+        {activeModal === 'layout' && <LayoutToolsModal />}
+        {activeModal === 'mergeSplit' && <MergeSplitStudioModal />}
+        {activeModal === 'signature' && <SignatureStudioModal />}
+        {activeModal === 'security' && <SecurityMetadataModal />}
+        {activeModal === 'ocr' && <OcrStudioModal />}
+        {activeModal === 'convert' && <ConvertCompressModal />}
+        {activeModal === 'shortcuts' && <ShortcutsModal />}
+        {activeModal === 'settings' && <SettingsModal />}
+        {updateModalOpen && <UpdateCenterModal />}
+      </Suspense>
 
       {/* Studio Toast Notifications */}
       <div className="fixed top-14 right-4 z-50 flex flex-col gap-2 pointer-events-none">

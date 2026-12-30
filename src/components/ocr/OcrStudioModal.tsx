@@ -17,6 +17,7 @@ import { parsePageRange } from '@/services/pdf/pdfSerializer';
 import {
   canUseWinRtForLanguage,
   runOcrOnPages,
+  terminateOcrWorker,
   type OcrEnginePreference,
   type OcrLanguageOption,
   type OcrProgressEvent,
@@ -25,6 +26,7 @@ import {
   getPlatformBridge,
   type WinRtOcrEnvInfo,
 } from '@/services/platform/platformBridge';
+import { GlassModalShell } from '@/components/common/GlassModalShell';
 import type { OcrPageResult } from '@/types/pdf';
 
 export const OcrStudioModal: React.FC = () => {
@@ -47,12 +49,29 @@ export const OcrStudioModal: React.FC = () => {
   const [customRange, setCustomRange] = useState('1-3');
   const [running, setRunning] = useState(false);
   const [progress, setProgress] = useState<OcrProgressEvent | null>(null);
-  const [results, setResults] = useState<OcrPageResult[]>([]);
-  const [combinedText, setCombinedText] = useState('');
+  const [ocrPayload, setOcrPayload] = useState<{
+    tabId: string;
+    byteVersion: number;
+    results: OcrPageResult[];
+    combinedText: string;
+  } | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
+  // P0-05 & P1-17: Reset OCR results when switching tab/reloading & abort running OCR on close/Esc/unmount
   useEffect(() => {
-    if (activeModal !== 'ocr') return;
+    setOcrPayload(null);
+    setProgress(null);
+  }, [activeTab?.id, activeTab?.byteVersion]);
+
+  useEffect(() => {
+    if (activeModal !== 'ocr') {
+      if (abortRef.current) {
+        abortRef.current.abort();
+        abortRef.current = null;
+        void terminateOcrWorker();
+      }
+      return;
+    }
     let cancelled = false;
     void getPlatformBridge()
       .inspectWinRtOcrEnv()
@@ -61,8 +80,28 @@ export const OcrStudioModal: React.FC = () => {
       });
     return () => {
       cancelled = true;
+      if (abortRef.current) {
+        abortRef.current.abort();
+        abortRef.current = null;
+        void terminateOcrWorker();
+      }
     };
   }, [activeModal]);
+
+  const results =
+    ocrPayload &&
+    activeTab &&
+    ocrPayload.tabId === activeTab.id &&
+    ocrPayload.byteVersion === activeTab.byteVersion
+      ? ocrPayload.results
+      : [];
+  const combinedText =
+    ocrPayload &&
+    activeTab &&
+    ocrPayload.tabId === activeTab.id &&
+    ocrPayload.byteVersion === activeTab.byteVersion
+      ? ocrPayload.combinedText
+      : '';
 
   if (activeModal !== 'ocr' || !activeTab) return null;
 
@@ -72,6 +111,8 @@ export const OcrStudioModal: React.FC = () => {
   const activePages = activeTab.edits.pages.filter((p) => !p.deleted);
 
   const handleRunOcr = async () => {
+    const sourceTabId = activeTab.id;
+    const sourceByteVersion = activeTab.byteVersion;
     const controller = new AbortController();
     abortRef.current = controller;
     setRunning(true);
@@ -102,20 +143,24 @@ export const OcrStudioModal: React.FC = () => {
         controller.signal,
         enginePreference
       );
-      setResults(out);
       const md = out
         .map(
           (r) =>
             `## ${lang === 'vi' ? 'Trang' : 'Page'} ${r.pageNumber} (${r.confidence}%)\n\n${r.text}`
         )
         .join('\n\n---\n\n');
-      setCombinedText(md);
+      setOcrPayload({
+        tabId: sourceTabId,
+        byteVersion: sourceByteVersion,
+        results: out,
+        combinedText: md,
+      });
       pushToast(t.notifications.ocrComplete, 'emerald');
     } catch (err) {
       if ((err as DOMException)?.name === 'AbortError') {
         pushToast(lang === 'vi' ? 'Đã hủy tiến trình quét OCR' : 'OCR cancelled', 'amber');
       } else {
-        pushToast(String(err), 'rose');
+        pushToast(err instanceof Error ? err.message : String(err), 'rose');
       }
     } finally {
       abortRef.current = null;
@@ -128,7 +173,14 @@ export const OcrStudioModal: React.FC = () => {
   };
 
   const handleEmbedSearchableLayer = () => {
-    if (results.length === 0) return;
+    if (
+      !ocrPayload ||
+      ocrPayload.tabId !== activeTab.id ||
+      ocrPayload.byteVersion !== activeTab.byteVersion ||
+      results.length === 0
+    ) {
+      return;
+    }
     for (const r of results) {
       setOcrPageResult(r.pageNumber, r);
     }
@@ -137,30 +189,44 @@ export const OcrStudioModal: React.FC = () => {
 
   const handleCopy = async () => {
     if (!combinedText) return;
-    await navigator.clipboard.writeText(combinedText);
-    pushToast(t.notifications.copied, 'cyan');
+    try {
+      await navigator.clipboard.writeText(combinedText);
+      pushToast(t.notifications.copied, 'cyan');
+    } catch {
+      pushToast(
+        lang === 'vi' ? 'Không thể sao chép vào bộ nhớ tạm' : 'Clipboard copy failed',
+        'rose'
+      );
+    }
   };
 
   const handleExportMd = async () => {
     if (!combinedText) return;
-    const bytes = new TextEncoder().encode(combinedText);
-    await getPlatformBridge().saveBinaryFile(
-      `${activeTab.name.replace(/\.pdf$/i, '')}_ocr.md`,
-      bytes,
-      'text/markdown'
-    );
-    pushToast(t.notifications.savedSuccess, 'emerald');
+    try {
+      const bytes = new TextEncoder().encode(combinedText);
+      const saved = await getPlatformBridge().saveBinaryFile(
+        `${activeTab.name.replace(/\.pdf$/i, '')}_ocr.md`,
+        bytes,
+        'text/markdown'
+      );
+      if (saved) pushToast(t.notifications.savedSuccess, 'emerald');
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : String(err), 'rose');
+    }
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 bg-[var(--surface-backdrop)] backdrop-blur-md flex items-center justify-center p-6"
-      onClick={() => !running && setActiveModal(null)}
+    <GlassModalShell
+      open={activeModal === 'ocr'}
+      onClose={() => {
+        if (!running) setActiveModal(null);
+      }}
+      closeOnBackdrop={!running}
+      closeOnEscape={!running}
+      ariaLabel={t.ocr.title}
+      maxWidthClass="max-w-3xl"
+      containerClassName="max-h-[85vh] rounded-[26px] flex flex-col"
     >
-      <div
-        className="glass-modal w-full max-w-3xl max-h-[85vh] rounded-[26px] flex flex-col overflow-hidden animate-glass-in"
-        onClick={(e) => e.stopPropagation()}
-      >
         <div className="px-5 py-4 border-b border-white/[0.07] flex items-center justify-between">
           <div className="flex items-center gap-3">
             <div className="w-9 h-9 rounded-xl bg-white/[0.045] border border-white/[0.09] flex items-center justify-center">
@@ -309,7 +375,19 @@ export const OcrStudioModal: React.FC = () => {
           <div className="space-y-2">
             <textarea
               value={combinedText}
-              onChange={(e) => setCombinedText(e.target.value)}
+              onChange={(e) => {
+                const nextText = e.target.value;
+                setOcrPayload((prev) =>
+                  prev
+                    ? { ...prev, combinedText: nextText }
+                    : {
+                        tabId: activeTab.id,
+                        byteVersion: activeTab.byteVersion,
+                        results: [],
+                        combinedText: nextText,
+                      }
+                );
+              }}
               rows={10}
               placeholder={t.ocr.resultPlaceholder}
               className="glass-well w-full rounded-2xl p-4 text-xs font-mono text-[#E2E8F0] placeholder:text-[#64748B] focus:outline-none leading-relaxed"
@@ -383,7 +461,6 @@ export const OcrStudioModal: React.FC = () => {
             </div>
           )}
         </div>
-      </div>
-    </div>
+    </GlassModalShell>
   );
 };

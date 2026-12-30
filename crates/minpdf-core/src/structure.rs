@@ -122,6 +122,13 @@ fn resolve_rotate(doc: &Document, dict: &Dictionary) -> i64 {
 }
 
 pub fn merge_pdf_buffers(buffers: &[Vec<u8>]) -> Result<Vec<u8>, String> {
+    merge_pdf_buffers_with_passwords(buffers, &[])
+}
+
+pub fn merge_pdf_buffers_with_passwords(
+    buffers: &[Vec<u8>],
+    passwords: &[Option<String>],
+) -> Result<Vec<u8>, String> {
     if buffers.is_empty() {
         return Err("No PDF files provided to merge".to_string());
     }
@@ -129,7 +136,8 @@ pub fn merge_pdf_buffers(buffers: &[Vec<u8>]) -> Result<Vec<u8>, String> {
     let mut documents = Vec::with_capacity(buffers.len());
     let mut highest_version = String::from("1.7");
     for (idx, buf) in buffers.iter().enumerate() {
-        let (doc, _) = load_pdf_decrypted(buf, None)
+        let pwd = passwords.get(idx).and_then(|p| p.as_deref());
+        let (doc, _) = load_pdf_decrypted(buf, pwd)
             .map_err(|e| format!("Failed to parse PDF #{}: {e}", idx + 1))?;
         if doc.version > highest_version {
             highest_version = doc.version.clone();

@@ -3,6 +3,7 @@ import { Keyboard, Search, X } from 'lucide-react';
 import { useWorkspaceStore } from '@/stores/useWorkspaceStore';
 import { useTranslation } from '@/i18n/useTranslation';
 import { ModalHeader } from '@/components/common/StudioControls';
+import { GlassModalShell } from '@/components/common/GlassModalShell';
 import {
   filterShortcuts,
   SHORTCUT_CATEGORIES,
@@ -43,14 +44,13 @@ export const ShortcutsModal: React.FC = () => {
   if (activeModal !== 'shortcuts') return null;
 
   return (
-    <div
-      className="fixed inset-0 z-50 bg-[var(--surface-backdrop)] backdrop-blur-md flex items-center justify-center p-5"
-      onClick={() => setActiveModal(null)}
+    <GlassModalShell
+      open={activeModal === 'shortcuts'}
+      onClose={() => setActiveModal(null)}
+      ariaLabel={lang === 'vi' ? 'Bảng Phím Tắt MinPDF Studio' : 'MinPDF Studio Keyboard Shortcuts'}
+      maxWidthClass="max-w-4xl"
+      containerClassName="max-h-[84vh] rounded-[26px] flex flex-col"
     >
-      <div
-        className="glass-modal w-full max-w-4xl max-h-[84vh] rounded-[26px] flex flex-col overflow-hidden animate-glass-in"
-        onClick={(e) => e.stopPropagation()}
-      >
         <ModalHeader
           icon={<Keyboard className="w-4 h-4 text-[var(--accent-primary)]" />}
           title={lang === 'vi' ? 'Bảng Phím Tắt MinPDF Studio' : 'MinPDF Studio Keyboard Shortcuts'}
@@ -155,7 +155,6 @@ export const ShortcutsModal: React.FC = () => {
           </span>
           <span className="font-mono text-[#94A3B8]">MinPDF Studio</span>
         </div>
-      </div>
-    </div>
+    </GlassModalShell>
   );
 };

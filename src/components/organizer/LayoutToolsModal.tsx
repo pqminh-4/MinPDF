@@ -3,6 +3,7 @@ import { ImagePlus, Layers, SlidersHorizontal, Type } from 'lucide-react';
 import { useActiveTab, useWorkspaceStore } from '@/stores/useWorkspaceStore';
 import { useTranslation } from '@/i18n/useTranslation';
 import { ModalHeader, ObsidianSlider, ObsidianSwitch } from '@/components/common/StudioControls';
+import { GlassModalShell } from '@/components/common/GlassModalShell';
 
 export const LayoutToolsModal: React.FC = () => {
   const { t, lang } = useTranslation();
@@ -10,6 +11,7 @@ export const LayoutToolsModal: React.FC = () => {
   const setActiveModal = useWorkspaceStore((s) => s.setActiveModal);
   const setWatermark = useWorkspaceStore((s) => s.setWatermark);
   const setHeaderFooter = useWorkspaceStore((s) => s.setHeaderFooter);
+  const pushUndoCheckpoint = useWorkspaceStore((s) => s.pushUndoCheckpoint);
   const activeTab = useActiveTab();
 
   if (activeModal !== 'layout' || !activeTab) return null;
@@ -32,14 +34,13 @@ export const LayoutToolsModal: React.FC = () => {
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 bg-[var(--surface-backdrop)] backdrop-blur-md flex items-center justify-center p-6"
-      onClick={() => setActiveModal(null)}
+    <GlassModalShell
+      open={activeModal === 'layout'}
+      onClose={() => setActiveModal(null)}
+      ariaLabel={t.organizer.watermarkHeader}
+      maxWidthClass="max-w-3xl"
+      containerClassName="max-h-[85vh] rounded-[26px] flex flex-col"
     >
-      <div
-        className="glass-modal w-full max-w-3xl max-h-[85vh] rounded-[26px] flex flex-col overflow-hidden animate-glass-in"
-        onClick={(e) => e.stopPropagation()}
-      >
         <ModalHeader
           icon={<SlidersHorizontal className="w-4 h-4 text-[var(--accent-primary)]" />}
           title={t.organizer.watermarkHeader}
@@ -111,7 +112,8 @@ export const LayoutToolsModal: React.FC = () => {
                   </label>
                   <input
                     value={wm.text}
-                    onChange={(e) => setWatermark({ text: e.target.value })}
+                    onFocus={() => pushUndoCheckpoint()}
+                    onChange={(e) => setWatermark({ text: e.target.value }, false)}
                     className="glass-well w-full rounded-xl px-3 py-2 text-xs text-[#E2E8F0] focus:outline-none"
                   />
                 </div>
@@ -149,8 +151,9 @@ export const LayoutToolsModal: React.FC = () => {
                 </label>
                 <input
                   value={wm.pageRange}
-                  onChange={(e) => setWatermark({ pageRange: e.target.value })}
-                  placeholder="All pages"
+                  onFocus={() => pushUndoCheckpoint()}
+                  onChange={(e) => setWatermark({ pageRange: e.target.value }, false)}
+                  placeholder={lang === 'vi' ? 'Tất cả trang' : 'All pages'}
                   className="glass-well w-full rounded-xl px-3 py-2 text-xs text-[#E2E8F0] focus:outline-none"
                 />
               </div>
@@ -163,48 +166,57 @@ export const LayoutToolsModal: React.FC = () => {
                   <input
                     type="color"
                     value={wm.color}
-                    onChange={(e) => setWatermark({ color: e.target.value })}
+                    onPointerDown={() => pushUndoCheckpoint()}
+                    onChange={(e) => setWatermark({ color: e.target.value }, false)}
                     className="w-full h-8 rounded-lg bg-transparent cursor-pointer"
                   />
                 </div>
               ) : (
-                <ObsidianSlider
-                  label={lang === 'vi' ? 'Kích thước ảnh' : 'Image Scale'}
-                  valueLabel={`${Math.round((wm.imageScale ?? 0.42) * 100)}%`}
-                  min={0.12}
-                  max={0.9}
-                  step={0.04}
-                  value={wm.imageScale ?? 0.42}
-                  onChange={(v) => setWatermark({ imageScale: v })}
-                />
+                <div onPointerDown={() => pushUndoCheckpoint()}>
+                  <ObsidianSlider
+                    label={lang === 'vi' ? 'Kích thước ảnh' : 'Image Scale'}
+                    valueLabel={`${Math.round((wm.imageScale ?? 0.42) * 100)}%`}
+                    min={0.12}
+                    max={0.9}
+                    step={0.04}
+                    value={wm.imageScale ?? 0.42}
+                    onChange={(v) => setWatermark({ imageScale: v }, false)}
+                  />
+                </div>
               )}
-              <ObsidianSlider
-                label={t.props.opacity}
-                valueLabel={`${Math.round(wm.opacity * 100)}%`}
-                min={0.05}
-                max={0.75}
-                step={0.05}
-                value={wm.opacity}
-                onChange={(v) => setWatermark({ opacity: v })}
-              />
+              <div onPointerDown={() => pushUndoCheckpoint()}>
+                <ObsidianSlider
+                  label={t.props.opacity}
+                  valueLabel={`${Math.round(wm.opacity * 100)}%`}
+                  min={0.05}
+                  max={0.75}
+                  step={0.05}
+                  value={wm.opacity}
+                  onChange={(v) => setWatermark({ opacity: v }, false)}
+                />
+              </div>
               {wm.mode === 'text' && (
-                <ObsidianSlider
-                  label={t.props.fontSize}
-                  valueLabel={`${wm.fontSize}pt`}
-                  min={16}
-                  max={96}
-                  value={wm.fontSize}
-                  onChange={(v) => setWatermark({ fontSize: v })}
-                />
+                <div onPointerDown={() => pushUndoCheckpoint()}>
+                  <ObsidianSlider
+                    label={t.props.fontSize}
+                    valueLabel={`${wm.fontSize}pt`}
+                    min={16}
+                    max={96}
+                    value={wm.fontSize}
+                    onChange={(v) => setWatermark({ fontSize: v }, false)}
+                  />
+                </div>
               )}
-              <ObsidianSlider
-                label={t.organizer.rotationAngle}
-                valueLabel={`${wm.rotation}°`}
-                min={-90}
-                max={90}
-                value={wm.rotation}
-                onChange={(v) => setWatermark({ rotation: v })}
-              />
+              <div onPointerDown={() => pushUndoCheckpoint()}>
+                <ObsidianSlider
+                  label={t.organizer.rotationAngle}
+                  valueLabel={`${wm.rotation}°`}
+                  min={-90}
+                  max={90}
+                  value={wm.rotation}
+                  onChange={(v) => setWatermark({ rotation: v }, false)}
+                />
+              </div>
             </div>
 
             <div className="max-w-xs">
@@ -242,38 +254,44 @@ export const LayoutToolsModal: React.FC = () => {
             <div className="grid grid-cols-3 gap-2.5">
               <input
                 value={hf.headerLeft}
-                onChange={(e) => setHeaderFooter({ headerLeft: e.target.value })}
-                placeholder="Header Left"
+                onFocus={() => pushUndoCheckpoint()}
+                onChange={(e) => setHeaderFooter({ headerLeft: e.target.value }, false)}
+                placeholder={lang === 'vi' ? 'Đầu trang trái' : 'Header Left'}
                 className="glass-well rounded-xl px-2.5 py-2 text-xs text-[#E2E8F0] focus:outline-none"
               />
               <input
                 value={hf.headerCenter}
-                onChange={(e) => setHeaderFooter({ headerCenter: e.target.value })}
-                placeholder="Header Center"
+                onFocus={() => pushUndoCheckpoint()}
+                onChange={(e) => setHeaderFooter({ headerCenter: e.target.value }, false)}
+                placeholder={lang === 'vi' ? 'Đầu trang giữa' : 'Header Center'}
                 className="glass-well rounded-xl px-2.5 py-2 text-xs text-[#E2E8F0] focus:outline-none"
               />
               <input
                 value={hf.headerRight}
-                onChange={(e) => setHeaderFooter({ headerRight: e.target.value })}
-                placeholder="Header Right"
+                onFocus={() => pushUndoCheckpoint()}
+                onChange={(e) => setHeaderFooter({ headerRight: e.target.value }, false)}
+                placeholder={lang === 'vi' ? 'Đầu trang phải' : 'Header Right'}
                 className="glass-well rounded-xl px-2.5 py-2 text-xs text-[#E2E8F0] focus:outline-none"
               />
               <input
                 value={hf.footerLeft}
-                onChange={(e) => setHeaderFooter({ footerLeft: e.target.value })}
-                placeholder="Footer Left ({bates})"
+                onFocus={() => pushUndoCheckpoint()}
+                onChange={(e) => setHeaderFooter({ footerLeft: e.target.value }, false)}
+                placeholder={lang === 'vi' ? 'Chân trang trái ({bates})' : 'Footer Left ({bates})'}
                 className="glass-well rounded-xl px-2.5 py-2 text-xs text-[#E2E8F0] focus:outline-none"
               />
               <input
                 value={hf.footerCenter}
-                onChange={(e) => setHeaderFooter({ footerCenter: e.target.value })}
-                placeholder="Footer Center"
+                onFocus={() => pushUndoCheckpoint()}
+                onChange={(e) => setHeaderFooter({ footerCenter: e.target.value }, false)}
+                placeholder={lang === 'vi' ? 'Chân trang giữa' : 'Footer Center'}
                 className="glass-well rounded-xl px-2.5 py-2 text-xs text-[#E2E8F0] focus:outline-none"
               />
               <input
                 value={hf.footerRight}
-                onChange={(e) => setHeaderFooter({ footerRight: e.target.value })}
-                placeholder="Footer Right"
+                onFocus={() => pushUndoCheckpoint()}
+                onChange={(e) => setHeaderFooter({ footerRight: e.target.value }, false)}
+                placeholder={lang === 'vi' ? 'Chân trang phải' : 'Footer Right'}
                 className="glass-well rounded-xl px-2.5 py-2 text-xs text-[#E2E8F0] focus:outline-none"
               />
             </div>
@@ -365,7 +383,6 @@ export const LayoutToolsModal: React.FC = () => {
             {t.app.apply}
           </button>
         </div>
-      </div>
-    </div>
+    </GlassModalShell>
   );
 };

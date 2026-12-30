@@ -1,4 +1,5 @@
 import { PDFDocument, rgb } from '@cantoo/pdf-lib';
+import pkg from '../../../package.json';
 import { loadUnicodeFonts } from './pdfSerializer';
 
 /**
@@ -22,7 +23,7 @@ export async function generateInteractiveSamplePdf(): Promise<Uint8Array> {
   doc.setAuthor('MinPDF Editorial Studio');
   doc.setSubject('Interactive PDF Reader & Editor Showcase');
   doc.setKeywords(['MinPDF', 'Editorial', 'Warm Ochre', 'PDF Editor', 'Tiếng Việt']);
-  doc.setCreator('MinPDF v2.1.1');
+  doc.setCreator(`MinPDF v${pkg.version || '3.3.0'}`);
 
   // --- PAGE 1: Executive Brief & Direct Text Editing Sandbox ---
   const p1 = doc.addPage([595.28, 841.89]);
@@ -321,9 +322,9 @@ export async function generateInteractiveSamplePdf(): Promise<Uint8Array> {
     ['Ctrl + K', 'Mở Command Palette — tìm nhanh mọi công cụ & nhảy trang (:3)'],
     ['Ctrl + S', 'Lưu trực tiếp nguyên tử (Atomic In-Place Save trên Desktop)'],
     ['Ctrl + F', 'Tìm kiếm toàn văn hỗ trợ Regex & đánh dấu Redaction hàng loạt'],
-    ['Ctrl + Z / Y', 'Hoàn tác & Làm lại không giới hạn cho từng tab tài liệu'],
+    ['Ctrl + Z / Y', 'Hoàn tác & Làm lại tới 60 bước cho từng tab tài liệu'],
     ['Ctrl + +/-', 'Thu phóng mượt từ 25% đến 600%'],
-    ['Double-Click', 'Nhấp đúp vào dòng chữ bất kỳ ở chế độ Sửa nội dung để sửa trực tiếp'],
+    ['Click', 'Nhấp vào dòng chữ bất kỳ ở chế độ Sửa nội dung để sửa trực tiếp'],
   ];
 
   shortcuts.forEach(([key, desc], idx) => {

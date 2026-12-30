@@ -34,6 +34,7 @@ import {
   getPlatformBridge,
   type SigningKeyAlgorithm,
 } from '@/services/platform/platformBridge';
+import { GlassModalShell } from '@/components/common/GlassModalShell';
 
 const INK_COLORS = ['#0F172A', '#1D4ED8', '#0284C7', '#BE123C'];
 
@@ -42,6 +43,7 @@ export const SignatureStudioModal: React.FC = () => {
   const activeModal = useWorkspaceStore((s) => s.activeModal);
   const setActiveModal = useWorkspaceStore((s) => s.setActiveModal);
   const savedSignatures = useWorkspaceStore((s) => s.savedSignatures);
+  const authorName = useWorkspaceStore((s) => s.authorName);
   const saveSignatureToVault = useWorkspaceStore((s) => s.saveSignatureToVault);
   const deleteSignatureFromVault = useWorkspaceStore((s) => s.deleteSignatureFromVault);
   const setActiveSignatureToPlace = useWorkspaceStore((s) => s.setActiveSignatureToPlace);
@@ -50,8 +52,8 @@ export const SignatureStudioModal: React.FC = () => {
 
   const [tab, setTab] = useState<'draw' | 'type' | 'image' | 'pkcs7'>('draw');
   const [inkColor, setInkColor] = useState('#0F172A');
-  const [signerName, setSignerName] = useState('Nguyễn Minh Khôi');
-  const [typedText, setTypedText] = useState('Nguyen Minh Khoi');
+  const [signerName, setSignerName] = useState(() => (authorName !== 'MinPDF User' ? authorName : ''));
+  const [typedText, setTypedText] = useState(() => (authorName !== 'MinPDF User' ? authorName : ''));
   const [typedFont, setTypedFont] = useState<FontFamilyChoice>('__signature_script__');
   const [showTimestamp, setShowTimestamp] = useState(true);
   const [removeBg, setRemoveBg] = useState(true);
@@ -67,12 +69,14 @@ export const SignatureStudioModal: React.FC = () => {
   const [subFilter, setSubFilter] = useState<'ETSI.CAdES.detached' | 'adbe.pkcs7.detached'>(
     'ETSI.CAdES.detached'
   );
-  const [signReason, setSignReason] = useState('Approved & Certified');
+  const [signReason, setSignReason] = useState(
+    lang === 'vi' ? 'Phê duyệt & Xác nhận tài liệu' : 'Approved & Certified'
+  );
   const [signLocation, setSignLocation] = useState('Vietnam');
   const [signContact, setSignContact] = useState('');
   const [includeVisualSeal, setIncludeVisualSeal] = useState(true);
-  const [genOrg, setGenOrg] = useState('MinPDF Studio');
-  const [genPass, setGenPass] = useState('minpdf2026');
+  const [genOrg, setGenOrg] = useState('');
+  const [genPass, setGenPass] = useState('');
   const [genAlgorithm, setGenAlgorithm] = useState<SigningKeyAlgorithm>(() =>
     getPlatformBridge().isDesktop ? 'ecdsaP256' : 'rsa2048'
   );
@@ -82,8 +86,18 @@ export const SignatureStudioModal: React.FC = () => {
   const drawingRef = useRef(false);
   const lastPtRef = useRef<{ x: number; y: number } | null>(null);
 
+  // P2-10: Clear sensitive PKCS#12 buffer & passphrases when closing modal
   useEffect(() => {
-    if (activeModal === 'signature' && tab === 'draw') {
+    if (activeModal !== 'signature') {
+      setP12Bytes(null);
+      setP12Name('');
+      setP12Password('');
+      setCertInfo(null);
+      setCertError('');
+      setGenPass('');
+      return;
+    }
+    if (tab === 'draw') {
       const c = canvasRef.current;
       if (c) {
         const ctx = c.getContext('2d');
@@ -179,7 +193,7 @@ export const SignatureStudioModal: React.FC = () => {
 
   const handleSaveAndPlace = (placeImmediately: boolean) => {
     if (tab === 'pkcs7') return;
-    let dataUrl = '';
+    let dataUrl: string;
     if (tab === 'draw') {
       if (!hasStroke || !canvasRef.current) return;
       dataUrl = canvasRef.current.toDataURL('image/png');
@@ -252,11 +266,19 @@ export const SignatureStudioModal: React.FC = () => {
   };
 
   const handleGenerateSelfSignedP12 = async () => {
+    const pwd = genPass.trim();
+    if (pwd.length < 6) {
+      setCertError(
+        lang === 'vi'
+          ? 'Vui lòng nhập mật khẩu bảo vệ tệp .p12 tối thiểu 6 ký tự.'
+          : 'Please enter a .p12 passphrase of at least 6 characters.'
+      );
+      return;
+    }
     setSigningBusy(true);
     setCertError('');
     await new Promise((r) => setTimeout(r, 15));
     try {
-      const pwd = genPass.trim() || 'minpdf2026';
       const { p12Bytes: generated, info } = await generateSelfSignedPkcs12Async({
         commonName: signerName.trim() || 'MinPDF Signer',
         organization: genOrg.trim() || 'MinPDF Studio',
@@ -284,12 +306,16 @@ export const SignatureStudioModal: React.FC = () => {
 
   const handleDownloadGeneratedP12 = async () => {
     if (!p12Bytes) return;
-    await getPlatformBridge().saveBinaryFile(
-      p12Name || 'minpdf_certificate.p12',
-      p12Bytes,
-      'application/x-pkcs12'
-    );
-    pushToast(t.notifications.savedSuccess, 'emerald');
+    try {
+      const saved = await getPlatformBridge().saveBinaryFile(
+        p12Name || 'minpdf_certificate.p12',
+        p12Bytes,
+        'application/x-pkcs12'
+      );
+      if (saved) pushToast(t.notifications.savedSuccess, 'emerald');
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : String(err), 'rose');
+    }
   };
 
   const handleSignPdfCryptographically = async () => {
@@ -320,13 +346,16 @@ export const SignatureStudioModal: React.FC = () => {
       const outName = activeTab.name.replace(/\.pdf$/i, '') + '_signed.pdf';
       const saveRes = await getPlatformBridge().savePdfAs(outName, signedBytes);
       if (saveRes.success) {
-        await openPdfSourceAsTab({
-          name: saveRes.fileName || outName,
-          filePath: saveRes.filePath,
-          fileHandle: saveRes.fileHandle,
-          bytes: signedBytes,
-          lastModified: Date.now(),
-        });
+        await openPdfSourceAsTab(
+          {
+            name: saveRes.fileName || outName,
+            filePath: saveRes.filePath,
+            fileHandle: saveRes.fileHandle,
+            bytes: signedBytes,
+            lastModified: Date.now(),
+          },
+          activeTab.password
+        );
         pushToast(
           lang === 'vi'
             ? `Đã ký số mật mã (${subFilter === 'ETSI.CAdES.detached' ? 'PAdES-B-B' : 'PKCS#7'}) thành công`
@@ -344,14 +373,13 @@ export const SignatureStudioModal: React.FC = () => {
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 bg-[var(--surface-backdrop)] backdrop-blur-md flex items-center justify-center p-6"
-      onClick={() => setActiveModal(null)}
+    <GlassModalShell
+      open={activeModal === 'signature'}
+      onClose={() => setActiveModal(null)}
+      ariaLabel={t.signature.title}
+      maxWidthClass="max-w-4xl"
+      containerClassName="max-h-[88vh] rounded-[26px] flex flex-col"
     >
-      <div
-        className="glass-modal w-full max-w-4xl max-h-[88vh] rounded-[26px] flex flex-col overflow-hidden animate-glass-in"
-        onClick={(e) => e.stopPropagation()}
-      >
         <div className="px-5 py-4 border-b border-white/[0.07] flex items-center justify-between">
           <div className="flex items-center gap-3">
             <div className="w-9 h-9 rounded-xl bg-white/[0.045] border border-white/[0.09] flex items-center justify-center">
@@ -833,7 +861,6 @@ export const SignatureStudioModal: React.FC = () => {
             </div>
           </div>
         </div>
-      </div>
-    </div>
+    </GlassModalShell>
   );
 };

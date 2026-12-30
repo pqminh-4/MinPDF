@@ -134,9 +134,12 @@ export function sampleTextForegroundHexFromCanvas(
   if (!ctx) return '#0F172A';
   try {
     const clean = bgHex.replace('#', '');
-    const bgR = parseInt(clean.slice(0, 2), 16) || 255;
-    const bgG = parseInt(clean.slice(2, 4), 16) || 255;
-    const bgB = parseInt(clean.slice(4, 6), 16) || 255;
+    const parsedR = parseInt(clean.slice(0, 2), 16);
+    const parsedG = parseInt(clean.slice(2, 4), 16);
+    const parsedB = parseInt(clean.slice(4, 6), 16);
+    const bgR = Number.isNaN(parsedR) ? 255 : parsedR;
+    const bgG = Number.isNaN(parsedG) ? 255 : parsedG;
+    const bgB = Number.isNaN(parsedB) ? 255 : parsedB;
 
     const x0 = Math.max(0, Math.floor(rect.x * canvas.width));
     const y0 = Math.max(0, Math.floor(rect.y * canvas.height));

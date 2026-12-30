@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   CopyPlus,
   FileInput,
@@ -22,83 +22,11 @@ import {
   getOrLoadPdfProxy,
   openPdfSourceAsTab,
 } from '@/services/pdf/documentActions';
-import { loadPdfDocument } from '@/services/pdf/pdfRenderService';
 import { serializeEditedPdf } from '@/services/pdf/pdfSerializer';
+import { LazyPdfThumbnail } from '@/components/common/LazyPdfThumbnail';
+import { GlassModalShell } from '@/components/common/GlassModalShell';
 import { getPlatformBridge } from '@/services/platform/platformBridge';
 import type { DocumentEditsSnapshot, PageDescriptor } from '@/types/pdf';
-
-const GridPagePreview: React.FC<{
-  pdfDoc: PDFDocumentProxy | null;
-  pageDesc: PageDescriptor;
-}> = ({ pdfDoc, pageDesc }) => {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    let tempDoc: PDFDocumentProxy | null = null;
-    const render = async () => {
-      const canvas = canvasRef.current;
-      if (!canvas) return;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return;
-
-      let docToUse = pdfDoc;
-      let pageIndex = pageDesc.sourcePageIndex;
-
-      if (pageDesc.externalPdfBase64 && pageDesc.externalSourcePageIndex) {
-        try {
-          const bin = atob(pageDesc.externalPdfBase64);
-          const arr = new Uint8Array(bin.length);
-          for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
-          tempDoc = await loadPdfDocument(arr);
-          docToUse = tempDoc;
-          pageIndex = pageDesc.externalSourcePageIndex;
-        } catch {
-          docToUse = null;
-        }
-      }
-
-      if (!docToUse || pageIndex === null) {
-        canvas.width = 160;
-        canvas.height = 224;
-        ctx.fillStyle = '#FFFFFF';
-        ctx.fillRect(0, 0, 160, 224);
-        ctx.fillStyle = '#94A3B8';
-        ctx.font = '12px sans-serif';
-        ctx.fillText('Blank Page', 48, 114);
-        return;
-      }
-
-      try {
-        const page = await docToUse.getPage(pageIndex);
-        if (cancelled) return;
-        const rot = (((page.rotate + pageDesc.rotationDelta) % 360) + 360) % 360;
-        const base = page.getViewport({ scale: 1, rotation: rot });
-        const vp = page.getViewport({ scale: 180 / Math.max(base.width, 1), rotation: rot });
-        canvas.width = Math.round(vp.width);
-        canvas.height = Math.round(vp.height);
-        ctx.fillStyle = '#FFFFFF';
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-        await page.render({ canvasContext: ctx, viewport: vp }).promise;
-      } catch {
-        // ignore cancel
-      }
-    };
-    render();
-    return () => {
-      cancelled = true;
-      tempDoc?.destroy().catch(() => {});
-    };
-  }, [
-    pdfDoc,
-    pageDesc.sourcePageIndex,
-    pageDesc.externalPdfBase64,
-    pageDesc.externalSourcePageIndex,
-    pageDesc.rotationDelta,
-  ]);
-
-  return <canvas ref={canvasRef} className="w-full h-auto rounded-lg bg-white block" />;
-};
 
 export const PageOrganizerModal: React.FC = () => {
   const { t, lang } = useTranslation();
@@ -113,6 +41,12 @@ export const PageOrganizerModal: React.FC = () => {
   const [lastClickedIdx, setLastClickedIdx] = useState<number | null>(null);
   const [dragIdx, setDragIdx] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
+
+  // P2-11: Clear page selection when switching active tab or closing modal
+  useEffect(() => {
+    setSelectedUids(new Set());
+    setLastClickedIdx(null);
+  }, [activeTab?.id, activeModal]);
 
   useEffect(() => {
     if (activeModal !== 'organizer' || !activeTab) return;
@@ -256,11 +190,14 @@ export const PageOrganizerModal: React.FC = () => {
       const extractedBytes = await serializeEditedPdf(activeTab.bytes, clonedEdits, {
         password: activeTab.password,
       });
-      await openPdfSourceAsTab({
-        name: `${activeTab.name.replace(/\.pdf$/i, '')}_extracted.pdf`,
-        bytes: extractedBytes,
-        lastModified: Date.now(),
-      });
+      await openPdfSourceAsTab(
+        {
+          name: `${activeTab.name.replace(/\.pdf$/i, '')}_extracted.pdf`,
+          bytes: extractedBytes,
+          lastModified: Date.now(),
+        },
+        activeTab.password
+      );
       setActiveModal(null);
       pushToast(t.notifications.splitDone, 'emerald');
     } catch (err) {
@@ -285,14 +222,13 @@ export const PageOrganizerModal: React.FC = () => {
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 bg-[var(--surface-backdrop)] backdrop-blur-md flex items-center justify-center p-6"
-      onClick={() => setActiveModal(null)}
+    <GlassModalShell
+      open={activeModal === 'organizer'}
+      onClose={() => setActiveModal(null)}
+      ariaLabel={t.organizer.title}
+      maxWidthClass="max-w-5xl"
+      containerClassName="h-[82vh] rounded-[26px] flex flex-col"
     >
-      <div
-        className="glass-modal w-full max-w-5xl h-[82vh] rounded-[26px] flex flex-col overflow-hidden animate-glass-in"
-        onClick={(e) => e.stopPropagation()}
-      >
         <div className="px-5 py-4 border-b border-white/[0.07] flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <div className="w-9 h-9 rounded-xl bg-white/[0.045] border border-white/[0.09] flex items-center justify-center">
@@ -391,7 +327,13 @@ export const PageOrganizerModal: React.FC = () => {
                     : 'bg-[var(--surface-card)] border-[var(--border-hairline)] hover:border-[var(--border-accent)]'
                 }`}
               >
-                <GridPagePreview pdfDoc={pdfDoc} pageDesc={desc} />
+                <LazyPdfThumbnail
+                  tabId={activeTab.id}
+                  pdfDoc={pdfDoc}
+                  pageDesc={desc}
+                  targetWidth={176}
+                  blankLabel={lang === 'vi' ? 'Trang trắng' : 'Blank'}
+                />
                 <div className="mt-2 flex items-center justify-between text-xs px-1">
                   <span className="font-mono text-[var(--chrome-platinum)]">
                     {t.app.page} {idx + 1}
@@ -406,7 +348,6 @@ export const PageOrganizerModal: React.FC = () => {
             );
           })}
         </div>
-      </div>
-    </div>
+    </GlassModalShell>
   );
 };

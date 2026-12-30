@@ -64,7 +64,7 @@ pub fn unpack_binary_buffers(raw: &[u8]) -> Result<Vec<Vec<u8>>, String> {
 }
 
 /// Packs multiple binary buffers into `[u32 count][u32 len_0][bytes_0]...` little-endian format.
-pub fn pack_binary_buffers(buffers: &[Vec<u8>]) -> Vec<u8> {
+pub fn pack_binary_buffers(buffers: &[Vec<u8>]) -> Result<Vec<u8>, String> {
     minpdf_core::pack_binary_buffers(buffers)
 }
 
@@ -78,7 +78,7 @@ mod tests {
         assert_eq!(String::from_utf8(decoded).unwrap(), "Hello MinPDF!");
 
         let items = vec![b"%PDF-A".to_vec(), b"%PDF-BBBB".to_vec()];
-        let packed = pack_binary_buffers(&items);
+        let packed = pack_binary_buffers(&items).expect("pack");
         let unpacked = unpack_binary_buffers(&packed).expect("unpack");
         assert_eq!(unpacked, items);
     }

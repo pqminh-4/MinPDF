@@ -18,12 +18,16 @@ describe('MinPDF Signed Auto-Updater Logic', () => {
     });
   });
 
-  it('compares SemVer version strings accurately', () => {
+  it('compares SemVer 2.0.0 version strings and prereleases accurately', () => {
     expect(compareSemver('1.1.1', '1.1.2')).toBe(-1);
     expect(compareSemver('v1.1.9', '1.2.0')).toBe(-1);
     expect(compareSemver('1.2.0', 'v1.2.0')).toBe(0);
     expect(compareSemver('2.0.0', '1.9.9')).toBe(1);
-    expect(compareSemver('1.1.2-beta.1', '1.1.2')).toBe(0);
+    expect(compareSemver('1.1.2-beta.1', '1.1.2')).toBe(-1);
+    expect(compareSemver('3.3.0-rc.1', '3.3.0')).toBe(-1);
+    expect(compareSemver('3.3.0', '3.3.0-rc.1')).toBe(1);
+    expect(compareSemver('3.3.0-alpha.2', '3.3.0-alpha.10')).toBe(-1);
+    expect(compareSemver('3.3.0-alpha.1', '3.3.0-beta.1')).toBe(-1);
   });
 
   it('skips an available update version cleanly and dismisses the modal', () => {

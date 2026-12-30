@@ -187,6 +187,10 @@ export function createWebAdapter(): PlatformBridge {
       throw new Error('Direct disk path loading is only available in the Tauri Desktop app.');
     },
 
+    async statFileMtime(): Promise<number | null> {
+      return null;
+    },
+
     async getStartupFiles(): Promise<string[]> {
       return [];
     },
@@ -247,10 +251,15 @@ export function createWebAdapter(): PlatformBridge {
       return true;
     },
 
-    async mergePdfsNative(fileBuffers: Uint8Array[]): Promise<Uint8Array> {
+    async mergePdfsNative(
+      fileBuffers: Uint8Array[],
+      passwords?: Array<string | null>
+    ): Promise<Uint8Array> {
       const merged = await PDFDocument.create();
-      for (const buf of fileBuffers) {
-        const src = await PDFDocument.load(buf, { ignoreEncryption: true });
+      for (let i = 0; i < fileBuffers.length; i++) {
+        const buf = fileBuffers[i];
+        const pwd = passwords?.[i] || undefined;
+        const src = await PDFDocument.load(buf, loadPdfOpts(pwd));
         const copied = await merged.copyPages(src, src.getPageIndices());
         copied.forEach((p) => merged.addPage(p));
       }
@@ -388,17 +397,17 @@ export function createWebAdapter(): PlatformBridge {
     async updateMetadata(bytes, meta, password): Promise<Uint8Array> {
       const doc = await PDFDocument.load(bytes, loadPdfOpts(password));
       const wasEncrypted = stripEncryptionTrailer(doc);
-      doc.setTitle(meta.title);
-      doc.setAuthor(meta.author);
-      doc.setSubject(meta.subject);
+      doc.setTitle(meta.title ?? '');
+      doc.setAuthor(meta.author ?? '');
+      doc.setSubject(meta.subject ?? '');
       doc.setKeywords(
-        meta.keywords
+        (meta.keywords ?? '')
           .split(',')
           .map((k) => k.trim())
           .filter(Boolean)
       );
-      doc.setCreator(meta.creator || 'MinPDF');
-      doc.setProducer(meta.producer || 'MinPDF Editorial Studio');
+      doc.setCreator(meta.creator ?? '');
+      doc.setProducer(meta.producer ?? '');
       if (wasEncrypted && password) {
         await doc.encrypt({ userPassword: password, ownerPassword: password });
       }
@@ -435,6 +444,10 @@ export function createWebAdapter(): PlatformBridge {
     },
 
     async readAnnotationsNative() {
+      return null;
+    },
+
+    async applyAnnotationsNative() {
       return null;
     },
 
@@ -520,6 +533,9 @@ export function createWebAdapter(): PlatformBridge {
 
     async windowMinimize() {},
     async windowToggleMaximize() {},
+    async windowIsMaximized() {
+      return false;
+    },
     async windowClose() {},
     async windowStartDragging() {},
     async windowSetFullscreen(fullscreen: boolean) {
@@ -532,6 +548,12 @@ export function createWebAdapter(): PlatformBridge {
       } catch {
         // Fullscreen may require user gesture or be restricted in embedded preview
       }
+    },
+
+    async openExternalUrl(url: string) {
+      const trimmed = url.trim();
+      if (!/^(https?:|mailto:)/i.test(trimmed)) return;
+      window.open(trimmed, '_blank', 'noopener,noreferrer');
     },
   };
 }

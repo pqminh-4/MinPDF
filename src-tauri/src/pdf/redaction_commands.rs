@@ -59,10 +59,14 @@ struct SanitizeParams {
 }
 
 #[tauri::command]
-pub fn sanitize_redacted_pdf_native(request: Request<'_>) -> Result<Response, String> {
+pub async fn sanitize_redacted_pdf_native(request: Request<'_>) -> Result<Response, String> {
     let params: SanitizeParams = extract_header_params(&request)?;
-    let bytes = extract_raw_body(&request)?;
-    let out = sanitize_redacted_pdf_with_password(bytes, &params.regions, params.password.as_deref())?;
+    let bytes = extract_raw_body(&request)?.to_vec();
+    let out = tauri::async_runtime::spawn_blocking(move || {
+        sanitize_redacted_pdf_with_password(&bytes, &params.regions, params.password.as_deref())
+    })
+    .await
+    .map_err(|e| format!("sanitize_redacted_pdf_native task failed: {e}"))??;
     Ok(Response::new(out))
 }
 

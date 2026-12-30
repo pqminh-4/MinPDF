@@ -20,6 +20,7 @@ import {
   Save,
   ScanText,
   Search,
+  Settings,
   Sparkles,
   Sun,
 } from 'lucide-react';
@@ -28,7 +29,7 @@ import { useUpdateStore } from '@/stores/useUpdateStore';
 import { useTranslation } from '@/i18n/useTranslation';
 import { getPlatformBridge } from '@/services/platform/platformBridge';
 import {
-  openPdfSourceAsTab,
+  openPdfWithFeedback,
   openSampleDocument,
   printActiveDocument,
   saveActiveTab,
@@ -114,10 +115,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         run: async () => {
           const files = await getPlatformBridge().openPdfDialog(true);
           for (const f of files) {
-            const res = await openPdfSourceAsTab(f);
-            if (!res.ok && res.needsPassword) {
-              onPasswordPrompt(f);
-            }
+            await openPdfWithFeedback(f, onPasswordPrompt);
           }
         },
       },
@@ -294,6 +292,15 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     }
 
     items.push({
+      id: 'settings',
+      label: lang === 'vi' ? 'Cài Đặt Ứng Dụng MinPDF' : 'Application Settings',
+      keywords: 'settings preferences cai dat tuy chon autosave session',
+      shortcut: 'Ctrl+,',
+      icon: <Settings className="w-4 h-4 text-[var(--accent-primary)]" />,
+      run: () => setActiveModal('settings'),
+    });
+
+    items.push({
       id: 'shortcuts-help',
       label: lang === 'vi' ? 'Bảng Phím Tắt MinPDF Studio' : 'Keyboard Shortcuts Cheat Sheet',
       keywords: 'shortcuts hotkeys keyboard phim tat huong dan help',
@@ -321,6 +328,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     return items;
   }, [
     activeTab,
+    checkForUpdates,
     lang,
     onPasswordPrompt,
     paperTheme,
@@ -373,6 +381,9 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       onClick={() => setOpen(false)}
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={t.app.commandPalette}
         className="glass-modal w-full max-w-xl rounded-[24px] overflow-hidden animate-glass-in"
         onClick={(e) => e.stopPropagation()}
       >
@@ -405,9 +416,9 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                 ? 'Gõ tên lệnh, hoặc :12 để nhảy nhanh tới trang 12...'
                 : 'Type a command, or :12 to jump to page 12...'
             }
-            className="w-full bg-transparent text-sm text-[#F8FAFC] placeholder:text-[#64748B] focus:outline-none"
+            className="w-full bg-transparent text-sm text-[var(--chrome-platinum)] placeholder:text-[var(--chrome-muted)] focus:outline-none"
           />
-          <kbd className="text-[10px] font-mono px-1.5 py-0.5 rounded-md bg-white/[0.05] border border-white/[0.08] text-[#94A3B8]">
+          <kbd className="text-[10px] font-mono px-1.5 py-0.5 rounded-md bg-[var(--surface-subtle)] border border-[var(--border-hairline)] text-[var(--chrome-secondary)]">
             ESC
           </kbd>
         </div>
@@ -423,6 +434,12 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
               </span>
               <span className="text-xs font-mono text-[var(--accent-primary)]">Enter ↵</span>
             </button>
+          ) : filtered.length === 0 ? (
+            <div className="py-8 px-4 text-center text-xs text-[var(--chrome-muted)]">
+              {lang === 'vi'
+                ? `Không tìm thấy lệnh khớp với "${query.trim()}"`
+                : `No commands match "${query.trim()}"`}
+            </div>
           ) : (
             filtered.map((cmd, idx) => (
               <button

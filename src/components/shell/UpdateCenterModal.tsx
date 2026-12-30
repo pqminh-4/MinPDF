@@ -12,8 +12,10 @@ import {
   X,
 } from 'lucide-react';
 import { useUpdateStore } from '@/stores/useUpdateStore';
+import { getPlatformBridge } from '@/services/platform/platformBridge';
 import { useTranslation } from '@/i18n/useTranslation';
 import { MinPdfLogo } from '@/components/brand/MinPdfLogo';
+import { GlassModalShell } from '@/components/common/GlassModalShell';
 
 function formatMb(bytes: number): string {
   if (!bytes || bytes <= 0) return '0 MB';
@@ -53,14 +55,17 @@ export const UpdateCenterModal: React.FC = () => {
     : null;
 
   return (
-    <div
-      className="fixed inset-0 z-50 bg-[var(--surface-backdrop)] backdrop-blur-md flex items-center justify-center p-6"
-      onClick={() => !isBusy && closeUpdateModal()}
+    <GlassModalShell
+      open={modalOpen}
+      onClose={() => {
+        if (!isBusy) closeUpdateModal();
+      }}
+      closeOnBackdrop={!isBusy}
+      closeOnEscape={!isBusy}
+      ariaLabel={t.updater.title}
+      maxWidthClass="max-w-lg"
+      containerClassName="rounded-[26px]"
     >
-      <div
-        className="glass-modal w-full max-w-lg rounded-[26px] overflow-hidden animate-glass-in"
-        onClick={(e) => e.stopPropagation()}
-      >
         {/* Header */}
         <div className="px-5 py-4 border-b border-white/[0.07] flex items-center justify-between">
           <div className="flex items-center gap-3">
@@ -108,15 +113,14 @@ export const UpdateCenterModal: React.FC = () => {
                   <RefreshCw className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
                   <span>{t.updater.checkAgain}</span>
                 </button>
-                <a
-                  href={releaseUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
+                <button
+                  type="button"
+                  onClick={() => void getPlatformBridge().openExternalUrl(releaseUrl)}
                   className="glass-pill-btn px-3.5 py-2 rounded-xl text-xs"
                 >
                   <ExternalLink className="w-3.5 h-3.5 text-[var(--accent-secondary)]" />
                   <span>GitHub Releases</span>
-                </a>
+                </button>
               </div>
             </div>
           )}
@@ -139,15 +143,14 @@ export const UpdateCenterModal: React.FC = () => {
                   <RefreshCw className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
                   <span>{t.updater.checkAgain}</span>
                 </button>
-                <a
-                  href={releaseUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
+                <button
+                  type="button"
+                  onClick={() => void getPlatformBridge().openExternalUrl(releaseUrl)}
                   className="glass-pill-btn px-3.5 py-2 rounded-xl text-xs"
                 >
                   <ExternalLink className="w-3.5 h-3.5 text-[var(--accent-secondary)]" />
                   <span>{t.updater.openGithub}</span>
-                </a>
+                </button>
               </div>
             </div>
           )}
@@ -257,7 +260,6 @@ export const UpdateCenterModal: React.FC = () => {
             </>
           )}
         </div>
-      </div>
-    </div>
+    </GlassModalShell>
   );
 };

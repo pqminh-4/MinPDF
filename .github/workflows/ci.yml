@@ -46,9 +46,10 @@ jobs:
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Verify Frontend (Vitest + TypeScript + Vite Build)
+      - name: Verify Frontend (ESLint + Vitest + TypeScript + Vite Build)
         shell: pwsh
         run: |
+          pnpm run lint
           pnpm run test:run
           pnpm run build
 

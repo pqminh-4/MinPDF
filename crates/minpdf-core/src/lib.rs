@@ -55,16 +55,18 @@ pub fn unpack_binary_buffers(raw: &[u8]) -> Result<Vec<Vec<u8>>, String> {
     Ok(buffers)
 }
 
-/// Packs multiple binary buffers into `[u32 count][u32 len_0][bytes_0]...` little-endian format.
-pub fn pack_binary_buffers(buffers: &[Vec<u8>]) -> Vec<u8> {
-    let count_u32 = u32::try_from(buffers.len()).expect("buffer count exceeds u32::MAX");
+/// Packs multiple binary buffers into `[u32 count][u32 len_0][bytes_0]...` little-endian format (`P3-03`: fallible without panic).
+pub fn pack_binary_buffers(buffers: &[Vec<u8>]) -> Result<Vec<u8>, String> {
+    let count_u32 = u32::try_from(buffers.len())
+        .map_err(|_| "Binary bundle entry count exceeds u32::MAX".to_string())?;
     let mut total_size: usize = 4;
     for b in buffers {
-        let _ = u32::try_from(b.len()).expect("buffer length exceeds u32::MAX");
+        let _ = u32::try_from(b.len())
+            .map_err(|_| "Binary bundle item length exceeds u32::MAX".to_string())?;
         total_size = total_size
             .checked_add(4)
             .and_then(|n| n.checked_add(b.len()))
-            .expect("packed binary bundle size overflow");
+            .ok_or_else(|| "Packed binary bundle size overflow".to_string())?;
     }
     let mut out = Vec::with_capacity(total_size);
     out.extend_from_slice(&count_u32.to_le_bytes());
@@ -72,7 +74,7 @@ pub fn pack_binary_buffers(buffers: &[Vec<u8>]) -> Vec<u8> {
         out.extend_from_slice(&(buf.len() as u32).to_le_bytes());
         out.extend_from_slice(buf);
     }
-    out
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -85,7 +87,7 @@ mod tests {
         assert!(unpack_binary_buffers(&[0xFF, 0xFF, 0xFF, 0xFF]).is_err());
         assert!(unpack_binary_buffers(&[1, 0, 0]).is_err());
 
-        let packed = pack_binary_buffers(&[b"hello".to_vec(), b"world".to_vec()]);
+        let packed = pack_binary_buffers(&[b"hello".to_vec(), b"world".to_vec()]).unwrap();
         let unpacked = unpack_binary_buffers(&packed).unwrap();
         assert_eq!(unpacked, vec![b"hello".to_vec(), b"world".to_vec()]);
 

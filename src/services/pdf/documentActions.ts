@@ -1,4 +1,3 @@
-import JSZip from 'jszip';
 import { PDFDocument } from '@cantoo/pdf-lib';
 import type { PDFDocumentProxy } from 'pdfjs-dist/types/src/display/api';
 import {
@@ -19,6 +18,10 @@ import {
   registerTabCloseListener,
   useWorkspaceStore,
 } from '@/stores/useWorkspaceStore';
+import {
+  clearAutosaveDraft,
+  loadAutosaveDraft,
+} from '@/services/storage/autosaveService';
 import type { AnnotationKind, OpenDocumentTab, PageDescriptor, PdfAnnotation } from '@/types/pdf';
 import { translations } from '@/i18n/translations';
 
@@ -58,7 +61,7 @@ function mapNativeAnnotations(
 ): PdfAnnotation[] {
   const mapped: PdfAnnotation[] = [];
   for (const item of items) {
-    let kind: AnnotationKind | null = null;
+    let kind: AnnotationKind | null;
     let measureKind: PdfAnnotation['measureKind'];
     switch (item.kind) {
       case 'highlight':
@@ -142,6 +145,7 @@ function mapNativeAnnotations(
         createdAt: r.createdAt || new Date().toISOString(),
       })),
       isNativeImported: true,
+      nativeObjNum: item.nativeObjNum ?? undefined,
     });
   }
   return mapped;
@@ -193,6 +197,7 @@ export async function openPdfSourceAsTab(
     );
     edits.annotations = nativeAnnotations;
 
+    const initialZoom = useWorkspaceStore.getState().defaultZoom || 1.15;
     const tab: OpenDocumentTab = {
       id: tabId,
       name: source.name,
@@ -202,11 +207,12 @@ export async function openPdfSourceAsTab(
       byteVersion: 1,
       pageCount: pages.length,
       currentPage: 1,
-      zoom: 1.15,
+      zoom: initialZoom,
       viewRotation: 0,
       isDirty: false,
       savedRevision: 0,
       currentRevision: 0,
+      diskLastModified: source.lastModified,
       password,
       edits,
       undoStack: [],
@@ -214,6 +220,41 @@ export async function openPdfSourceAsTab(
     };
     proxyCache.set(`${tabId}:1`, doc);
     useWorkspaceStore.getState().openDocumentTab(tab);
+
+    // P1-13: Offer crash-recovery draft restore if a newer autosave draft exists in IndexedDB
+    const stNow = useWorkspaceStore.getState();
+    if (stNow.autosaveEnabled) {
+      void loadAutosaveDraft(tab).then(async (draft) => {
+        if (!draft) return;
+        const fileMtime = source.lastModified ?? 0;
+        if (draft.savedAt <= fileMtime) {
+          await clearAutosaveDraft(tab);
+          return;
+        }
+        const savedAtLabel = new Date(draft.savedAt).toLocaleString(
+          stNow.language === 'vi' ? 'vi-VN' : 'en-US'
+        );
+        const promptMsg =
+          stNow.language === 'vi'
+            ? `Tìm thấy bản nháp chỉnh sửa chưa lưu cho "${tab.name}" (lúc ${savedAtLabel}).\n\nBạn có muốn khôi phục các chỉnh sửa này không?`
+            : `Found an unsaved recovery draft for "${tab.name}" (from ${savedAtLabel}).\n\nWould you like to restore these edits?`;
+        const restore = await bridge.confirmDialog(promptMsg, 'MinPDF');
+        if (restore) {
+          useWorkspaceStore.getState().restoreTabEditsFromDraft(tabId, draft.edits);
+          useWorkspaceStore
+            .getState()
+            .pushToast(
+              stNow.language === 'vi'
+                ? 'Đã khôi phục bản nháp chỉnh sửa'
+                : 'Restored autosave recovery draft',
+              'emerald'
+            );
+        } else {
+          await clearAutosaveDraft(tab);
+        }
+      });
+    }
+
     return { ok: true, tabId };
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
@@ -222,6 +263,26 @@ export async function openPdfSourceAsTab(
       (err as { name?: string })?.name === 'PasswordException';
     return { ok: false, needsPassword: isPasswordError, error: msg };
   }
+}
+
+export async function openPdfWithFeedback(
+  source: OpenedPdfSource,
+  onPasswordPrompt?: (source: OpenedPdfSource) => void,
+  password?: string
+): Promise<boolean> {
+  const res = await openPdfSourceAsTab(source, password);
+  if (res.ok) return true;
+  if (res.needsPassword && onPasswordPrompt) {
+    onPasswordPrompt(source);
+    return false;
+  }
+  const st = useWorkspaceStore.getState();
+  const prefix =
+    st.language === 'vi'
+      ? `Không thể mở "${source.name}"`
+      : `Unable to open "${source.name}"`;
+  st.pushToast(`${prefix}: ${res.error || ''}`, 'rose');
+  return false;
 }
 
 export async function openSampleDocument() {
@@ -243,16 +304,31 @@ export async function reloadTabWithNewBytes(
     password?: string | null;
     resetEdits?: boolean;
     markClean?: boolean;
+    isEncryptedOverride?: boolean;
+    diskLastModified?: number;
   }
 ) {
   const store = useWorkspaceStore.getState();
   const tab = store.tabs.find((t) => t.id === tabId);
   if (!tab) return;
+  const bridge = getPlatformBridge();
   const effectivePassword =
     opts?.password === null ? undefined : opts?.password ?? tab.password;
 
   const freshDoc = await loadPdfDocument(newBytes, effectivePassword);
-  const freshPages = await extractPageDescriptors(freshDoc);
+  const [freshPages, rustAnnots] = await Promise.all([
+    extractPageDescriptors(freshDoc),
+    opts?.resetEdits !== false && bridge.isDesktop
+      ? bridge.readAnnotationsNative(newBytes, effectivePassword).catch(() => null)
+      : Promise.resolve(null),
+  ]);
+  const reloadedAnnotations =
+    opts?.resetEdits !== false
+      ? rustAnnots !== null
+        ? mapNativeAnnotations(rustAnnots, freshPages)
+        : await extractNativeAnnotations(freshDoc, freshPages)
+      : undefined;
+
   const nextVersion = tab.byteVersion + 1;
   const nextKey = `${tab.id}:${nextVersion}`;
   evictTabProxy(tab.id, nextKey);
@@ -265,7 +341,10 @@ export async function reloadTabWithNewBytes(
     password: opts?.password,
     resetEdits: opts?.resetEdits ?? true,
     newPages: freshPages,
+    newAnnotations: reloadedAnnotations,
     markClean: opts?.markClean ?? true,
+    isEncryptedOverride: opts?.isEncryptedOverride,
+    diskLastModified: opts?.diskLastModified,
   });
 }
 
@@ -274,23 +353,37 @@ export async function saveActiveTab(saveAs = false): Promise<boolean> {
   const tab = store.tabs.find((t) => t.id === store.activeTabId);
   if (!tab) return false;
   const t = translations[store.language];
+  const bridge = getPlatformBridge();
 
-  // Warn user if there are unapplied redaction marks so they don't lose them silently on normal Save
+  // P1-13: Detect external modification on disk before overwriting in-place
+  if (!saveAs && tab.filePath && tab.diskLastModified && bridge.isDesktop) {
+    const currentMtime = await bridge.statFileMtime(tab.filePath).catch(() => null);
+    if (currentMtime && currentMtime > tab.diskLastModified + 1500) {
+      const overwriteMsg =
+        store.language === 'vi'
+          ? `Tệp "${tab.name}" đã bị thay đổi bên ngoài kể từ lúc bạn mở.\n\nNhấn OK để ghi đè lên tệp hiện tại, hoặc Cancel để hủy lưu (bạn có thể dùng "Lưu thành..." để giữ bản cũ).`
+          : `"${tab.name}" was modified externally on disk since you opened it.\n\nClick OK to overwrite it, or Cancel to abort (use "Save As..." to keep the external copy).`;
+      const proceed = await bridge.confirmDialog(overwriteMsg, 'MinPDF');
+      if (!proceed) return false;
+    }
+  }
+
+  // Warn user if there are unapplied redaction marks so they don't lose them silently on normal Save (`P1-17`: native dialog)
   let applyRedactionsOnSave = false;
-  if (tab.edits.redactions.length > 0 && typeof window !== 'undefined' && typeof window.confirm === 'function') {
+  if (tab.edits.redactions.length > 0) {
     const msg =
       store.language === 'vi'
         ? `Tài liệu đang có ${tab.edits.redactions.length} vùng Redaction chưa áp dụng vĩnh viễn.\n\nNhấn OK để đốt cứng & xóa vĩnh viễn các vùng Redaction này vào tệp lưu, hoặc Cancel để lưu bình thường (giữ nguyên các vùng che chờ áp dụng).`
         : `This document has ${tab.edits.redactions.length} pending redaction marks.\n\nClick OK to permanently burn & purge them into the saved file, or Cancel to save without burning redactions yet.`;
-    applyRedactionsOnSave = window.confirm(msg);
+    applyRedactionsOnSave = await bridge.confirmDialog(msg, 'MinPDF');
   }
 
   store.setSaving(true);
   try {
-    const bridge = getPlatformBridge();
     const serialized = await serializeEditedPdf(tab.bytes, tab.edits, {
       password: tab.password,
-      flattenForms: store.toolStyle.flattenOnSave,
+      flattenForms: store.toolStyle.flattenForms ?? store.toolStyle.flattenOnSave,
+      flattenAnnotations: store.toolStyle.flattenAnnotations ?? false,
       applyRedactionsPermanently: applyRedactionsOnSave,
       rasterBurnRedactedPages: applyRedactionsOnSave && !bridge.isDesktop,
     });
@@ -310,6 +403,11 @@ export async function saveActiveTab(saveAs = false): Promise<boolean> {
     }
 
     const pendingRedactionsBackup = applyRedactionsOnSave ? [] : [...tab.edits.redactions];
+    const savedPath = result.filePath || tab.filePath;
+    const latestMtime =
+      savedPath && bridge.isDesktop
+        ? (await bridge.statFileMtime(savedPath).catch(() => null)) ?? Date.now()
+        : Date.now();
 
     await reloadTabWithNewBytes(tab.id, serialized, {
       filePath: result.filePath,
@@ -317,12 +415,17 @@ export async function saveActiveTab(saveAs = false): Promise<boolean> {
       name: result.fileName || tab.name,
       resetEdits: true,
       markClean: true,
+      diskLastModified: latestMtime,
     });
 
     if (pendingRedactionsBackup.length > 0) {
-      useWorkspaceStore.getState().addRedactionMarksBatch(pendingRedactionsBackup);
+      // P1-17: Restore pending redaction marks mapped to fresh pageUid WITHOUT marking tab dirty!
+      useWorkspaceStore
+        .getState()
+        .restorePendingRedactionsClean(tab.id, pendingRedactionsBackup);
     }
 
+    await clearAutosaveDraft(tab);
     store.pushToast(t.notifications.savedSuccess, 'emerald');
     return true;
   } catch (err) {
@@ -357,12 +460,21 @@ export async function createPdfFromImageFiles(files: File[]): Promise<Uint8Array
       const canvas = document.createElement('canvas');
       canvas.width = bitmap.width;
       canvas.height = bitmap.height;
-      const ctx = canvas.getContext('2d')!;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        bitmap.close();
+        throw new Error(`Unable to create 2D canvas context for "${file.name}"`);
+      }
       ctx.drawImage(bitmap, 0, 0);
       bitmap.close();
-      const pngBlob = await new Promise<Blob>((resolve) =>
-        canvas.toBlob((b) => resolve(b!), 'image/png')
+      const pngBlob = await new Promise<Blob | null>((resolve) =>
+        canvas.toBlob((b) => resolve(b), 'image/png')
       );
+      canvas.width = 0;
+      canvas.height = 0;
+      if (!pngBlob) {
+        throw new Error(`Failed to convert image "${file.name}" to PNG (canvas size exceeded)`);
+      }
       embedded = await doc.embedPng(new Uint8Array(await pngBlob.arrayBuffer()));
     }
 
@@ -417,6 +529,7 @@ export async function exportAllPagesAsImagesZip(
     : await getOrLoadPdfProxy(tab);
 
   try {
+    const { default: JSZip } = await import('jszip');
     const zip = new JSZip();
     const scale = dpi / 72;
     const mime = format === 'png' ? 'image/png' : format === 'webp' ? 'image/webp' : 'image/jpeg';
@@ -427,14 +540,24 @@ export async function exportAllPagesAsImagesZip(
       const canvas = document.createElement('canvas');
       canvas.width = Math.max(1, Math.round(viewport.width));
       canvas.height = Math.max(1, Math.round(viewport.height));
-      const ctx = canvas.getContext('2d')!;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        throw new Error(`Failed to allocate 2D canvas for page ${i} at ${dpi} DPI`);
+      }
       ctx.fillStyle = '#FFFFFF';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
       await page.render({ canvasContext: ctx, viewport }).promise;
 
-      const blob = await new Promise<Blob>((resolve) =>
-        canvas.toBlob((b) => resolve(b!), mime, 0.92)
+      const blob = await new Promise<Blob | null>((resolve) =>
+        canvas.toBlob((b) => resolve(b), mime, 0.92)
       );
+      canvas.width = 0;
+      canvas.height = 0;
+      if (!blob) {
+        throw new Error(
+          `Không thể xuất trang ${i} ở ${dpi} DPI (vượt giới hạn bộ nhớ canvas). Hãy chọn DPI thấp hơn.`
+        );
+      }
       const bytes = new Uint8Array(await blob.arrayBuffer());
       const padded = String(i).padStart(3, '0');
       zip.file(`page_${padded}.${format === 'jpeg' ? 'jpg' : format}`, bytes);
@@ -508,28 +631,74 @@ export function exportFormDataToJson(tab: OpenDocumentTab): string {
 }
 
 export async function printActiveDocument(tab: OpenDocumentTab) {
-  const bytes = await serializeEditedPdf(tab.bytes, tab.edits, { password: tab.password });
-  const safeCopy = new Uint8Array(bytes.byteLength);
-  safeCopy.set(bytes);
-  const blob = new Blob([safeCopy.buffer], { type: 'application/pdf' });
-  const url = URL.createObjectURL(blob);
-  const iframe = document.createElement('iframe');
-  iframe.style.position = 'fixed';
-  iframe.style.right = '0';
-  iframe.style.bottom = '0';
-  iframe.style.width = '0';
-  iframe.style.height = '0';
-  iframe.style.border = '0';
-  iframe.src = url;
-  document.body.appendChild(iframe);
-  iframe.onload = () => {
-    setTimeout(() => {
-      iframe.contentWindow?.focus();
-      iframe.contentWindow?.print();
-      setTimeout(() => {
-        iframe.remove();
-        URL.revokeObjectURL(url);
-      }, 60000);
-    }, 350);
-  };
+  const store = useWorkspaceStore.getState();
+  try {
+    // P1-03: Strip encryption on temporary print copy so password-protected PDFs print reliably
+    const bytes = await serializeEditedPdf(tab.bytes, tab.edits, {
+      password: tab.password,
+      preserveEncryption: false,
+      flattenForms: true,
+      flattenAnnotations: true,
+    });
+    const safeCopy = new Uint8Array(bytes.byteLength);
+    safeCopy.set(bytes);
+    const blob = new Blob([safeCopy.buffer], { type: 'application/pdf' });
+    const url = URL.createObjectURL(blob);
+    const iframe = document.createElement('iframe');
+    iframe.style.position = 'fixed';
+    iframe.style.right = '0';
+    iframe.style.bottom = '0';
+    iframe.style.width = '1px';
+    iframe.style.height = '1px';
+    iframe.style.opacity = '0';
+    iframe.style.pointerEvents = 'none';
+    iframe.style.border = '0';
+
+    let cleaned = false;
+    const cleanup = () => {
+      if (cleaned) return;
+      cleaned = true;
+      iframe.remove();
+      URL.revokeObjectURL(url);
+    };
+
+    // Guaranteed cleanup even if onload never fires in WebView2
+    const safetyTimer = window.setTimeout(cleanup, 65000);
+
+    iframe.onload = () => {
+      window.setTimeout(() => {
+        try {
+          iframe.contentWindow?.focus();
+          iframe.contentWindow?.print();
+        } catch {
+          window.print();
+        } finally {
+          window.setTimeout(() => {
+            window.clearTimeout(safetyTimer);
+            cleanup();
+          }, 45000);
+        }
+      }, 300);
+    };
+    iframe.onerror = () => {
+      window.clearTimeout(safetyTimer);
+      cleanup();
+      store.pushToast(
+        store.language === 'vi'
+          ? 'Không thể khởi tạo hộp thoại in PDF trong trình duyệt.'
+          : 'Unable to open PDF print dialog.',
+        'rose'
+      );
+    };
+
+    iframe.src = url;
+    document.body.appendChild(iframe);
+  } catch (err) {
+    store.pushToast(
+      `${store.language === 'vi' ? 'Lỗi chuẩn bị in tài liệu' : 'Print preparation failed'}: ${
+        err instanceof Error ? err.message : String(err)
+      }`,
+      'rose'
+    );
+  }
 }

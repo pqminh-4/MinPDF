@@ -1,8 +1,8 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import { confirm as tauriConfirm, open, save } from '@tauri-apps/plugin-dialog';
-import { readFile } from '@tauri-apps/plugin-fs';
+import { confirm as tauriConfirm } from '@tauri-apps/plugin-dialog';
+import { openUrl as tauriOpenUrl } from '@tauri-apps/plugin-opener';
 import type { PdfMetadataInfo, PdfSecurityConfig, SystemFontFamily } from '@/types/pdf';
 import type {
   NativeCertInfoDto,
@@ -73,13 +73,24 @@ function unpackBinaryBuffers(raw: Uint8Array): Uint8Array[] {
 
 export function createTauriAdapter(): PlatformBridge {
   const readPdfFromPath = async (filePath: string): Promise<OpenedPdfSource> => {
-    const buffer = await invoke<ArrayBuffer>('read_pdf_bytes', { path: filePath });
+    const [buffer, mtime] = await Promise.all([
+      invoke<ArrayBuffer>('read_pdf_bytes', { path: filePath }),
+      invoke<number | null>('stat_file_mtime', { path: filePath }).catch(() => null),
+    ]);
     return {
       name: basename(filePath),
       filePath,
       bytes: new Uint8Array(buffer),
-      lastModified: Date.now(),
+      lastModified: mtime ?? Date.now(),
     };
+  };
+
+  const statFileMtime = async (filePath: string): Promise<number | null> => {
+    try {
+      return await invoke<number | null>('stat_file_mtime', { path: filePath });
+    } catch {
+      return null;
+    }
   };
 
   const inspectEncryption = async (bytes: Uint8Array): Promise<NativePdfEncryptionInfo | null> => {
@@ -94,22 +105,17 @@ export function createTauriAdapter(): PlatformBridge {
     isDesktop: true,
 
     async openPdfDialog(multiple = true): Promise<OpenedPdfSource[]> {
-      const selected = await open({
-        multiple,
-        filters: [{ name: 'PDF Document', extensions: ['pdf'] }],
-      });
-      if (!selected) return [];
-      const paths = Array.isArray(selected) ? selected : [selected];
+      const paths = await invoke<string[]>('pick_open_pdf_paths', { multiple });
+      if (!paths || paths.length === 0) return [];
       const results: OpenedPdfSource[] = [];
       for (const p of paths) {
-        if (typeof p === 'string') {
-          results.push(await readPdfFromPath(p));
-        }
+        results.push(await readPdfFromPath(p));
       }
       return results;
     },
 
     readPdfFromPath,
+    statFileMtime,
 
     async getStartupFiles(): Promise<string[]> {
       try {
@@ -142,40 +148,51 @@ export function createTauriAdapter(): PlatformBridge {
     },
 
     async savePdfAs(defaultName, bytes): Promise<SaveResult> {
-      const targetPath = await save({
-        defaultPath: defaultName.endsWith('.pdf') ? defaultName : `${defaultName}.pdf`,
-        filters: [{ name: 'PDF Document', extensions: ['pdf'] }],
-      });
-      if (!targetPath) {
-        return { success: false, error: 'cancelled' };
+      try {
+        const targetPath = await invoke<string | null>('pick_save_pdf_path', {
+          defaultName: defaultName.endsWith('.pdf') ? defaultName : `${defaultName}.pdf`,
+        });
+        if (!targetPath) {
+          return { success: false, error: 'cancelled' };
+        }
+        const written = await invoke<number>('save_pdf_atomic', bytes, {
+          headers: encodeHeaderParams({ path: targetPath }),
+        });
+        return {
+          success: true,
+          filePath: targetPath,
+          fileName: basename(targetPath),
+          bytesWritten: written,
+        };
+      } catch (err) {
+        return {
+          success: false,
+          error: err instanceof Error ? err.message : String(err),
+        };
       }
-      const written = await invoke<number>('save_pdf_atomic', bytes, {
-        headers: encodeHeaderParams({ path: targetPath }),
-      });
-      return {
-        success: true,
-        filePath: targetPath,
-        fileName: basename(targetPath),
-        bytesWritten: written,
-      };
     },
 
     async saveBinaryFile(defaultName, bytes): Promise<boolean> {
-      const ext = defaultName.includes('.') ? defaultName.split('.').pop() || '*' : '*';
-      const targetPath = await save({
-        defaultPath: defaultName,
-        filters: [{ name: ext.toUpperCase(), extensions: [ext] }],
+      const ext = defaultName.includes('.') ? defaultName.split('.').pop() || 'txt' : 'txt';
+      const targetPath = await invoke<string | null>('pick_save_export_path', {
+        defaultName,
+        extension: ext,
       });
       if (!targetPath) return false;
-      await invoke<number>('save_pdf_atomic', bytes, {
+      await invoke<number>('save_exported_file', bytes, {
         headers: encodeHeaderParams({ path: targetPath }),
       });
       return true;
     },
 
-    async mergePdfsNative(fileBuffers: Uint8Array[]): Promise<Uint8Array> {
+    async mergePdfsNative(
+      fileBuffers: Uint8Array[],
+      passwords?: Array<string | null>
+    ): Promise<Uint8Array> {
       const packed = packBinaryBuffers(fileBuffers);
-      const result = await invoke<ArrayBuffer>('merge_pdfs_native', packed);
+      const result = await invoke<ArrayBuffer>('merge_pdfs_native', packed, {
+        headers: encodeHeaderParams({ passwords: passwords ?? [] }),
+      });
       return new Uint8Array(result);
     },
 
@@ -248,12 +265,12 @@ export function createTauriAdapter(): PlatformBridge {
       const result = await invoke<ArrayBuffer>('update_pdf_metadata_native', bytes, {
         headers: encodeHeaderParams({
           meta: {
-            title: meta.title,
-            author: meta.author,
-            subject: meta.subject,
-            keywords: meta.keywords,
-            creator: meta.creator || 'MinPDF',
-            producer: meta.producer || 'MinPDF Editorial Studio',
+            title: meta.title ?? '',
+            author: meta.author ?? '',
+            subject: meta.subject ?? '',
+            keywords: meta.keywords ?? '',
+            creator: meta.creator ?? '',
+            producer: meta.producer ?? '',
           },
           password: password ?? null,
         }),
@@ -302,6 +319,22 @@ export function createTauriAdapter(): PlatformBridge {
       } catch {
         return null;
       }
+    },
+
+    async applyAnnotationsNative(
+      bytes: Uint8Array,
+      annotations: NativeInteractiveAnnotationDto[],
+      deletedNativeAnnotIds: number[],
+      password?: string
+    ): Promise<Uint8Array | null> {
+      const result = await invoke<ArrayBuffer>('apply_interactive_annotations_native', bytes, {
+        headers: encodeHeaderParams({
+          annotations,
+          deletedNativeAnnotIds,
+          password: password ?? null,
+        }),
+      });
+      return new Uint8Array(result);
     },
 
     async parsePkcs12Native(
@@ -440,24 +473,15 @@ export function createTauriAdapter(): PlatformBridge {
     },
 
     async pickLocalFontFiles(): Promise<Array<{ name: string; bytes: Uint8Array }>> {
-      const selected = await open({
-        multiple: true,
-        filters: [{ name: 'TrueType / OpenType Fonts', extensions: ['ttf', 'otf'] }],
-      });
-      if (!selected) return [];
-      const paths = Array.isArray(selected) ? selected : [selected];
+      const paths = await invoke<string[]>('pick_user_font_paths');
+      if (!paths || paths.length === 0) return [];
       const results: Array<{ name: string; bytes: Uint8Array }> = [];
       for (const p of paths) {
         try {
-          const raw = await readFile(p);
-          results.push({ name: basename(p), bytes: new Uint8Array(raw) });
+          const buf = await invoke<ArrayBuffer>('read_user_font_bytes', { path: p });
+          results.push({ name: basename(p), bytes: new Uint8Array(buf) });
         } catch {
-          try {
-            const buf = await invoke<ArrayBuffer>('read_user_font_bytes', { path: p });
-            results.push({ name: basename(p), bytes: new Uint8Array(buf) });
-          } catch {
-            // Skip invalid/unreadable font file
-          }
+          // Skip invalid/unreadable font file
         }
       }
       return results;
@@ -505,6 +529,14 @@ export function createTauriAdapter(): PlatformBridge {
       await getCurrentWindow().toggleMaximize();
     },
 
+    async windowIsMaximized(): Promise<boolean> {
+      try {
+        return await getCurrentWindow().isMaximized();
+      } catch {
+        return false;
+      }
+    },
+
     async windowClose(): Promise<void> {
       try {
         await getCurrentWindow().close();
@@ -519,6 +551,12 @@ export function createTauriAdapter(): PlatformBridge {
 
     async windowSetFullscreen(fullscreen: boolean): Promise<void> {
       await getCurrentWindow().setFullscreen(fullscreen);
+    },
+
+    async openExternalUrl(url: string): Promise<void> {
+      const trimmed = url.trim();
+      if (!/^(https?:|mailto:)/i.test(trimmed)) return;
+      await tauriOpenUrl(trimmed);
     },
   };
 }
