@@ -1,6 +1,6 @@
 [package]
 name = "minpdf"
-version = "3.3.0"
+version = "3.3.1"
 description = "MinPDF — Editorial Craft PDF Reader & Pro Studio"
 authors = ["MinPDF Studio"]
 edition = "2021"
