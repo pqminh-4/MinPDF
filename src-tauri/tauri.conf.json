@@ -35,6 +35,10 @@
     "active": true,
     "createUpdaterArtifacts": true,
     "targets": "all",
+    "publisher": "MinStudio",
+    "copyright": "Copyright © 2026 MinStudio",
+    "shortDescription": "Editorial Craft PDF Reader & Pro Studio",
+    "longDescription": "MinPDF — Trình đọc, chú thích, chỉnh sửa văn bản, ký số PKCS#7/PAdES, OCR ngoại tuyến và bảo mật AES-256 cho tài liệu PDF.",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -48,7 +52,13 @@
         "installerIcon": "icons/icon.ico",
         "uninstallerIcon": "icons/icon.ico",
         "headerImage": "icons/installer/nsis-header.bmp",
-        "sidebarImage": "icons/installer/nsis-sidebar.bmp"
+        "sidebarImage": "icons/installer/nsis-sidebar.bmp",
+        "installMode": "currentUser",
+        "languages": [
+          "Vietnamese",
+          "English"
+        ],
+        "displayLanguageSelector": true
       },
       "wix": {
         "bannerPath": "icons/installer/wix-banner.bmp",

@@ -27,6 +27,13 @@ pkcs8 = { version = "0.10", features = ["alloc", "pkcs5", "std"] }
 signature = "2"
 rsa = { version = "0.9", features = ["sha2"] }
 p256 = { version = "0.13", features = ["ecdsa", "pkcs8"] }
+p384 = { version = "0.13", features = ["ecdsa", "pkcs8"] }
 x509-cert = { version = "0.2", features = ["builder"] }
 cms = { version = "0.2", features = ["builder"] }
 p12-keystore = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = [
+    "Win32_Security_Cryptography",
+    "Win32_Foundation",
+] }
